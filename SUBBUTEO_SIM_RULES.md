@@ -365,9 +365,14 @@ This choice is for testing and will be reviewed.
   route with a different piece. It does not move only when no legal
   block-flick exists.
 - The block-flick action must not cause the defending piece to contact the
-  ball or an attacking figure. An illegal block-flick is invalidated, play
-  returns to the attacking player, and all attacking field-piece touch
-  counters reset to zero.
+  ball or an attacking figure. An illegal block-flick is invalidated: every
+  piece and the ball are put back where they were before it, play returns
+  to the attacking player, and all attacking field-piece touch counters
+  reset to zero.
+- **Decision time:** The 0.10-second window is the defending player's time
+  to decide. While the AI players are equal, it is not enforced on the AI's
+  planning time; the time is measured and reported. Enforcing it belongs to
+  a later decision-speed trait.
 - A legal block-flicked piece stays where its block-flick leaves it for
   subsequent play.
 - The block-flick is a real flick, resolved until everything has stopped and
@@ -396,7 +401,9 @@ position reset, or touch-count reset is awarded.
    displaced if, once everything has stopped, it is 5 mm or more from where it
    stood when the flick began. A figure that is nudged and comes back to within
    5 mm does not count. The 5 mm threshold is provisional, to be reviewed in
-   testing.
+   testing. A flick counts as a shot on goal if the AI player planned it as a
+   shot, or if it scores; a flick that only happens to send the ball toward
+   goal without scoring does not.
 
 An illegal defensive block-flick is handled differently: it is invalidated,
 possession remains with the attacking player, and all attacking field-piece
@@ -510,8 +517,12 @@ continues.
    attacking field-piece touch counters to zero.
 2. **Block shots:** When the ball is in or near the shooting area, place a
    figure on the line between the ball and the center of the goal mouth.
+   "Near" means within the 280 mm shooting depth plus a 100 mm margin, so
+   within 380 mm of the defended goal line (provisional, to tune).
 3. **Intercept passes:** Otherwise, position a figure between the ball and
-   the nearest uncontrolled attacking figure.
+   the nearest uncontrolled attacking figure. Every attacking field piece
+   except the one that last touched the ball counts as uncontrolled; they
+   are taken in order of distance from the ball.
 
 In each case, move the piece closest to the ball that can legally reach the
 blocking position within its strength cap. If a piece already blocks that
@@ -550,7 +561,9 @@ Resolve competing collision events in order of time of contact rather than by
 arbitrary processing order. If two events happen at exactly the same moment,
 a defending piece's touch takes precedence; for example, a defender touching
 the ball at the instant it reaches the goal line or goal mouth counts as a
-touch by the defender. This is a future physics refinement.
+touch by the defender. The simulator orders contacts by physics sub-step
+(1/120 s) and applies this tie-break within a sub-step; exact time of
+contact within a sub-step is a future physics refinement.
 
 ## Implementation status
 
@@ -565,6 +578,13 @@ turn controller.
 - **Physics:** Headless circle physics for pieces and the ball, wall and net
   rebounds, goal-line possession transfers, shooting-area goal eligibility
   (judged from the ball center when the flick begins), and own goals.
+  The collision checks skip pairs of pieces that are clearly too far apart
+  to touch, and pieces at rest are left untouched in each step. This makes
+  simulation two to four times faster without changing any result.
+  Contacts are recorded in the order they happen, by sub-step, with a
+  defending piece's touch first within a sub-step (see "Engine state
+  cycle"). The board can be saved and put back, which is how an illegal
+  block-flick is undone.
 - **Attack direction:** The home team attacks toward increasing X and the away
   team toward decreasing X. The planner accepts an attack direction and mirrors
   its calculations, so both teams get identical plans for mirrored positions.
@@ -574,8 +594,9 @@ turn controller.
   possession priority order. Advances are offered at 30, 60 and 100 mm of
   ball movement and ranked by the balanced advance rule (possession safety,
   then progress up to 100 mm, then strength). The "exposed" test uses the
-  block-flick strength cap; it has no effect until defending pieces are on
-  the pitch. Shots are aimed at several points across the
+  block-flick strength cap. The planner sees every opposing field piece as a
+  circle of its real size, so it does not propose shots, passes or advances
+  through them (goalkeepers are not yet included). Shots are aimed at several points across the
   goal mouth (the center and points 20 mm and 38 mm to either side, keeping
   the ball inside the posts), and simulation picks one that scores.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
@@ -609,12 +630,36 @@ turn controller.
   its rank only if simulating one flick further finds a scoring shot. When
   nothing better than a dead end exists, stronger exploratory flicks are tried
   so the piece can carry the ball into the shooting area in time.
+- **Fouls in play:** Illegal contact and teammate contact before the ball are
+  judged from the ordered contact record, and smashing from the defending
+  pieces' positions before and after the flick (5 mm, two or more pieces in
+  their half; planned shots and goals exempt). Each changes possession. The
+  attacking AI uses the same rulings to reject its own candidate flicks. The
+  three-touch limit is enforced by the planner.
+- **Defending:** After every attacking flick that keeps possession, the
+  defending player makes one block-flick: the shot line first when the ball
+  is within 380 mm of its goal line, otherwise the pass lanes to the
+  uncontrolled attackers, nearest first, then the shot line. A route already
+  blocked keeps its piece in place and the next route is blocked with a
+  different piece. The piece closest to the ball that can reach a blocking
+  spot within its distance-based cap (20% of a full flick within 100 mm of
+  the ball, rising to 60% at 400 mm) moves. Each block-flick is simulated
+  first, so it never touches the ball or an attacking piece; the real one is
+  still checked after it settles, and an illegal one is undone with every
+  attacking touch count reset. If no legal block exists, the defender does
+  not move. The response window is not enforced on planning time.
+- **Stuck attacker move:** When no flick can legally keep the ball and the
+  opponent has field pieces, the attacker moves one piece across the
+  opponent's nearest route to the ball under the same cap and legality
+  rules, and possession then changes. If no such move exists, possession
+  changes at once.
 - **Turn controller:** Touch counts, touch resets on a pass to a teammate, goal
-  detection, and possession loss when a flick misses the ball, the ball
-  contacts an opposing piece, or play settles with possession transferred. It
-  can end the sequence on a loss (training) or hand the attack to the other
-  team (match). It records how long each decision took and whether it used a
-  planner candidate or a sampled fallback.
+  detection, fouls, and possession loss when a flick misses the ball, the
+  ball contacts an opposing piece, or play settles with possession
+  transferred; then the defender's response. It can end the sequence on a
+  loss (training) or hand the attack to the other team (match). It records
+  how long each decision took (attacker and defender separately) and
+  whether it used a planner candidate or a sampled fallback.
 - **Scenario harness:** Seeded random attacking scenarios run headlessly to
   report goal rate, flicks per goal, outcome counts, decision statistics and
   reproducible failing seeds. Reference result, 100 seeds with three pieces:
@@ -623,36 +668,34 @@ turn controller.
   5-a-side team: 100% (5.4 flicks per goal). For testing only, the harness
   can add static opposing pieces between the ball and the goal; with two
   of them the goal rate stays at 100% (5.6 flicks per goal with three
-  pieces, 5.7 with four), and bank passes are used in about 2% of
-  decisions.
+  pieces, 5.8 with four), and bank passes are used in about 2% of
+  decisions. It can also add defending pieces on the 2-2 formation spots
+  that block-flick: 95% goals with three attackers against two defenders,
+  97% with four against two, and 88% with four against four (about 5.7
+  flicks per goal); every failed attack ends with the attacker stuck.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
+- **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
+  drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
+  and the ball against two draggable defenders who block-flick).
 
 ### Not yet implemented
 
-- **Defending:** Defender planning, the 0.10-second response window, block-flick
-  validation, the distance-based strength cap, choosing the piece closest to
-  the ball, and the illegal block-flick reset.
-- **Stuck attacker move:** The stuck attacker's block-flick style move is not
-  built; it will reuse the defender's block-flick planner.
-- **Fouls in play:** Illegal contact, teammate contact before the ball, and
-  smashing are not applied as rulings during a match. The verifier only uses
-  the first two to reject an attacker's own candidate flicks. Smashing is not
-  detected at all, and the three-touch limit is enforced by the planner.
-- **Goalkeeper behavior, spin and curl, time-of-contact collision ordering.**
+- **Goalkeeper behavior, spin and curl, and exact time-of-contact ordering
+  within a physics sub-step.**
 - **Player traits:** Both AI players are equal. Per-player traits (for
   example intelligence and risk, rated 0 to 100) are a later stage, after a
   full match works; candidate traits are logged in
   [AI_QUERIES.md](AI_QUERIES.md).
-- **Clear-lane logic:** The geometric planner assumes straight ball paths
-  and does not see other pieces; simulation checks the real result,
-  including wall rebounds and every piece's footprint. The planner does not
-  account for moving defenders.
+- **Clear-lane logic:** The geometric planner assumes straight ball paths;
+  simulation checks the real result, including wall rebounds and every
+  piece's footprint. The planner does not anticipate where defenders will
+  move with their block-flicks.
 - **Match flow:** Kick-off, halves, the real-time match clock, formations
   (including even `Y` spacing and the first 5-a-side 2-2 match), and restarts.
-  The demo shows only an attacking sequence.
-- **No-move outcome:** A sequence still ends with a `no_plan` outcome if no
-  safe flick exists. This no longer happens in the reference scenarios, but the
-  outcome remains in code until the stuck attacker's move is built; the rules
-  allow no such outcome in a match (see "Stuck attacker"). The scenario
-  harness also stops an attack at 30 flicks; this is a test stop only, not a
-  game rule, and no reference scenario reaches it.
+  The demo shows only an attacking sequence, with or without defenders.
+- **No-move outcome:** With no opposing field pieces on the pitch (the
+  movement drill and the harness without defenders), a sequence still ends
+  with a `no_plan` outcome if no safe flick exists, because a stuck
+  attacker's move has nothing to obstruct. This does not happen in the
+  reference scenarios. The scenario harness also stops an attack at 30
+  flicks; this is a test stop only, not a game rule.

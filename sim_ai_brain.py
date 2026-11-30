@@ -22,6 +22,7 @@ from sim_physics import (
     PITCH_WIDTH_MM,
     SHOOTING_AREA_DEPTH_MM,
     WALL_RESTITUTION,
+    Body,
     PhysicsWorld,
     Vector2,
 )
@@ -70,6 +71,48 @@ class Obstacle:
             abs(point.x - self.center.x) <= half_width
             and abs(point.y - self.center.y) <= half_height
         )
+
+
+@dataclass(frozen=True)
+class CircleObstacle:
+    """A round piece on the pitch that planned paths must go around.
+
+    Used for the opposing team's field pieces (step 3.5), so the planner
+    stops proposing flicks straight through them. It answers ``contains``
+    like ``Obstacle``, so every path check and the navigation grid treat it
+    the same way.
+
+    Attributes:
+        center: Normalized centre of the piece.
+        radius_mm: Radius of the piece's base in millimetres.
+        body_id: Identifier of the piece, for reference.
+    """
+
+    center: Vector2
+    radius_mm: float = PIECE_RADIUS_MM
+    body_id: str | None = None
+
+    def contains(self, point: Vector2, clearance: float = 0.0) -> bool:
+        """Return whether a point is within the piece plus a clearance.
+
+        Args:
+            point: Normalized point.
+            clearance: Extra normalized clearance, as passed to
+                ``Obstacle.contains``. It is converted to millimetres along
+                the pitch width (the smaller dimension), which for the
+                planner's usual clearance is the ball's radius, so a ball
+                path is blocked exactly where the ball would touch the piece.
+
+        Returns:
+            bool: ``True`` if the point is that close to the piece's centre.
+        """
+        return (
+            distance_between_mm(point, self.center)
+            <= self.radius_mm + clearance * PITCH_WIDTH_MM
+        )
+
+
+PlanObstacle = Obstacle | CircleObstacle
 
 
 @dataclass(frozen=True)
@@ -132,19 +175,41 @@ def _mirror_position(position: Vector2, mirror: bool) -> Vector2:
 
 
 def _mirror_obstacles(
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     mirror: bool,
-) -> list[Obstacle]:
-    """Reflect obstacles along X when mirroring is requested."""
+) -> list[PlanObstacle]:
+    """Reflect obstacles (rectangles and circles) along X when requested."""
     if not mirror:
         return obstacles
     return [
-        Obstacle(
-            center=_mirror_position(obstacle.center, True),
-            size=obstacle.size,
-            padding=obstacle.padding,
-        )
+        replace(obstacle, center=_mirror_position(obstacle.center, True))
         for obstacle in obstacles
+    ]
+
+
+def opposing_piece_circles(
+    pieces: list[Body],
+    team: str,
+) -> list[CircleObstacle]:
+    """Return the opposing team's field pieces as circles for the planner.
+
+    Goalkeepers are left out until their collision shape is decided (Q11),
+    and so are dummies and pieces without a team.
+
+    Args:
+        pieces: Every piece in the world.
+        team: The planning team.
+
+    Returns:
+        list[CircleObstacle]: One circle per opposing field piece.
+    """
+    return [
+        CircleObstacle(piece.position, piece.radius_mm, piece.body_id)
+        for piece in pieces
+        if piece.team is not None
+        and piece.team != team
+        and piece.movable
+        and piece.kind == "piece"
     ]
 
 
@@ -174,7 +239,7 @@ def _cell_position(cell: tuple[int, int], columns: int, rows: int) -> Vector2:
 def _find_path(
     start: Vector2,
     target: TargetArea,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     clearance: float,
 ) -> list[Vector2]:
     """Find a short eight-direction path on a normalized pitch grid."""
@@ -257,19 +322,57 @@ def _find_path(
 def _segment_is_clear(
     start: Vector2,
     end: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     clearance: float,
 ) -> bool:
-    """Check a line at short physical intervals to avoid obstacle contact."""
+    """Check that a straight path keeps clear of every obstacle.
+
+    Rectangles are checked at points every 8 mm along the path. Circles are
+    checked exactly, by their distance from the path. Both leave out the very
+    start of the path (the first 8 mm step), where the moving piece or ball
+    already stands, so a piece resting beside it does not block a path that
+    leads away.
+
+    Args:
+        start: Normalized start of the path.
+        end: Normalized end of the path.
+        obstacles: Rectangles and circles to keep clear of.
+        clearance: Extra normalized clearance (see ``Obstacle.contains`` and
+            ``CircleObstacle.contains``).
+
+    Returns:
+        bool: ``True`` if nothing is in the way.
+    """
     distance_mm = distance_between_mm(start, end)
     sample_count = max(1, ceil(distance_mm / 8.0))
+    rectangles = [o for o in obstacles if not isinstance(o, CircleObstacle)]
+    circles = [o for o in obstacles if isinstance(o, CircleObstacle)]
+    if circles:
+        first_fraction = 1.0 / sample_count
+        ax, ay = start.x * PITCH_LENGTH_MM, start.y * PITCH_WIDTH_MM
+        dx = (end.x - start.x) * PITCH_LENGTH_MM
+        dy = (end.y - start.y) * PITCH_WIDTH_MM
+        length_sq = dx * dx + dy * dy
+        for circle in circles:
+            cx = circle.center.x * PITCH_LENGTH_MM
+            cy = circle.center.y * PITCH_WIDTH_MM
+            if length_sq == 0.0:
+                t = 1.0
+            else:
+                t = ((cx - ax) * dx + (cy - ay) * dy) / length_sq
+                t = min(1.0, max(first_fraction, t))
+            gap = hypot(ax + t * dx - cx, ay + t * dy - cy)
+            if gap <= circle.radius_mm + clearance * PITCH_WIDTH_MM:
+                return False
+    if not rectangles:
+        return True
     for sample_index in range(1, sample_count + 1):
         fraction = sample_index / sample_count
         point = Vector2(
             start.x + (end.x - start.x) * fraction,
             start.y + (end.y - start.y) * fraction,
         )
-        if any(obstacle.contains(point, clearance) for obstacle in obstacles):
+        if any(obstacle.contains(point, clearance) for obstacle in rectangles):
             return False
     return True
 
@@ -277,7 +380,7 @@ def _segment_is_clear(
 def choose_waypoint(
     piece_position: Vector2,
     target: TargetArea,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
 ) -> Vector2 | None:
     """Choose a safe stopping point on an obstacle-avoiding path."""
     if target.contains(piece_position):
@@ -362,7 +465,7 @@ def _ball_contact_plan(
     piece_position: Vector2,
     ball_position: Vector2,
     ball_target: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     action: Literal["advance", "pass", "shot", "setup"] = "advance",
     ball_launch_speed_mm_s: float | None = None,
 ) -> FlickPlan | None:
@@ -449,7 +552,7 @@ def _ball_pass_plan(
     piece_position: Vector2,
     ball_position: Vector2,
     teammates: list[tuple[str, Vector2]],
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> FlickPlan | None:
     """Choose a reachable teammate and flick the ball through their position."""
     best_plan: FlickPlan | None = None
@@ -578,7 +681,7 @@ def _bank_pass_plans(
     ball_position: Vector2,
     receiver_id: str,
     receiver_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> list[FlickPlan]:
     """Plan bank passes from one piece to one receiver, off each usable wall.
 
@@ -661,7 +764,7 @@ def _bank_pass_plans(
 def bank_pass_candidates(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
     *,
     attack_direction: int = ATTACK_TOWARD_INCREASING_X,
 ) -> list[FlickPlan]:
@@ -732,7 +835,7 @@ def bank_pass_candidates(
 def _shot_plans(
     piece_position: Vector2,
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> list[FlickPlan]:
     """Return shots at aim points across the goal mouth, centre first.
 
@@ -814,7 +917,7 @@ def progress_steps(progress_mm: float) -> int:
 
 def _ball_advance_waypoints(
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     distances_mm: tuple[float, ...] = ADVANCE_DISTANCES_MM,
 ) -> list[Vector2]:
     """Return ball targets that advance toward areas near the goal.
@@ -898,7 +1001,7 @@ def _ball_advance_waypoints(
 def _piece_advance_plans(
     piece_position: Vector2,
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     advance_waypoints: list[Vector2] | None,
 ) -> list[FlickPlan]:
     """Return every reachable advance for one piece.
@@ -970,7 +1073,7 @@ def _advances_by_distance(
 def _plan_piece_flick(
     piece_position: Vector2,
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
     *,
     piece_touches_used: int,
     teammates: list[tuple[str, Vector2]],
@@ -1039,7 +1142,7 @@ def _plan_piece_flick(
 def plan_piece_flick(
     piece_position: Vector2,
     ball_position: Vector2,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
     *,
     piece_touches_used: int = 0,
     teammates: list[tuple[str, Vector2]] | None = None,
@@ -1151,7 +1254,7 @@ def _ball_setup_plan(
     player_pieces: list[tuple[str, Vector2, int]],
     flicking_piece_id: str,
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> FlickPlan | None:
     """Find a short third-touch nudge that opens a teammate's next route."""
     flicking_piece_position = next(
@@ -1260,7 +1363,7 @@ def _ball_setup_plan(
 def _team_flick_candidates(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> list[FlickPlan]:
     """List candidate flicks for a team attacking toward increasing X."""
     candidate_plans: list[FlickPlan] = []
@@ -1375,7 +1478,7 @@ def _team_flick_candidates(
 def _plan_team_flick(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
-    obstacles: list[Obstacle],
+    obstacles: list[PlanObstacle],
 ) -> FlickPlan | None:
     """Choose the best next flick for a team attacking toward increasing X."""
     candidates = _team_flick_candidates(
@@ -1389,7 +1492,7 @@ def _plan_team_flick(
 def plan_team_flick_candidates(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
     *,
     attack_direction: int = ATTACK_TOWARD_INCREASING_X,
 ) -> list[FlickPlan]:
@@ -1435,7 +1538,7 @@ def plan_team_flick_candidates(
 def plan_team_flick(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
     *,
     attack_direction: int = ATTACK_TOWARD_INCREASING_X,
 ) -> FlickPlan | None:
@@ -1473,7 +1576,7 @@ def sample_flick_candidates(
     piece_id: str,
     piece_position: Vector2,
     ball_position: Vector2,
-    obstacles: list[Obstacle] | None = None,
+    obstacles: list[PlanObstacle] | None = None,
 ) -> list[FlickPlan]:
     """Generate exploratory flicks from one piece toward the ball.
 

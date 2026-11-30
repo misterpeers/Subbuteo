@@ -1,6 +1,8 @@
 """Focused headless tests for the Subbuteo physics engine."""
 
 import unittest
+from math import hypot
+from random import Random
 
 from sim_physics import (
     AWAY,
@@ -9,12 +11,91 @@ from sim_physics import (
     BALL_RADIUS_MM,
     GOAL_AREA_WIDTH_MM,
     PENALTY_AREA_WIDTH_MM,
+    PIECE_RADIUS_MM,
+    PIECE_RESTITUTION,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
     Body,
     PhysicsWorld,
     Vector2,
+    _circles_overlap,
 )
+
+
+def _piece(body_id: str, position: Vector2, team: str = HOME) -> Body:
+    """Create a standard movable player piece for collision tests.
+
+    Args:
+        body_id: Identifier of the piece.
+        position: Normalized position.
+        team: Team of the piece.
+
+    Returns:
+        Body: The piece.
+    """
+    return Body(
+        body_id=body_id,
+        position=position,
+        radius_mm=PIECE_RADIUS_MM,
+        mass=22.0,
+        team=team,
+    )
+
+
+def _reference_collision(first: Body, second: Body) -> bool:
+    """Resolve a collision with the original, unoptimised formula.
+
+    Kept as a reference so tests can confirm the optimised
+    ``PhysicsWorld._resolve_collision`` gives bit-identical results.
+
+    Args:
+        first: One body, changed in place.
+        second: The other body, changed in place.
+
+    Returns:
+        bool: Whether the two bodies were overlapping.
+    """
+    first_position = first.position_mm
+    second_position = second.position_mm
+    offset = first_position - second_position
+    distance = offset.length
+    minimum_distance = first.radius_mm + second.radius_mm
+    if distance >= minimum_distance:
+        return False
+    normal = offset.normalized()
+    if distance == 0:
+        normal = Vector2(1.0, 0.0)
+    inverse_first = 1.0 / first.mass if first.movable else 0.0
+    inverse_second = 1.0 / second.mass if second.movable else 0.0
+    inverse_total = inverse_first + inverse_second
+    if inverse_total == 0:
+        return True
+    overlap = minimum_distance - distance
+    first_position = first_position + normal * (
+        overlap * inverse_first / inverse_total
+    )
+    second_position = second_position - normal * (
+        overlap * inverse_second / inverse_total
+    )
+    first.position = Vector2(
+        first_position.x / PITCH_LENGTH_MM,
+        first_position.y / PITCH_WIDTH_MM,
+    )
+    second.position = Vector2(
+        second_position.x / PITCH_LENGTH_MM,
+        second_position.y / PITCH_WIDTH_MM,
+    )
+    relative_velocity = first.velocity - second.velocity
+    speed_along_normal = relative_velocity.dot(normal)
+    if speed_along_normal >= 0:
+        return True
+    impulse = -(1.0 + PIECE_RESTITUTION) * speed_along_normal / inverse_total
+    impulse_vector = normal * impulse
+    if first.movable:
+        first.velocity = first.velocity + impulse_vector * inverse_first
+    if second.movable:
+        second.velocity = second.velocity - impulse_vector * inverse_second
+    return True
 
 
 def _empty_world(ball_position: Vector2) -> PhysicsWorld:
@@ -399,6 +480,265 @@ class PhysicsWorldTests(unittest.TestCase):
             ),
             (2, 1, AWAY, "away", HOME),
         )
+
+
+class FastCollisionTests(unittest.TestCase):
+    """Verify that the faster collision checks give the original results."""
+
+    def test_overlap_check_matches_full_distance_test(self) -> None:
+        """The axis early exit agrees with a plain distance test everywhere."""
+        centre = Vector2(0.5, 0.5)
+        for dx_mm in (-25.0, -18.6, -18.5, -13.1, -5.0, 0.0, 9.0, 13.1, 18.5, 30.0):
+            for dy_mm in (-25.0, -18.5, -13.1, 0.0, 4.0, 13.1, 18.4, 40.0):
+                other = Vector2(
+                    0.5 + dx_mm / PITCH_LENGTH_MM,
+                    0.5 + dy_mm / PITCH_WIDTH_MM,
+                )
+                first = _piece("a", centre)
+                second = _piece("b", other)
+                expected = (
+                    hypot(
+                        first.position_mm.x - second.position_mm.x,
+                        first.position_mm.y - second.position_mm.y,
+                    )
+                    < 2.0 * PIECE_RADIUS_MM
+                )
+                with self.subTest(dx_mm=dx_mm, dy_mm=dy_mm):
+                    self.assertEqual(_circles_overlap(first, second), expected)
+
+    def test_diagonal_near_miss_is_not_a_contact(self) -> None:
+        """Pieces close on each axis but apart overall do not touch."""
+        first = _piece("home-0", Vector2(0.4, 0.5))
+        second = _piece(
+            "away-0",
+            Vector2(0.4 + 14.0 / PITCH_LENGTH_MM, 0.5 + 14.0 / PITCH_WIDTH_MM),
+            AWAY,
+        )
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([first, second], ball)
+
+        world.step(1.0 / 60.0)
+
+        self.assertEqual(world.last_piece_contacts, set())
+        self.assertEqual(first.position, Vector2(0.4, 0.5))
+
+    def test_resting_overlapping_pieces_are_still_pushed_apart(self) -> None:
+        """Pieces at rest that overlap are separated and reported as touching."""
+        first = _piece("home-0", Vector2(0.4, 0.5))
+        second = _piece("home-1", Vector2(0.4 + 10.0 / PITCH_LENGTH_MM, 0.5))
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([first, second], ball)
+
+        world.step(1.0 / 60.0)
+
+        self.assertIn(frozenset(("home-0", "home-1")), world.last_piece_contacts)
+        self.assertGreaterEqual(
+            hypot(
+                first.position_mm.x - second.position_mm.x,
+                first.position_mm.y - second.position_mm.y,
+            ),
+            2.0 * PIECE_RADIUS_MM - 1e-9,
+        )
+
+    def test_resting_body_is_left_unchanged(self) -> None:
+        """A step leaves the position and velocity of a resting body alone."""
+        piece = _piece("home-0", Vector2(0.3, 0.3))
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([piece], ball)
+
+        world.step(1.0)
+
+        self.assertEqual(piece.position, Vector2(0.3, 0.3))
+        self.assertEqual(piece.velocity, Vector2(0.0, 0.0))
+        self.assertEqual(ball.position, Vector2(0.8, 0.5))
+
+    def test_collision_response_matches_original_formula(self) -> None:
+        """Random close pairs give bit-identical results to the old formula."""
+        generator = Random(7)
+        for case in range(300):
+            first_position = Vector2(
+                generator.uniform(0.3, 0.7), generator.uniform(0.3, 0.7)
+            )
+            offset_mm = generator.uniform(0.0, 25.0)
+            angle = generator.uniform(-3.2, 3.2)
+            second_position = Vector2(
+                first_position.x
+                + offset_mm * generator.choice((-1.0, 1.0)) * abs(angle) / 3.2
+                / PITCH_LENGTH_MM,
+                first_position.y + offset_mm * angle / 3.2 / PITCH_WIDTH_MM,
+            )
+            velocities = [
+                Vector2(generator.uniform(-800, 800), generator.uniform(-800, 800))
+                for _ in range(2)
+            ]
+            second_movable = generator.random() > 0.2
+            fast = [
+                _piece("a", first_position),
+                Body("b", second_position, BALL_RADIUS_MM, 2.7,
+                     movable=second_movable, kind="ball"),
+            ]
+            slow = [
+                _piece("a", first_position),
+                Body("b", second_position, BALL_RADIUS_MM, 2.7,
+                     movable=second_movable, kind="ball"),
+            ]
+            for body, velocity in zip(fast + slow, velocities * 2):
+                body.velocity = velocity
+
+            fast_result = PhysicsWorld._resolve_collision(*fast)
+            slow_result = _reference_collision(*slow)
+
+            with self.subTest(case=case):
+                self.assertEqual(fast_result, slow_result)
+                for fast_body, slow_body in zip(fast, slow):
+                    self.assertEqual(fast_body.position, slow_body.position)
+                    self.assertEqual(fast_body.velocity, slow_body.velocity)
+
+
+class SnapshotTests(unittest.TestCase):
+    """Verify saving and putting back the board."""
+
+    def _world(self) -> PhysicsWorld:
+        """Return a world with one home piece, one away piece and a ball."""
+        return PhysicsWorld(
+            [
+                _piece("home-0", Vector2(0.4, 0.5)),
+                _piece("away-0", Vector2(0.6, 0.5), AWAY),
+            ],
+            Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, 2.7, kind="ball"),
+        )
+
+    def test_restore_puts_every_body_and_state_back(self) -> None:
+        """After a flick and some steps, restore returns the saved board."""
+        world = self._world()
+        world.possession = HOME
+        saved = world.snapshot()
+
+        world.flick("away-0", Vector2(200.0, 0.0))
+        for _ in range(30):
+            world.step(1.0 / 60.0)
+        world.home_score = 3
+        world.restore(saved)
+
+        self.assertEqual(world.pieces[1].position, Vector2(0.6, 0.5))
+        self.assertEqual(world.ball.position, Vector2(0.5, 0.5))
+        self.assertEqual(world.ball.velocity, Vector2(0.0, 0.0))
+        self.assertEqual(world.possession, HOME)
+        self.assertIsNone(world.last_flick_team)
+        self.assertEqual(world.home_score, 0)
+
+    def test_restore_without_bodies_keeps_the_moved_piece(self) -> None:
+        """Only possession and flick state come back; the piece stays moved."""
+        world = self._world()
+        world.possession = HOME
+        saved = world.snapshot()
+
+        world.flick("away-0", Vector2(50.0, 0.0))
+        for _ in range(60):
+            world.step(1.0 / 60.0)
+        moved = world.pieces[1].position
+        world.restore(saved, include_bodies=False)
+
+        self.assertEqual(world.pieces[1].position, moved)
+        self.assertNotEqual(moved, Vector2(0.6, 0.5))
+        self.assertEqual(world.possession, HOME)
+        self.assertIsNone(world.last_flick_team)
+
+
+class ContactLogTests(unittest.TestCase):
+    """Verify the ordered contact log and its same-moment tie-break."""
+
+    def test_contacts_are_logged_in_the_order_they_happen(self) -> None:
+        """A piece that hits a teammate and then the ball logs both in order."""
+        flicker = _piece("home-0", Vector2(0.40, 0.5))
+        teammate = _piece("home-1", Vector2(0.40 + 30.0 / PITCH_LENGTH_MM, 0.5))
+        ball = Body(
+            "ball",
+            Vector2(0.40 + 60.0 / PITCH_LENGTH_MM, 0.5),
+            BALL_RADIUS_MM,
+            2.7,
+            kind="ball",
+        )
+        world = PhysicsWorld([flicker, teammate], ball)
+        world.flick("home-0", Vector2(-150.0, 0.0))
+
+        log = []
+        for _ in range(60):
+            world.step(1.0 / 60.0)
+            log.extend(world.contact_log)
+
+        first_piece_contact = next(
+            contact for contact in log if contact.involves("home-0")
+        )
+        self.assertEqual(first_piece_contact.other("home-0"), "home-1")
+        self.assertEqual(first_piece_contact.kind, "piece")
+        ball_contacts = [contact for contact in log if contact.kind == "ball"]
+        self.assertTrue(ball_contacts)
+        self.assertLess(first_piece_contact.time_s, ball_contacts[0].time_s)
+        self.assertEqual(
+            [contact.time_s for contact in log],
+            sorted(contact.time_s for contact in log),
+        )
+
+    def test_defending_touch_is_listed_first_in_the_same_sub_step(self) -> None:
+        """When two contacts happen at once, the defending piece's comes first."""
+        attacker = _piece("home-0", Vector2(0.5 - 15.0 / PITCH_LENGTH_MM, 0.5))
+        defender = _piece(
+            "away-0", Vector2(0.5 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY
+        )
+        ball = Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([attacker, defender], ball)
+        world.last_flick_team = HOME
+
+        world.step(1.0 / 120.0)
+
+        ball_contacts = [c for c in world.contact_log if c.kind == "ball"]
+        self.assertEqual(
+            [contact.first_id for contact in ball_contacts],
+            ["away-0", "home-0"],
+        )
+        self.assertEqual(ball_contacts[0].time_s, ball_contacts[1].time_s)
+
+    def test_log_clears_each_step_and_clock_advances(self) -> None:
+        """Each step starts a new log, and world time keeps counting."""
+        first = _piece("home-0", Vector2(0.4, 0.5))
+        second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([first, second], ball)
+
+        world.step(1.0 / 60.0)
+        self.assertEqual(len(world.contact_log), 1)
+        self.assertEqual(world.contact_log[0].kind, "piece")
+
+        world.step(1.0 / 60.0)
+        self.assertEqual(world.contact_log, [])
+        self.assertAlmostEqual(world.time_s, 2.0 / 60.0)
+
+    def test_clone_copies_log_and_clock_independently(self) -> None:
+        """A clone starts with the same log and time, and steps on its own."""
+        first = _piece("home-0", Vector2(0.4, 0.5))
+        second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([first, second], ball)
+        world.step(1.0 / 60.0)
+
+        clone = world.clone()
+        self.assertEqual(clone.contact_log, world.contact_log)
+        self.assertEqual(clone.time_s, world.time_s)
+        clone.step(1.0 / 60.0)
+        self.assertEqual(len(world.contact_log), 1)
+        self.assertGreater(clone.time_s, world.time_s)
+
+    def test_contact_other_rejects_an_unrelated_body(self) -> None:
+        """Asking for the partner of a body not in the contact is an error."""
+        first = _piece("home-0", Vector2(0.4, 0.5))
+        second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        world = PhysicsWorld([first, second], ball)
+        world.step(1.0 / 60.0)
+
+        with self.assertRaises(ValueError):
+            world.contact_log[0].other("ball")
 
 
 if __name__ == "__main__":

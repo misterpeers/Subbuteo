@@ -55,12 +55,20 @@ you. The last column says what is waiting on each one.
 | Q29 | When should an advance move the ball further? | Answered: a standard balanced style; styles later; guard against defenders getting between (Q30) | Nothing |
 | Q30 | The balanced advance rule | Answered: as proposed, possession first, progress up to 100 mm | Nothing |
 | Q31 | Bank shots and bank passes (revises Q7) | Answered in session: no bank shots; bank passes allowed; accidental rebounds allowed | Nothing |
-| Q32 | Build step 3.5 (pieces as circles in the planner) now or after the defenders | **Open** | Step 3.5 |
+| Q32 | Build step 3.5 (pieces as circles in the planner) now or after the defenders | Answered: B; re-measured with defenders, then built (Q41) | Nothing |
+| Q33 | Step 3.6 measured: build it, replace it with a physics speed-up, or skip | Answered: B, physics speed-up in place of 3.6, then step 4 | Nothing |
+| Q34 | Demo mode names; where the ball attack drill goes | Answered: SANDBOX, MOVEMENT (keeps the BALL switch), ATTACK VS DEFENCE (defender drill only) | Nothing |
+| Q35 | Is the 0.10 s window enforced on AI decision time? | Answered: not enforced while players are equal; measured and reported | Nothing |
+| Q36 | What is put back after an illegal block-flick | Answered: every piece and the ball | Nothing |
+| Q37 | Which flicks count as a shot for the smashing foul | Answered: planned shots and flicks that score | Nothing |
+| Q38 | Margin for "near the shooting area" | Answered: 100 mm (380 mm from the goal line), to tune | Nothing |
+| Q39 | Which attacking piece is "uncontrolled" | Answered: all but the last toucher, nearest first | Nothing |
+| Q40 | Block-flick cap: keep 20% to 60% or raise it | Answered: keep 20% to 60%; compared again after 3.5, same picture | Nothing |
+| Q41 | Build step 3.5 now (planner sees pieces) | Answered: yes, now | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Most useful to answer next: **Q32** (whether to build step 3.5 now), then
-**Q11** (goalkeeper). Q20 is optional. Nothing else blocks step 3 or step
-4. The traits log (T1 to T13, G1 to G4) waits for the traits stage, after
+Most useful to answer next: **Q11** (goalkeeper). Q20 is optional. Nothing else blocks step 4. The
+traits log (T1 to T13, G1 to G4) waits for the traits stage, after
 the full match.
 
 ## Questions
@@ -670,7 +678,192 @@ figures are a lower bound. Options:
 
 Suggested default: **B**.
 
-**Your response: TBD**
+**Your response: B**
+
+> **AI note (2026-11-30):** Recorded: 3.5 is deferred. Step 3 continues
+> with 3.6, then step 4 builds the defenders. Once real defenders exist,
+> the planner's piece rejections are measured again, and 3.5 is built if
+> more than about 10% of suggestions are rejected or more than about 5% of
+> decisions fall back.
+
+### Q33 — Step 3.6 measured: the setup-pass search is not where the time goes
+
+Step 3.6 was meant to cut decision time by making the setup-pass search
+faster. Measured on LAPTOP (100 test attacks, four attacking pieces, runs
+made one at a time; decision time mean 70 ms, median 47 ms, p95 287 ms, max
+529 ms):
+
+- The setup-pass search ran in 69 decisions, about 11 ms each: **2%** of all
+  decision time. Making it faster saves at most about 1.5 ms per decision.
+- All of the planner's geometry together is about 13%.
+- About **85%** is simulating candidate flicks on a copy of the world
+  (about 20 ms per simulated flick). The physics checks every pair of
+  pieces for a collision on every step, whether or not they are close.
+  This grows with the number of pieces: 7 bodies with two defenders in
+  training, 11 in a 5-a-side match.
+- The few decisions that fall back to sampled flicks (8 in 30 attacks)
+  take about 0.75 s each, a quarter of all decision time. They make the
+  p95 and max figures.
+
+Options:
+
+- **A.** Build 3.6 as planned anyway. It gives the same choices, and is
+  small and safe, but saves almost no time now. It would matter more with
+  more pieces (11-a-side has 10 possible receivers instead of 3).
+- **B.** Replace 3.6 with a physics speed-up: skip the full collision
+  check for pairs that are clearly too far apart to touch, and avoid
+  repeated millimetre conversions in the step. This is exact (seeded
+  results stay identical) and helps every simulation, including the
+  demo and defenders. It changes `sim_physics.py`.
+- **C.** Skip 3.6 and go straight to step 4 (defenders). Speed work waits
+  for step 5 (option C under "Remove the planning pause").
+
+Suggested default: **B**, because simulation is where the time goes and
+defenders will add more pieces. Then go to step 4.
+
+**Your response: B**
+
+> **AI note (2026-11-30):** Recorded: 3.6 is replaced by an exact physics
+> speed-up in `sim_physics.py` (seeded results must stay identical), then
+> step 4. The exact setup-search improvements found while measuring are
+> kept in `AI_NOTES.md` in case more receivers (11-a-side) make them worth
+> building later.
+
+### Q34 — Demo mode names and the new defender mode (step 4)
+
+The demo menu has two modes today: **FREE PLAY SANDBOX** and **TRAINING
+MODE**. Training mode has a BALL ON / OFF switch: with the ball off, a piece
+finds its way to a target around rectangles and moving dummies; with the ball
+on, three pieces play an attack on goal. You suggested renaming training to
+"movement" and adding a third mode with defenders.
+
+1. **Names.** Suggested: **SANDBOX**, **MOVEMENT** and **ATTACK VS
+   DEFENCE**. Other ideas for the third mode: "DEFENCE DRILL", "SCRIMMAGE",
+   "PRACTICE MATCH".
+2. **Where the ball attack goes.** Suggested: MOVEMENT becomes the ball-off
+   drill only (pieces, rectangles, dummies, target); the ball attack moves
+   to the new mode, which starts with two defenders (D1, D2) that you can
+   drag, and can be run with none to get today's attack drill. The BALL
+   switch is then no longer needed. The alternative is to keep the BALL
+   switch in MOVEMENT and make the new mode only the defender drill.
+
+**Your response: 1) SANDBOX, MOVEMENT and ATTACK VS DEFENCE. 2) New mode is defender only. Movement should include with and without the ball.**
+
+> **AI note (2026-11-30):** Recorded: the menu modes become **SANDBOX**,
+> **MOVEMENT** and **ATTACK VS DEFENCE**. Part 2: MOVEMENT is today's
+> training mode renamed and keeps its BALL ON / OFF switch (movement
+> without the ball, and the attack with it); ATTACK VS DEFENCE is only the
+> defender drill: three attackers and the ball against two draggable
+> defenders, D1 and D2.
+
+### Q35 — Must the defender decide within the 0.10-second window? (step 4)
+
+The rules give the defender a 0.10 s response window, which is decision
+time (Q9). Planning a block-flick means simulating a few flicks, perhaps 20
+to 100 ms, sometimes more. If the AI takes longer than 0.10 s, does it lose
+its block-flick? Suggested default: not enforced while AI players are equal;
+the time is measured and reported, and enforcing it becomes part of the
+decision-speed trait (T5). The match clock still runs in real time (Q18).
+
+**Your response: Default acceptable.**
+
+### Q36 — What is put back after an illegal block-flick? (step 4)
+
+An illegal block-flick (the defending piece touches the ball or an attacking
+piece) is invalidated. If it knocked the ball or an attacking piece, those
+moved too. Suggested default: put **every** piece and the ball back where
+they were before the block-flick, then reset all attacking touch counts to
+0 and return play to the attacker.
+
+**Your response: Default acceptable.**
+
+### Q37 — Which flicks count as a "shot on goal" for smashing? (step 4)
+
+Smashing (two or more defending pieces displaced 5 mm or more in their half)
+is not a foul if the flick is a shot on goal. Suggested default: a flick is a
+shot if the AI planned it as a shot, or if it scores. A sampled flick that
+happens to send the ball toward goal without scoring does not count.
+
+**Your response: Default acceptable.**
+
+### Q38 — How near is "near the shooting area"? (step 4)
+
+When the ball is in or near the shooting area, the defender blocks the
+shot line; otherwise it blocks a pass lane. You decided "the 280 mm shooting
+depth plus a margin". Suggested margin: **100 mm**, so the shot line is
+blocked when the ball is within 380 mm of the goal line, to tune in testing.
+
+**Your response: Default acceptable.**
+
+### Q39 — Which attacking piece is "uncontrolled"? (step 4)
+
+Away from goal, the defender places a piece between the ball and the
+"nearest uncontrolled attacking piece". Suggested default: every attacking
+piece except the one that last touched the ball (the one that would pass),
+taken in order of distance from the ball. If the nearest lane is already
+blocked, the next nearest is used (Q28).
+
+**Your response: Default acceptable.**
+
+### Q40 — Block-flick strength cap: keep 20% to 60%, or raise it? (step 4)
+
+With the cap you chose (Q22: 20% of a full flick within 100 mm of the
+ball, rising to 60% at 400 mm), a defending piece near the ball can move
+only about 24 mm, and one 400 mm away about 216 mm. From the 2-2
+defensive spots the routes to block are often further than that, so the
+defender often has no legal block and does not move. Measured with
+defenders that block-flick (100 test attacks each, cap changed only for
+the test):
+
+| Cap | 3 attackers v 2 defenders | 4 attackers v 4 defenders |
+|---|---|---|
+| 20% to 60% (now) | 92% goals, 5.8 flicks per goal; 27% of responses block | 91% goals, 6.0; 64% block |
+| 30% to 70% | 73% goals, 7.6; 48% block | 67% goals, 7.4; 79% block |
+| 40% to 80% | 61% goals, 8.9; 67% block | 63% goals, 8.1; 87% block |
+
+Every attack that fails ends with the attacker stuck (no legal flick that
+keeps the ball), which then loses possession. No block-flick was illegal.
+In the demo's default drill (D1 and D2 on the 2-2 line), the defenders
+found no legal block in a whole attack with today's cap.
+
+Options: **A.** keep 20% to 60% (defenders rarely move from deep
+positions; the attack keeps a clear advantage, as you wanted for
+training); **B.** 30% to 70%; **C.** 40% to 80%; **D.** other figures.
+
+Suggested default: **A for now**, and run this comparison again after
+step 3.5 (Q41), because 3.5 should help the attacker find routes around
+pieces and may change how much defending the attack can cope with.
+
+**Your response: Default acceptable.**
+
+> **AI note (2026-11-30):** Recorded: the cap stays at 20% to 60%; the
+> comparison is run again after step 3.5.
+
+### Q41 — Build step 3.5 now? (follow-up to Q32)
+
+You chose to defer 3.5 (the planner seeing every piece as a circle) and
+measure again with real defenders. Measured: the planner's suggestions
+rejected for hitting a piece are 11.7% (3 v 2), 12.4% (4 v 2) and 24.6%
+(4 v 4), above the 10% mark; decisions falling back to a worse choice are
+4.7%, 3.6% and 8.2%, above the 5% mark with four defenders. By the test
+agreed in Q32, 3.5 is now due. It may also reduce the stuck attacks
+above.
+
+Suggested default: build 3.5 now, before finishing the demo (4.7) and
+tuning (4.8): every outfield piece of both teams as a circle in the
+planner's path checks (the goalkeeper later, after Q11), then rerun the
+defender figures and the Q40 comparison.
+
+**Your response: Agreed.**
+
+> **AI note (2026-11-30):** Recorded: 3.5 is built now, before 4.7 and
+> 4.8, then the defender figures and the Q40 comparison are rerun.
+> Built the same day. Suggestions rejected for hitting a piece fell to
+> 2.1%, 2.5% and 3.2%, and fall-backs to 0.2% to 0.5%; attacker decisions
+> are about a third faster. Goals with defenders: 95% (3 v 2), 97% (4 v
+> 2), 88% (4 v 4). The cap comparison gives the same picture as before
+> (30% to 70%: 67%; 40% to 80%: 53% to 58%), so the cap stays at 20% to
+> 60% (Q40).
 
 ## Player traits (later stage)
 

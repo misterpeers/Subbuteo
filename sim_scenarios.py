@@ -36,6 +36,8 @@ MINIMUM_SEPARATION_MM = 2.0 * PIECE_RADIUS_MM + 6.0
 FAILURE_SEEDS_SHOWN = 10
 BLOCKER_MIN_BALL_GAP_MM = 60.0
 BLOCKER_MAX_X = 0.92
+DEFENDER_SPOTS = ((0.80, 0.33), (0.80, 0.67), (0.55, 0.33), (0.55, 0.67))
+DEFENDER_JITTER_MM = 20.0
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,10 @@ class ScenarioSetup:
         blocker_positions: Starting positions of opposing player pieces that
             stand still (test blockers; a full match does not use them). The
             ball touching one loses possession as usual.
+        defender_positions: Starting positions of opposing player pieces that
+            defend: after every attacking flick that keeps possession the
+            defending player block-flicks one of them. When any are present,
+            blockers respond too, as they are opposing field pieces.
     """
 
     team: str
@@ -59,6 +65,7 @@ class ScenarioSetup:
     ball_position: Vector2
     obstacles: tuple[Obstacle, ...] = ()
     blocker_positions: tuple[Vector2, ...] = ()
+    defender_positions: tuple[Vector2, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,11 @@ class ScenarioResult:
         planned_decisions: Decisions that used a planner candidate.
         sampled_decisions: Decisions that fell back to a sampled flick.
         no_move_decisions: Decisions that found no usable flick.
+        block_decision_seconds: Wall-clock time of each defender response.
+        blocks: Legal block-flicks made by the defender.
+        illegal_blocks: Block-flicks undone for touching the ball or an
+            attacking piece.
+        no_blocks: Responses in which no legal block existed.
     """
 
     outcome: str
@@ -85,6 +97,10 @@ class ScenarioResult:
     planned_decisions: int = 0
     sampled_decisions: int = 0
     no_move_decisions: int = 0
+    block_decision_seconds: tuple[float, ...] = ()
+    blocks: int = 0
+    illegal_blocks: int = 0
+    no_blocks: int = 0
 
 
 @dataclass
@@ -147,6 +163,45 @@ class BatchSummary:
         """Return decisions that found no usable flick."""
         return sum(r.no_move_decisions for r in self.results.values())
 
+    @property
+    def block_responses(self) -> int:
+        """Return the number of defender responses across all scenarios."""
+        return sum(len(r.block_decision_seconds) for r in self.results.values())
+
+    @property
+    def blocks(self) -> int:
+        """Return the legal block-flicks made across all scenarios."""
+        return sum(r.blocks for r in self.results.values())
+
+    @property
+    def illegal_blocks(self) -> int:
+        """Return the block-flicks undone across all scenarios."""
+        return sum(r.illegal_blocks for r in self.results.values())
+
+    @property
+    def no_blocks(self) -> int:
+        """Return the responses with no legal block across all scenarios."""
+        return sum(r.no_blocks for r in self.results.values())
+
+    def block_ms_percentile(self, percent: float) -> float:
+        """Return a defender decision-time percentile in milliseconds.
+
+        Args:
+            percent: Percentile from 0 to 100.
+
+        Returns:
+            float: The nearest-rank percentile, or 0.0 with no responses.
+        """
+        durations = sorted(
+            seconds * 1000.0
+            for result in self.results.values()
+            for seconds in result.block_decision_seconds
+        )
+        if not durations:
+            return 0.0
+        index = max(0, ceil(percent / 100.0 * len(durations)) - 1)
+        return durations[index]
+
     def _all_decision_ms(self) -> list[float]:
         """Return every decision duration in milliseconds, sorted."""
         return sorted(
@@ -204,6 +259,17 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
         )
         for index, position in enumerate(setup.blocker_positions)
     ]
+    defenders = [
+        Body(
+            body_id=f"{opponent}-d{index + 1}",
+            position=position,
+            radius_mm=PIECE_RADIUS_MM,
+            mass=22.0,
+            team=opponent,
+            friction_mm_s2=PIECE_FRICTION_MM_S2,
+        )
+        for index, position in enumerate(setup.defender_positions)
+    ]
     pieces = [
         Body(
             body_id=f"{setup.team}-{index + 1}",
@@ -223,7 +289,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
         kind="ball",
         friction_mm_s2=BALL_FRICTION_MM_S2,
     )
-    return PhysicsWorld(pieces + blockers, ball)
+    return PhysicsWorld(pieces + blockers + defenders, ball)
 
 
 def run_scenario(
@@ -253,13 +319,16 @@ def run_scenario(
         setup.team,
         flick_delay_seconds=0.0,
         verify_flicks=verify_flicks,
+        defender_responds=bool(setup.defender_positions),
     )
     obstacles = list(setup.obstacles)
     elapsed = 0.0
+    illegal_blocks = 0
 
     def finish(outcome: str, reason: str | None) -> ScenarioResult:
         """Build the result using the controller's current statistics."""
         stats = controller.decision_stats
+        block_stats = controller.block_stats
         return ScenarioResult(
             outcome=outcome,
             reason=reason,
@@ -269,10 +338,17 @@ def run_scenario(
             planned_decisions=stats.planned,
             sampled_decisions=stats.sampled,
             no_move_decisions=stats.none,
+            block_decision_seconds=tuple(block_stats.durations_seconds),
+            blocks=block_stats.planned - illegal_blocks,
+            illegal_blocks=illegal_blocks,
+            no_blocks=block_stats.none,
         )
 
     while elapsed < max_seconds:
-        controller.update(step_seconds, obstacles)
+        events = controller.update(step_seconds, obstacles)
+        illegal_blocks += sum(
+            1 for event in events if event.kind == "block_illegal"
+        )
         elapsed += step_seconds
         outcome = controller.outcome
         if outcome is not None:
@@ -287,33 +363,44 @@ def random_setup(
     team: str = HOME,
     piece_count: int = 3,
     blocker_count: int = 0,
+    defender_count: int = 0,
 ) -> ScenarioSetup:
     """Generate a reproducible random starting position.
 
     Positions are drawn in the team's own attacking frame and mirrored for a
     team that attacks toward decreasing X, so both teams face equivalent
-    problems for the same seed. Blockers come from a separate generator, so
-    the attacking pieces and ball are the same for a seed whatever the
-    blocker count. Each blocker stands between the ball and the attacked
-    goal line (up to ``BLOCKER_MAX_X``), at least
+    problems for the same seed. Blockers and defenders come from separate
+    generators, so the attacking pieces and ball are the same for a seed
+    whatever their counts. Each blocker stands between the ball and the
+    attacked goal line (up to ``BLOCKER_MAX_X``), at least
     ``BLOCKER_MIN_BALL_GAP_MM`` from the ball and clear of every other body.
+    Defenders take the 2-2 formation spots in ``DEFENDER_SPOTS`` (the
+    defensive line first), each moved by up to ``DEFENDER_JITTER_MM`` along
+    each axis; if a spot is taken, the jitter widens until it is clear.
 
     Args:
         seed: Seed that fully determines the setup.
         team: The attacking team.
         piece_count: Number of attacking player pieces.
         blocker_count: Number of static opposing pieces to add.
+        defender_count: Number of defending pieces to add, at most
+            ``len(DEFENDER_SPOTS)``.
 
     Returns:
         ScenarioSetup: The generated setup.
 
     Raises:
-        ValueError: If the piece count is below one.
+        ValueError: If the piece count is below one, or a count is negative
+            or there are more defenders than formation spots.
     """
     if piece_count < 1:
         raise ValueError("At least one piece is required.")
     if blocker_count < 0:
         raise ValueError("The blocker count cannot be negative.")
+    if not 0 <= defender_count <= len(DEFENDER_SPOTS):
+        raise ValueError(
+            f"The defender count must be 0 to {len(DEFENDER_SPOTS)}."
+        )
     rng = Random(seed)
     placed: list[Vector2] = []
 
@@ -357,15 +444,40 @@ def random_setup(
             placed.remove(candidate)
             continue
         blockers.append(candidate)
+    defender_rng = Random(f"defenders:{seed}")
+    defenders: list[Vector2] = []
+    for spot_x, spot_y in DEFENDER_SPOTS[:defender_count]:
+        jitter_mm = DEFENDER_JITTER_MM
+        while True:
+            candidate = Vector2(
+                spot_x
+                + defender_rng.uniform(-jitter_mm, jitter_mm) / PITCH_LENGTH_MM,
+                spot_y
+                + defender_rng.uniform(-jitter_mm, jitter_mm) / PITCH_WIDTH_MM,
+            )
+            if all(
+                Vector2(
+                    (candidate.x - other.x) * PITCH_LENGTH_MM,
+                    (candidate.y - other.y) * PITCH_WIDTH_MM,
+                ).length
+                >= MINIMUM_SEPARATION_MM
+                for other in placed
+            ):
+                placed.append(candidate)
+                defenders.append(candidate)
+                break
+            jitter_mm += 5.0
     if attack_direction(team) < 0:
         ball = Vector2(1.0 - ball.x, ball.y)
         pieces = [Vector2(1.0 - piece.x, piece.y) for piece in pieces]
         blockers = [Vector2(1.0 - piece.x, piece.y) for piece in blockers]
+        defenders = [Vector2(1.0 - piece.x, piece.y) for piece in defenders]
     return ScenarioSetup(
         team=team,
         piece_positions=tuple(pieces),
         ball_position=ball,
         blocker_positions=tuple(blockers),
+        defender_positions=tuple(defenders),
     )
 
 
@@ -378,6 +490,7 @@ def run_batch(
     max_flicks: int = DEFAULT_MAX_FLICKS,
     verify_flicks: bool = True,
     blocker_count: int = 0,
+    defender_count: int = 0,
 ) -> BatchSummary:
     """Run many seeded random scenarios and collect their results.
 
@@ -389,6 +502,7 @@ def run_batch(
         max_flicks: Flicks allowed per scenario.
         verify_flicks: Whether flicks are simulated before use.
         blocker_count: Static opposing pieces per scenario (testing only).
+        defender_count: Defending pieces that block-flick, per scenario.
 
     Returns:
         BatchSummary: Per-seed results and outcome counts.
@@ -397,7 +511,13 @@ def run_batch(
     for offset in range(count):
         scenario_seed = seed + offset
         result = run_scenario(
-            random_setup(scenario_seed, team, piece_count, blocker_count),
+            random_setup(
+                scenario_seed,
+                team,
+                piece_count,
+                blocker_count,
+                defender_count,
+            ),
             max_flicks=max_flicks,
             verify_flicks=verify_flicks,
         )
@@ -443,6 +563,19 @@ def format_summary(summary: BatchSummary) -> str:
                 f"max {summary.decision_ms_percentile(100):.0f}",
             ]
         )
+    if summary.block_responses:
+        lines.extend(
+            [
+                f"Defender responses: {summary.block_responses} "
+                f"(blocks {summary.blocks}, "
+                f"illegal {summary.illegal_blocks}, "
+                f"no legal block {summary.no_blocks})",
+                f"Defender decision ms: "
+                f"median {summary.block_ms_percentile(50):.0f}, "
+                f"p95 {summary.block_ms_percentile(95):.0f}, "
+                f"max {summary.block_ms_percentile(100):.0f}",
+            ]
+        )
     failing = summary.failing_seeds()
     if failing:
         shown = ", ".join(str(seed) for seed in failing[:FAILURE_SEEDS_SHOWN])
@@ -471,6 +604,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Static opposing pieces between the ball and the goal (testing).",
     )
     parser.add_argument(
+        "--defenders",
+        type=int,
+        default=0,
+        help="Defending pieces that block-flick, on the 2-2 formation spots.",
+    )
+    parser.add_argument(
         "--no-verify",
         action="store_true",
         help="Use the planner's first choice without simulating it first.",
@@ -484,6 +623,7 @@ def main(argv: list[str] | None = None) -> None:
         max_flicks=arguments.max_flicks,
         verify_flicks=not arguments.no_verify,
         blocker_count=arguments.blockers,
+        defender_count=arguments.defenders,
     )
     print(format_summary(summary))
 

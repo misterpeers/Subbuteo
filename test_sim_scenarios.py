@@ -12,6 +12,8 @@ from sim_physics import (
 )
 from sim_scenarios import (
     BLOCKER_MIN_BALL_GAP_MM,
+    DEFENDER_JITTER_MM,
+    DEFENDER_SPOTS,
     ScenarioSetup,
     build_world,
     format_summary,
@@ -83,6 +85,71 @@ class ScenarioHarnessTests(unittest.TestCase):
         ):
             self.assertAlmostEqual(away_blocker.x, 1.0 - home_blocker.x)
             self.assertAlmostEqual(away_blocker.y, home_blocker.y)
+
+    def test_defenders_take_formation_spots_without_changing_the_rest(
+        self,
+    ) -> None:
+        """Defenders sit near the 2-2 spots; pieces and ball are unchanged."""
+        for seed in range(20):
+            plain = random_setup(seed, HOME, 3)
+            defended = random_setup(seed, HOME, 3, defender_count=4)
+            with self.subTest(seed=seed):
+                self.assertEqual(plain.piece_positions, defended.piece_positions)
+                self.assertEqual(plain.ball_position, defended.ball_position)
+                self.assertEqual(len(defended.defender_positions), 4)
+                others = [
+                    *defended.piece_positions,
+                    defended.ball_position,
+                ]
+                for spot, defender in zip(
+                    DEFENDER_SPOTS, defended.defender_positions
+                ):
+                    self.assertLessEqual(
+                        abs(defender.x - spot[0]) * PITCH_LENGTH_MM,
+                        DEFENDER_JITTER_MM * 4,
+                    )
+                    for other in others:
+                        gap = Vector2(
+                            (defender.x - other.x) * PITCH_LENGTH_MM,
+                            (defender.y - other.y) * PITCH_WIDTH_MM,
+                        ).length
+                        self.assertGreaterEqual(gap, 2 * PIECE_RADIUS_MM)
+        self.assertEqual(
+            random_setup(4, HOME, 3, defender_count=2),
+            random_setup(4, HOME, 3, defender_count=2),
+        )
+
+    def test_away_defenders_mirror_the_home_defenders(self) -> None:
+        """Defenders are mirrored with the rest of the setup."""
+        home = random_setup(9, HOME, 3, defender_count=2)
+        away = random_setup(9, AWAY, 3, defender_count=2)
+
+        for home_defender, away_defender in zip(
+            home.defender_positions, away.defender_positions
+        ):
+            self.assertAlmostEqual(away_defender.x, 1.0 - home_defender.x)
+            self.assertAlmostEqual(away_defender.y, home_defender.y)
+        world = build_world(away)
+        self.assertEqual(
+            sorted(p.body_id for p in world.pieces if p.team == HOME),
+            ["home-d1", "home-d2"],
+        )
+
+    def test_too_many_defenders_are_rejected(self) -> None:
+        """There are only as many defenders as formation spots."""
+        with self.assertRaises(ValueError):
+            random_setup(1, HOME, 3, defender_count=len(DEFENDER_SPOTS) + 1)
+
+    def test_defended_batch_reports_defender_responses(self) -> None:
+        """A run with defenders counts and reports their responses."""
+        summary = run_batch(2, seed=0, piece_count=3, defender_count=2)
+
+        self.assertGreater(summary.block_responses, 0)
+        self.assertEqual(
+            summary.block_responses,
+            summary.blocks + summary.illegal_blocks + summary.no_blocks,
+        )
+        self.assertIn("Defender responses:", format_summary(summary))
 
     def test_away_setup_mirrors_the_home_setup(self) -> None:
         """Both teams face the same problem, reflected along X."""

@@ -142,6 +142,259 @@ class TurnControllerTests(unittest.TestCase):
         self.assertEqual(controller.outcome.kind, "possession_lost")
         self.assertEqual(controller.outcome.reason, "opponent_contact")
 
+    def _forced_flick_outcome(
+        self,
+        pieces: list[Body],
+        ball_position: Vector2,
+        plan: FlickPlan,
+    ) -> TurnController:
+        """Play one forced, unverified flick and return the finished controller.
+
+        Args:
+            pieces: Pieces of the test world.
+            ball_position: Normalized ball position.
+            plan: The flick the planner is made to return.
+
+        Returns:
+            TurnController: The controller after the attack has ended.
+        """
+        world = _world(pieces, ball_position)
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=0.0, verify_flicks=False
+        )
+        with patch("sim_turns.plan_team_flick", return_value=plan):
+            _run_until_finished(controller)
+        return controller
+
+    def test_hitting_an_opposing_piece_before_the_ball_is_a_foul(self) -> None:
+        """Illegal contact ends the attack with that reason."""
+        controller = self._forced_flick_outcome(
+            [
+                _piece("home-1", HOME, Vector2(0.40, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.45, 0.5)),
+            ],
+            Vector2(0.60, 0.5),
+            FlickPlan(
+                piece_target=Vector2(0.60, 0.5),
+                ball_target=Vector2(0.7, 0.5),
+                strength=0.5,
+                flicking_piece_id="home-1",
+            ),
+        )
+
+        self.assertEqual(controller.outcome.kind, "possession_lost")
+        self.assertEqual(controller.outcome.reason, "illegal_contact")
+
+    def test_hitting_a_teammate_before_the_ball_is_a_foul(self) -> None:
+        """Teammate contact ends the attack with that reason."""
+        controller = self._forced_flick_outcome(
+            [
+                _piece("home-1", HOME, Vector2(0.40, 0.5)),
+                _piece("home-2", HOME, Vector2(0.45, 0.5)),
+            ],
+            Vector2(0.60, 0.5),
+            FlickPlan(
+                piece_target=Vector2(0.60, 0.5),
+                ball_target=Vector2(0.7, 0.5),
+                strength=0.5,
+                flicking_piece_id="home-1",
+            ),
+        )
+
+        self.assertEqual(controller.outcome.reason, "teammate_contact")
+
+    def _smash_pieces(self) -> tuple[list[Body], Vector2]:
+        """Return a flicker, the ball and two defenders just beyond the ball."""
+        defender_x = 0.6 + 30.0 / 1200.0
+        return (
+            [
+                _piece("home-1", HOME, Vector2(0.6 - 21.0 / 1200.0, 0.5)),
+                _piece("away-1", AWAY, Vector2(defender_x, 0.5 - 10.0 / 800.0)),
+                _piece("away-2", AWAY, Vector2(defender_x, 0.5 + 10.0 / 800.0)),
+            ],
+            Vector2(0.6, 0.5),
+        )
+
+    def test_smashing_through_two_defenders_is_a_foul(self) -> None:
+        """A non-shot that knocks two defenders away is ruled as smashing."""
+        pieces, ball = self._smash_pieces()
+        controller = self._forced_flick_outcome(
+            pieces,
+            ball,
+            FlickPlan(
+                piece_target=ball,
+                ball_target=Vector2(0.7, 0.5),
+                strength=0.8,
+                flicking_piece_id="home-1",
+            ),
+        )
+
+        self.assertEqual(controller.outcome.reason, "smashing")
+
+    def test_a_planned_shot_through_defenders_is_not_smashing(self) -> None:
+        """The same flick planned as a shot is only an opponent contact."""
+        pieces, ball = self._smash_pieces()
+        controller = self._forced_flick_outcome(
+            pieces,
+            ball,
+            FlickPlan(
+                piece_target=ball,
+                ball_target=Vector2(1.02, 0.5),
+                strength=0.8,
+                action="shot",
+                flicking_piece_id="home-1",
+            ),
+        )
+
+        self.assertEqual(controller.outcome.reason, "opponent_contact")
+
+    def _defended_world(self) -> PhysicsWorld:
+        """Return three home attackers around a midfield ball and two defenders.
+
+        One defender stands close enough to the shot line to block it within
+        its strength cap.
+
+        Returns:
+            PhysicsWorld: The world.
+        """
+        return _world(
+            [
+                _piece("home-1", HOME, Vector2(0.47, 0.5)),
+                _piece("home-2", HOME, Vector2(0.40, 0.3)),
+                _piece("home-3", HOME, Vector2(0.40, 0.7)),
+                _piece("away-1", AWAY, Vector2(0.80, 0.45)),
+                _piece("away-2", AWAY, Vector2(0.80, 0.67)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+    def _run_until(self, controller, kinds, limit=MAX_UPDATES):
+        """Update until an event of one of the kinds occurs; return all events.
+
+        Args:
+            controller: The controller to update.
+            kinds: Event kinds to stop at.
+            limit: Most updates to run.
+
+        Returns:
+            list: Every event produced, the stopping one last.
+        """
+        events = []
+        for _ in range(limit):
+            new = controller.update(STEP_SECONDS)
+            events.extend(new)
+            if any(event.kind in kinds for event in new) or controller.finished:
+                return events
+        raise AssertionError(f"No event of kinds {kinds}.")
+
+    def test_defender_block_flicks_after_a_kept_flick(self) -> None:
+        """After a legal attacking flick the defender moves one piece."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+        starts = {p.body_id: p.position for p in world.pieces}
+
+        events = self._run_until(controller, {"block_flick"})
+
+        self.assertEqual(
+            [event.kind for event in events if event.kind != "pass_received"],
+            ["flick", "block_flick"],
+        )
+        block_event = events[-1]
+        self.assertEqual(block_event.team, AWAY)
+        self.assertTrue(block_event.piece_id.startswith("away"))
+
+        after = self._run_until(controller, {"flick"})
+        moved = next(p for p in world.pieces if p.body_id == block_event.piece_id)
+        self.assertNotEqual(moved.position, starts[block_event.piece_id])
+        self.assertNotIn("block_illegal", [event.kind for event in after])
+        self.assertEqual(after[-1].team, HOME)
+        self.assertEqual(world.possession, HOME)
+        self.assertEqual(controller.block_stats.planned, 1)
+
+    def test_illegal_block_is_undone_and_attacking_touches_reset(self) -> None:
+        """A block into the ball is undone and every attacking count reset."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+
+        def into_the_ball(world, defending_team, attacking_team, last_touch_id):
+            """Return a full-strength block-flick aimed at the ball."""
+            from sim_ai_defence import BlockPlan, BlockRoute
+
+            ball = world.ball.position
+            return BlockPlan(
+                "away-1", ball, 1.0, BlockRoute("shot", ball, Vector2(1.0, 0.5))
+            )
+
+        with patch("sim_turns.plan_defender_block", side_effect=into_the_ball):
+            events = self._run_until(controller, {"block_flick"})
+            before = {p.body_id: p.position for p in (*world.pieces, world.ball)}
+            self.assertGreater(sum(controller.touch_counts.values()), 0)
+            events += self._run_until(controller, {"block_illegal"})
+
+        self.assertEqual(events[-1].kind, "block_illegal")
+        after = {p.body_id: p.position for p in (*world.pieces, world.ball)}
+        self.assertEqual(after, before)
+        self.assertTrue(
+            all(controller.touch_counts[p.body_id] == 0
+                for p in controller.attacking_pieces())
+        )
+        self.assertEqual(world.possession, HOME)
+        self.assertFalse(controller.finished)
+
+    def test_no_legal_block_means_the_defender_does_not_move(self) -> None:
+        """With no legal block, a block_none event is reported and play goes on."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+
+        with patch("sim_turns.plan_defender_block", return_value=None):
+            events = self._run_until(controller, {"block_none"})
+            events += self._run_until(controller, {"flick"})
+
+        self.assertIn("block_none", [event.kind for event in events])
+        self.assertEqual(events[-1].kind, "flick")
+        self.assertEqual(controller.block_stats.none, 1)
+
+    def test_defender_can_be_switched_off(self) -> None:
+        """With the response off, opposing pieces never move by themselves."""
+        world = self._defended_world()
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=0.0, defender_responds=False
+        )
+
+        events = self._run_until(controller, {"flick"})
+        events += self._run_until(controller, {"flick"})
+
+        self.assertFalse(
+            any(event.kind.startswith("block") for event in events)
+        )
+        self.assertEqual(controller.block_stats.decisions, 0)
+
+    def test_stuck_attacker_moves_a_piece_then_loses_possession(self) -> None:
+        """No legal flick: a block-flick style move, then possession changes."""
+        world = self._defended_world()
+        world.pieces[1].position = Vector2(0.66, 0.43)
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+
+        with patch("sim_turns.plan_verified_team_flick", return_value=None):
+            events = _run_until_finished(controller)
+
+        kinds = [event.kind for event in events]
+        self.assertEqual(kinds, ["stuck_move", "possession_lost"])
+        self.assertEqual(events[0].team, HOME)
+        self.assertEqual(controller.outcome.reason, "stuck")
+
+    def test_stuck_attacker_without_a_legal_move_loses_possession(self) -> None:
+        """No flick and no legal move: possession changes straight away."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+
+        with patch("sim_turns.plan_verified_team_flick", return_value=None), \
+                patch("sim_turns.plan_stuck_attacker_move", return_value=None):
+            events = _run_until_finished(controller)
+
+        self.assertEqual([event.kind for event in events], ["possession_lost"])
+        self.assertEqual(controller.outcome.reason, "stuck")
+
     def test_hand_over_gives_the_attack_to_the_opposing_team(self) -> None:
         """With hand-over enabled, a lost ball starts the other team's attack."""
         world = _world(

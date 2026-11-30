@@ -15,11 +15,13 @@ from sim_ai_brain import (
     Obstacle,
     bank_pass_candidates,
     block_flick_cap,
+    opposing_piece_circles,
     plan_team_flick_candidates,
     progress_steps,
     sample_flick_candidates,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
+from sim_fouls import FoulTracker
 from sim_physics import (
     ATTACK_TOWARD_DECREASING_X,
     MAX_FLICK_SPEED_MM_S,
@@ -98,7 +100,11 @@ class FlickOutcome:
             flicking piece counts while it has touches left after this flick.
         settled: Whether every movable body stopped within the step limit.
         touched_piece_before_ball: Whether the flicking piece hit another piece
-            before it touched the ball, which is an attacking foul.
+            before it touched the ball, which is an attacking foul. Judged
+            from the world's ordered contact log (``sim_fouls``).
+        smashing: Whether the flick displaced two or more defending pieces in
+            their own half without being a planned shot or scoring, which is
+            an attacking foul.
         ball_progress_mm: How far the ball moved toward the attacked goal;
             negative when it moved back toward the team's own goal. Outside
             the shooting area this is the change along the pitch length.
@@ -147,6 +153,7 @@ class FlickOutcome:
     dead_end: bool = False
     needs_shot_check: bool = False
     exposed: bool = False
+    smashing: bool = False
 
     @property
     def keeps_possession(self) -> bool:
@@ -155,6 +162,7 @@ class FlickOutcome:
             self.flick_applied
             and self.ball_contacted
             and not self.touched_piece_before_ball
+            and not self.smashing
             and not self.opponent_contact
             and self.possession_kept
         )
@@ -483,6 +491,8 @@ def simulate_flick(
     piece_target: Vector2,
     strength: float,
     touch_counts: dict[str, int] | None = None,
+    *,
+    is_shot: bool = False,
 ) -> FlickOutcome:
     """Simulate one flick on a clone of the world and report the result.
 
@@ -493,6 +503,8 @@ def simulate_flick(
         strength: Flick strength from 0.0 to 1.0.
         touch_counts: Consecutive touches already used by each piece. Used to
             decide which teammates may flick next. Missing pieces count as 0.
+        is_shot: Whether the flick is a planned shot, which is exempt from
+            the smashing foul.
 
     Returns:
         FlickOutcome: What the flick did.
@@ -501,7 +513,9 @@ def simulate_flick(
         ValueError: If the piece is unknown or has no team, or the strength is
             outside 0.0 to 1.0.
     """
-    return _run_flick(world, piece_id, piece_target, strength, touch_counts)[0]
+    return _run_flick(
+        world, piece_id, piece_target, strength, touch_counts, is_shot=is_shot
+    )[0]
 
 
 def _run_flick(
@@ -510,6 +524,8 @@ def _run_flick(
     piece_target: Vector2,
     strength: float,
     touch_counts: dict[str, int] | None = None,
+    *,
+    is_shot: bool = False,
 ) -> tuple[FlickOutcome, PhysicsWorld]:
     """Simulate one flick on a clone and return its result and the clone.
 
@@ -519,6 +535,7 @@ def _run_flick(
         piece_target: Normalized point the piece is flicked toward.
         strength: Flick strength from 0.0 to 1.0.
         touch_counts: Consecutive touches already used by each piece.
+        is_shot: Whether the flick is a planned shot (smashing exemption).
 
     Returns:
         tuple[FlickOutcome, PhysicsWorld]: What the flick did, and the cloned
@@ -563,20 +580,17 @@ def _run_flick(
         return outcome, trial
 
     teams = {body.body_id: body.team for body in trial.pieces}
+    fouls = FoulTracker(
+        trial, piece_id, is_shot=is_shot, ball_already_touched=contacted
+    )
     opponent_contact = False
-    touched_piece_before_ball = False
     goal = False
     receiver_id: str | None = None
     settled = False
     for _ in range(MAX_SIMULATION_STEPS):
         trial.step(SIMULATION_STEP_SECONDS)
+        fouls.observe(trial)
         contacts = trial.last_ball_contacts
-        if (
-            not contacted
-            and piece_id not in contacts
-            and any(piece_id in pair for pair in trial.last_piece_contacts)
-        ):
-            touched_piece_before_ball = True
         if piece_id in contacts:
             contacted = True
         for body_id in contacts:
@@ -604,6 +618,8 @@ def _run_flick(
             settled = True
             break
 
+    foul = fouls.ruling(trial, goal=goal)
+    touched_piece_before_ball = fouls.contact_foul is not None
     ball_position = trial.ball.position
     next_pieces = [
         body
@@ -658,6 +674,7 @@ def _run_flick(
         dead_end=final_touch_alone and not in_area,
         needs_shot_check=final_touch_alone and in_area,
         exposed=not goal and is_exposed(trial, team, next_pieces),
+        smashing=foul == "smashing",
     )
     return outcome, trial
 
@@ -688,6 +705,7 @@ def simulate_plan(
         plan.piece_target,
         plan.strength,
         touch_counts,
+        is_shot=plan.action == "shot",
     )
 
 
@@ -817,6 +835,9 @@ def plan_verified_team_flick(
     (``BANK_ONLY_WHEN_NO_DIRECT``, Q7). At most ``MAX_BANK_CANDIDATES`` are
     simulated, weakest first, and they are ranked like any other pass. There
     are no bank shots (Q31).
+    The planner sees the opposing team's field pieces as circles
+    (``opposing_piece_circles``, step 3.5), so it does not propose flicks
+    through them; simulation still has the final say.
     Exploratory flicks can find forward, sideways or backward moves the
     planner does not propose. If nothing better than a dead end exists, the
     exploratory contacts are tried once more at the stronger
@@ -849,6 +870,10 @@ def plan_verified_team_flick(
         for piece in world.pieces
         if piece.team == team and piece.movable and piece.kind == "piece"
     ]
+    planning_obstacles = [
+        *(obstacles or []),
+        *opposing_piece_circles(world.pieces, team),
+    ]
     candidates = plan_team_flick_candidates(
         [
             (
@@ -859,7 +884,7 @@ def plan_verified_team_flick(
             for piece in attackers
         ],
         world.ball.position,
-        obstacles,
+        planning_obstacles,
         attack_direction=attack_direction(team),
     )[:max_candidates]
 
@@ -891,7 +916,7 @@ def plan_verified_team_flick(
                 for piece in attackers
             ],
             world.ball.position,
-            obstacles,
+            planning_obstacles,
             attack_direction=attack_direction(team),
         )[:MAX_BANK_CANDIDATES]
         for plan in banks:
@@ -916,7 +941,7 @@ def plan_verified_team_flick(
         world,
         attackers,
         touch_counts,
-        obstacles,
+        planning_obstacles,
         max_sampled_candidates,
         visited_ball_positions,
         checker,
@@ -928,7 +953,7 @@ def plan_verified_team_flick(
             world,
             attackers,
             touch_counts,
-            obstacles,
+            planning_obstacles,
             max_sampled_candidates,
             visited_ball_positions,
             checker,
@@ -1008,6 +1033,7 @@ class _ShotChecker:
             plan.piece_target,
             plan.strength,
             self._touch_counts,
+            is_shot=plan.action == "shot",
         )
         self.simulated += 1
         counts = dict(self._touch_counts)

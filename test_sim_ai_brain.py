@@ -5,7 +5,10 @@ from math import sqrt
 
 from sim_ai_brain import (
     MAX_ADVANCE_MM,
+    CircleObstacle,
     Obstacle,
+    _segment_is_clear,
+    opposing_piece_circles,
     TargetArea,
     _bank_walls,
     bank_bounce_point,
@@ -966,6 +969,99 @@ def _segment_crosses_obstacle(
         if obstacle.contains(point, clearance=0.012):
             return True
     return False
+
+
+class CircleObstacleTests(unittest.TestCase):
+    """Check the planner's view of opposing pieces as circles (step 3.5)."""
+
+    CLEARANCE = max(
+        PIECE_RADIUS_MM / PITCH_LENGTH_MM,
+        BALL_RADIUS_MM / PITCH_WIDTH_MM,
+    )
+
+    def test_contains_uses_millimetres_and_the_ball_radius(self) -> None:
+        """A point is inside within the piece radius plus the ball radius."""
+        circle = CircleObstacle(Vector2(0.5, 0.5))
+        reach = (PIECE_RADIUS_MM + BALL_RADIUS_MM) / PITCH_LENGTH_MM
+
+        self.assertTrue(
+            circle.contains(Vector2(0.5 + reach * 0.99, 0.5), self.CLEARANCE)
+        )
+        self.assertFalse(
+            circle.contains(Vector2(0.5 + reach * 1.01, 0.5), self.CLEARANCE)
+        )
+
+    def test_path_past_a_circle_is_blocked_only_when_close(self) -> None:
+        """The exact path check blocks a near pass and allows a wide one."""
+        start, end = Vector2(0.3, 0.5), Vector2(0.7, 0.5)
+        near = CircleObstacle(Vector2(0.5, 0.5 + 15.0 / PITCH_WIDTH_MM))
+        wide = CircleObstacle(Vector2(0.5, 0.5 + 25.0 / PITCH_WIDTH_MM))
+
+        self.assertFalse(_segment_is_clear(start, end, [near], self.CLEARANCE))
+        self.assertTrue(_segment_is_clear(start, end, [wide], self.CLEARANCE))
+
+    def test_a_piece_beside_the_start_does_not_block_a_path_away(self) -> None:
+        """A circle touching the start is ignored when the path leads away."""
+        start = Vector2(0.5, 0.5)
+        behind = CircleObstacle(Vector2(0.5 - 19.0 / PITCH_LENGTH_MM, 0.5))
+
+        self.assertTrue(
+            _segment_is_clear(start, Vector2(0.6, 0.5), [behind], self.CLEARANCE)
+        )
+        self.assertFalse(
+            _segment_is_clear(start, Vector2(0.4, 0.5), [behind], self.CLEARANCE)
+        )
+
+    def test_only_opposing_field_pieces_become_circles(self) -> None:
+        """Teammates, goalkeepers and dummies are left out."""
+        pieces = [
+            Body("home-1", Vector2(0.4, 0.5), PIECE_RADIUS_MM, 22.0, team=HOME),
+            Body("away-1", Vector2(0.6, 0.5), PIECE_RADIUS_MM, 22.0, team="away"),
+            Body(
+                "away-gk", Vector2(0.98, 0.5), 10.5, 30.0, team="away",
+                movable=False, kind="goalkeeper",
+            ),
+            Body("dummy-0", Vector2(0.5, 0.2), PIECE_RADIUS_MM, 22.0,
+                 movable=False, kind="dummy"),
+        ]
+
+        circles = opposing_piece_circles(pieces, HOME)
+
+        self.assertEqual([circle.body_id for circle in circles], ["away-1"])
+
+    def test_shot_through_an_opposing_piece_is_not_proposed(self) -> None:
+        """A centre shot blocked by a piece is replaced by a clear aim."""
+        pieces = [("home-1", Vector2(0.82, 0.5), 0)]
+        ball = Vector2(0.85, 0.5)
+        blocker = CircleObstacle(Vector2(0.97, 0.5))
+
+        plans = plan_team_flick_candidates(pieces, ball, [blocker])
+
+        shots = [plan for plan in plans if plan.action == "shot"]
+        self.assertTrue(shots)
+        for shot in shots:
+            self.assertTrue(
+                _segment_is_clear(ball, shot.ball_target, [blocker], self.CLEARANCE)
+            )
+
+    def test_circles_are_mirrored_for_the_away_team(self) -> None:
+        """An away attack sees the same circle in its mirrored frame."""
+        home = plan_team_flick_candidates(
+            [("home-1", Vector2(0.82, 0.5), 0)],
+            Vector2(0.85, 0.5),
+            [CircleObstacle(Vector2(0.92, 0.5))],
+        )
+        away = plan_team_flick_candidates(
+            [("away-1", Vector2(0.18, 0.5), 0)],
+            Vector2(0.15, 0.5),
+            [CircleObstacle(Vector2(0.08, 0.5))],
+            attack_direction=-1,
+        )
+
+        self.assertEqual(len(home), len(away))
+        for home_plan, away_plan in zip(home, away):
+            self.assertAlmostEqual(away_plan.ball_target.x, 1.0 - home_plan.ball_target.x)
+            self.assertAlmostEqual(away_plan.ball_target.y, home_plan.ball_target.y)
 
 
 if __name__ == "__main__":

@@ -16,69 +16,62 @@ kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
 **Commands and baselines** (confirmed at the end of the session on
-2026-11-27, after step 3.4; all runs 100 seeds from 0, home team):
+2026-11-30, after step 3.5 and steps 4.1 to 4.6; all runs 100 seeds from
+0, home team; times on LAPTOP, one run at a time):
 
 | Command | Expected |
 |---|---|
-| `python -m unittest discover -p "test_*.py"` | 148 tests passing (about 7 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goal rate, 5.4 mean flicks per goal, 0 `no_plan`, 0 `flick_limit` (about 35 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100% goal rate, 5.4 mean flicks per goal, 0 `no_plan`, 0 `flick_limit` (about 50 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100% goal rate, 5.6 mean flicks per goal (about 65 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100% goal rate, 5.7 mean flicks per goal (about 85 s) |
+| `python -m unittest discover -p "test_*.py"` | 208 tests passing (about 3.5 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goals, 5.4 flicks per goal, 540 decisions (486 planned / 54 sampled), 0 `no_plan`, 0 `flick_limit` (about 12 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100%, 5.4, 540 (499 / 41) (about 15 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100%, 5.6, 559 (500 / 59) (about 18 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100%, 5.8, 577 (532 / 45) (about 19 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 95%, 5.8, 580 (504 / 71, 5 no move), 5 `possession_lost:stuck` (seeds 20, 58, 78, 84, 85); defender 480 responses: 125 blocks, 0 illegal, 355 no legal block (about 18 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 88%, 5.7, 570 (491 / 67, 12 no move), 12 `stuck`; defender 470 responses: 291 blocks, 0 illegal, 179 none (about 30 s) |
 
-The goal rates, flicks per goal, outcome counts, test count and planned /
-sampled counts are seeded and should match on any machine. The run times
-above and the decision times below depend on the machine and were measured
-on DESKTOP (`DESKTOP-QIQAIK7`; see "Machines" under "Working agreements"); on
-another machine, compare timings only with figures recorded for that
-machine.
+Attacker decision time on LAPTOP (mean / median / p95 / max, ms): 19 / 11
+/ 81 / 185 (3 pieces), 24 / 16 / 83 / 303 (4 pieces), 28 / 16 / 110 / 397
+and 30 / 20 / 105 / 202 (blockers), 26 / 15 / 111 / 195 (3 v 2), 45 / 26
+/ 177 / 450 (4 v 4). Defender decisions take under 10 ms. Max times vary a
+lot between runs.
 
-Decision time (mean / median / p95 / max) on DESKTOP, runs made two at a time: 3
-pieces about 63 / 40 / 288 / 489 ms; 4 pieces about 91 / 65 / 329 / 652 ms;
-with 2 blockers about 110 / 63 / 515 / 842 ms (3 pieces) and 148 / 103 /
-618 / 1094 ms (4 pieces). Timings vary by several percent between runs, the
-max much more. Planned / sampled decisions: 487 / 54 (3 pieces), 500 / 41
-(4 pieces), 502 / 62 and 519 / 47 with blockers. The 4-piece run is the
-5-a-side reference. On LAPTOP (`DESKTOP-PM18PGL`; 2026-11-28, runs made one
-after the other, same seeded results): 3 pieces about 52 s, decision time
-86 / 50 / 342 / 1046 ms; 4 pieces about 77 s, 128 / 84 / 501 / 1186 ms;
-tests 7.5 s. Roughly 40% slower than DESKTOP; blocker runs not
-yet timed there. Report the two standard runs after every sub-step, and
-the blocker runs when a change affects blocked routes. `--blockers N` adds N
-static opposing pieces ahead of the ball (testing only; a full match does
-not use them). Run harness commands with `run_in_background`.
+The goal rates, flicks per goal, outcome counts, test count and decision
+counts are seeded and must match on any machine. Compare timings only with
+figures for the same machine (see "Machines"). DESKTOP has not been timed
+since the 2026-11-30 physics speed-up; its older figures (for example 4
+pieces 91 / 65 / 329 / 652 ms, runs two at a time) are not comparable. Run
+harness commands with `run_in_background`; report the two standard runs
+after every change, and the blocker and defender runs when a change
+affects opposing pieces.
 
-**Task: step 3 continues. Next is 3.5 (pieces as circles in the planner)
-or 3.6 (setup-pass search that scales), depending on the user's answer to
-Q32.** The user approved step 3 and its sub-steps on 2026-11-26; 3.0 to
-3.4 are done (3.3 longer advances under the balanced, possession-first
-rule; 3.4 bank passes, no bank shots). Details of both remaining sub-steps
-are under "Planned work", step 3. At the start of the session:
+**Task: step 4 continues with 4.7 (demo counters and polish), then 4.8
+(tuning).** Step 3 is finished (3.6 replaced by the physics speed-up, Q33;
+3.5 built, Q41). Step 4 was approved by the user on 2026-11-30 with the
+advice adopted; 4.1 to 4.6 and a basic ATTACK VS DEFENCE demo mode are
+done (details under "Planned work", step 4). The rules and `MODULES.md`
+were updated for all of it at the user's request and are up to date.
+No question is open for step 4 (Q11 and Q20 do not block it). At the
+start of the session:
 
-1. Run the five commands above and say whether the results match.
-2. The user is tracking a visual check of the animation fix in
-   `demo_ai_flick.py` themselves (verified headlessly only; see "Known
-   issues"). Do not ask about it; act only if the user reports a problem.
-3. Read Q32 in `AI_QUERIES.md`. The user said on 2026-11-27 that they would
-   review it. 3.5 was measured that day: with static blockers the
-   planner's blind spot costs little (4 pieces, 4 blockers: 6% of planner
-   suggestions rejected for hitting a piece, 2.5% of decisions fell back,
-   still 100%), but real defenders will cost more. Options: A build 3.5
-   now, B defer until after the step 4 defenders and re-measure (suggested),
-   C drop.
-   - If A: plan 3.5 (every outfield piece of both teams as a circle in the
-     planner's path checks; goalkeeper rectangle later, after Q11).
-   - If B or C, or no answer yet: say so and plan 3.6 (only receivers in
-     flick range, closest first, stop at a setup that leads to a shot;
-     check 4-piece decision time, p95 about 330 ms today).
-   Either way, give the plan and wait for the user's go-ahead before
-   changing code.
-4. The rules and `MODULES.md` are up to date for 3.3 and 3.4. Tell the user
-   if a change makes them out of date, and update them only when asked.
-5. After step 3: step 4, defenders for equal AI players, two in training.
-   All its questions are answered. The "exposed" check (3.3),
-   `block_flick_cap` and the `--blockers` option are ready for it. If Q32
-   is B, re-measure the planner's piece rejections once defenders exist.
+1. Run the seven commands above and say whether the results match.
+2. The user is tracking two visual checks themselves: the animation fix
+   (see "Known issues") and the new ATTACK VS DEFENCE mode, checked
+   headlessly only. Do not ask; act on what the user reports.
+3. Plan **4.7** and wait for the user's go-ahead before changing code:
+   in `demo_ai_flick.py`, ATTACK VS DEFENCE counters (goals, blocks by
+   the ball hitting a defender, misses, fouls, stuck attacks, illegal
+   blocks), a visible response-window message, perhaps marking the piece
+   that just block-flicked; keep it a thin view over `TurnController`
+   events. Keep the demo's MOVEMENT mode unchanged.
+4. Then **4.8**: trace the stuck-attacker failures (3 v 2 seeds 20, 58,
+   78, 84, 85; 4 v 4 seeds 6, 14, 19, 22, ...) flick by flick and say why
+   no flick survives (blocked lanes, the exposure ranking, touches, or a
+   planner gap). Report before changing behaviour. The cap stays at 20%
+   to 60% (Q40) unless the user decides otherwise; with it, two defenders
+   block in only about a quarter of responses.
+5. After step 4: step 5, the full match (see "Planned work").
+6. Tell the user if a change makes the rules or `MODULES.md` out of date;
+   update them only when asked.
 
 If the user gives a different instruction, follow it.
 
@@ -97,7 +90,7 @@ If the user gives a different instruction, follow it.
 - Terminology: **player** is the AI decision-maker; **player piece** is a
   flicked figure.
 - Barlow fonts in `assets/fonts/` for UI text.
-- Tests: `python -m unittest discover -p "test_*.py"` (148 passing, about 7 s).
+- Tests: `python -m unittest discover -p "test_*.py"` (208 passing, about 3.5 s on LAPTOP).
 - Never use `git stash` to compare with the committed code: running Python
   rewrites the tracked `__pycache__/*.pyc` files and blocks `git stash pop`
   (it happened on 2026-11-27 and was recovered with `git checkout --
@@ -105,11 +98,19 @@ If the user gives a different instruction, follow it.
   scratchpad instead.
 - Pyflakes and the Pylance MCP server were not available in earlier sessions; a
   temporary `pip install --target` of pyflakes into the temp folder worked for
-  linting. The 2026-11-27 changes were not linted.
-- A 100-scenario harness run takes about 35 s (3 pieces) to 50 s (4 pieces)
-  since step 3.3, longer with blockers. Run harness commands with
+  linting. The 2026-11-27 and 2026-11-30 changes were not linted.
+- Since the 2026-11-30 physics speed-up a 100-scenario harness run takes
+  about 11 to 30 s on LAPTOP. Run harness commands with
   `run_in_background` and wait for the notification; do not start them as a
   detached shell job (`&`), which gives no notification.
+- Windows PowerShell 5.1 `Set-Content -Encoding utf8` writes a byte-order
+  mark; it was stripped from two files on 2026-11-30. Prefer the Edit tool
+  for source changes. In PowerShell double-quoted strings, `$n` followed by
+  letters is read as a variable name (`"$nclass"`), so avoid building
+  multi-line replacements that way.
+- Comparing seeded results with the committed code: copy the committed
+  modules with `git show HEAD:<file>` into a scratchpad folder and run a
+  per-seed script against each (done for seed 48 on 2026-11-30).
 - Machines: the user works on two machines, synced through GitHub
   (`origin main`); the user always pulls manually before a session. Find the
   current machine with `$env:COMPUTERNAME`. Record each machine here when it
@@ -119,8 +120,8 @@ If the user gives a different instruction, follow it.
 
   | Nickname | Machine | Python | pygame | Checked | Notes |
   |---|---|---|---|---|---|
-  | **DESKTOP** | `DESKTOP-QIQAIK7` | 3.13.5 | 2.6.1 | 2026-11-28 | All baselines and timings so far |
-  | **LAPTOP** | `DESKTOP-PM18PGL` | 3.13.7 | 2.6.1 (SDL 2.28.4) | 2026-11-28 | First used 2026-11-28; 148 tests pass (7.5 s). Python is the python.org install in `%LOCALAPPDATA%\Programs\Python\Python313`; `pip` is not on PATH (use `python -m pip`). Branch switched from `master` to `main` tracking `origin/main` on 2026-11-28 |
+  | **DESKTOP** | `DESKTOP-QIQAIK7` | 3.13.5 | 2.6.1 | 2026-11-28 | Baselines and timings up to 2026-11-28; not yet timed after the 2026-11-30 speed-up |
+  | **LAPTOP** | `DESKTOP-PM18PGL` | 3.13.7 | 2.6.1 (SDL 2.28.4) | 2026-11-30 | First used 2026-11-28; all 2026-11-30 work and timings. Python is the python.org install in `%LOCALAPPDATA%\Programs\Python\Python313`; `pip` is not on PATH (use `python -m pip`). Branch switched from `master` to `main` tracking `origin/main` on 2026-11-28 |
 
   pymunk is not installed and nothing imports it. pygame prints a harmless
   `pkg_resources` deprecation warning on import.
@@ -270,6 +271,26 @@ aim, `--pieces` and `--max-flicks`, tests table) were updated for 3.1 and
 3.2. (The rules' strength-first wording was replaced by the balanced,
 possession-first rule on 2026-11-27, at the user's request.)
 
+Session on 2026-11-30 (LAPTOP): start-of-session baselines matched (148
+tests). Q32 answered B; 3.6 was measured first (setup search only 2% of
+decision time) and, by Q33 B, replaced by an exact physics speed-up (2 to
+4 times faster, results unchanged). Step 4 planned (Q34 to Q39 answered)
+and built through 4.6, plus a basic ATTACK VS DEFENCE demo mode (menu now
+SANDBOX / MOVEMENT / ATTACK VS DEFENCE; obstacle, ball and goal buttons
+removed from the new mode at the user's request). Measured with defenders:
+Q40 (cap kept at 20% to 60%) and Q41 (3.5 built now). 3.5 built: the
+planner sees opposing field pieces as circles. At the user's request
+`SUBBUTEO_SIM_RULES.md` and `MODULES.md` were updated twice (after the
+speed-up, and after 3.5 and step 4). Details under "Planned work", steps 3
+and 4. Files changed: `sim_physics.py`, `sim_ai_brain.py`,
+`sim_ai_verify.py`, `sim_turns.py`, `sim_scenarios.py`,
+`demo_ai_flick.py`, new `sim_fouls.py` and `sim_ai_defence.py`;
+`test_sim_physics.py`, `test_sim_ai_brain.py`, `test_sim_ai_verify.py`,
+`test_sim_turns.py`, `test_sim_scenarios.py`, new `test_sim_fouls.py` and
+`test_sim_ai_defence.py`; `SUBBUTEO_SIM_RULES.md`, `MODULES.md`,
+`AI_QUERIES.md` (Q33 to Q41), this file. Tests 148 to 208. Session ended
+with "EXECUTE ORDER 66" after the final test and harness runs.
+
 Session on 2026-11-27: start-of-session baselines matched (121 tests; 98% /
 11.7 and 99% / 12.5). The user approved the 3.3 plan and it was built in
 `sim_ai_brain.py`, `sim_ai_verify.py`, `test_sim_ai_brain.py` and
@@ -301,6 +322,43 @@ Files changed on 2026-11-27: `sim_ai_brain.py`, `sim_ai_verify.py`,
 `test_sim_scenarios.py`, `SUBBUTEO_SIM_RULES.md`, `MODULES.md`,
 `AI_QUERIES.md` (Q31, Q32, notes under Q7 and T1, status table), this file,
 and the tracked `__pycache__` files.
+
+Decisions on 2026-11-30:
+
+- **Q32 answered B:** defer 3.5 (pieces as circles in the planner) until
+  the step 4 defenders exist, then re-measure the planner's piece
+  rejections; build 3.5 if more than about 10% of suggestions are rejected
+  or more than about 5% of decisions fall back. Next is 3.6.
+- The user approved the 3.6 plan. Its first step, measuring, showed the
+  setup-pass search is only 2% of decision time (details under step 3,
+  3.6), so work stopped before any code change and the user was asked
+  **Q33** (build 3.6 anyway, replace it with an exact physics speed-up,
+  or skip to step 4).
+- **Q33 answered B:** the exact physics speed-up replaces 3.6; then step
+  4. Built the same day (step 3). Files changed: `sim_physics.py`,
+  `test_sim_physics.py`, `AI_QUERIES.md` (Q33, notes under Q32 and Q33,
+  status table), `MODULES.md`, `SUBBUTEO_SIM_RULES.md`, this file. `MODULES.md`'s tests-table row for
+  `test_sim_physics.py` did not mention the new collision tests.
+- At the user's request, the docs were then updated for the day's changes:
+  `MODULES.md` (`sim_physics.py`: `Vector2` slots, a "Speed" item for the
+  exact early exits and resting bodies; the `test_sim_physics.py` row) and
+  `SUBBUTEO_SIM_RULES.md` "Implementation status" ("Physics": the faster,
+  result-preserving collision checks; "Clear-lane logic": 3.5 deferred
+  until defenders exist). Rules and `MODULES.md` are now up to date.
+- The user asked for the step 4 plan, with a third demo mode for defenders
+  and training renamed. Plan written under step 4; Q34 to Q39 asked.
+  Answers (all defaults except Q34, which gave the names only):
+  **Q34** modes **SANDBOX**, **MOVEMENT** (keeps the BALL switch: movement
+  without the ball, attack with it), **ATTACK VS DEFENCE** (defender drill
+  only); **Q35** the 0.10 s window is not enforced while
+  players are equal, decision time measured and reported (enforcing it is
+  T5); **Q36** an illegal block-flick puts every piece and the ball back,
+  resets all attacking touch counts and returns play to the attacker;
+  **Q37** smashing exemption covers planned shots and flicks that score;
+  **Q38** shot line blocked when the ball is within 280 + 100 mm of the
+  goal line (to tune); **Q39** "uncontrolled" = every attacking piece but
+  the last to touch the ball, nearest first. The rules file should be
+  updated for Q35 to Q39 when step 4 is built (the user was told).
 
 Decisions on 2026-11-27:
 
@@ -469,7 +527,7 @@ Notes: `_plan_piece_flick` still rejects any advance with
 `plan.ball_target.x < ball_position.x`, and the advance waypoints are fixed
 points near the opponent's goal.
 
-### 3. Remove remaining hard-coded geometry (approved 2026-11-26; 3.0 to 3.4 done; 3.5 waits on Q32, then 3.6)
+### 3. Remove remaining hard-coded geometry (approved 2026-11-26; 3.0 to 3.4 done; 3.5 deferred to after step 4 (Q32 B); 3.6 replaced by a physics speed-up, done 2026-11-30 (Q33 B))
 
 Results so far (100 seeds from 0, home):
 
@@ -674,10 +732,281 @@ runs, 3 and 4 pieces):
   shot. The search currently tries every receiver x 2 offsets x 12
   directions with a full follow-up plan each time. Check decision time with
   4 pieces (today p95 about 400 ms).
+  **Measured 2026-11-30 on LAPTOP, before any code change** (scratch
+  scripts wrapping `sim_ai_brain._ball_setup_plan` and cProfile; 4 pieces,
+  100 seeds, one run at a time): decision time 70 / 47 / 287 / 529 ms (a
+  clean LAPTOP figure; the run took 42 s). The setup search ran 69 times,
+  11 ms each, 0.8 s in total: 2% of decision time. All of
+  `_team_flick_candidates` is about 13%. About 85% is `simulate_flick`
+  (about 20 ms per simulated flick), mostly `PhysicsWorld._step_once`:
+  `_resolve_collision` runs for every pair of bodies on every substep and
+  converts positions to mm each time (`position_mm`, custom `Vector2`).
+  The sampled fallback (`_best_sampled_flick`) took about 0.76 s per call
+  and a quarter of all decision time (8 calls in 30 seeds). Exact
+  improvements found for 3.6, if built: compute each (offset, direction)
+  setup flick once, not once per receiver; skip receivers that cannot
+  reach the nudged ball (every receiver route goes through
+  `_ball_contact_plan`, which fails above full strength, so the filter is
+  exact); search 15 mm nudges first and skip the 30 mm ones once a 15 mm
+  nudge leads to a shot, breaking ties in the old order. Not built (Q33
+  B); worth revisiting for 11-a-side, where there are 10 receivers.
+- **3.6 replaced by an exact physics speed-up: done 2026-11-30** (Q33 B).
+  In `sim_physics.py`: `Vector2` is `@dataclass(frozen=True, slots=True)`;
+  `_resolve_collision` computes the millimetre offset from raw floats and
+  returns early when the bodies are at least their combined radii apart
+  along either axis (the full distance would then also be too large), then
+  uses the same arithmetic as before; new module function
+  `_circles_overlap()` does the same for the ball-contact record in
+  `_step_once`; `_step_once` skips moving and slowing bodies whose velocity
+  is exactly zero (neither would change them). Seeded results are
+  bit-identical: a scratch fingerprint (outcome, flicks, simulated time,
+  planned / sampled per seed for 30 seeds with 4 pieces and 2 blockers,
+  plus every body's final state in a 22-piece world after 600 frames) was
+  the same before and after, and all four harness runs match exactly.
+  Speed on LAPTOP: those 30 scenarios 16.8 s to 6.3 s, the 22-piece world
+  1.41 s to 0.36 s, tests 7.5 to 10 s down to about 3 s, 4-piece decision
+  time 70 / 47 / 287 / 529 ms to 34 / 24 / 100 / 225 ms. 5 new tests in
+  `test_sim_physics.py` (`FastCollisionTests`: overlap check against a
+  plain distance test, diagonal near miss, resting overlapping pieces still
+  separated, resting body unchanged, and the collision response against a
+  copy of the original formula on 300 random pairs, compared exactly).
+  After the change, profiling shows simulation and the planner's
+  `_segment_is_clear` path checks as the main remaining costs; the sampled
+  fallback still makes the max decision times.
 - Deferred unless needed: carrying plan intent across turns (for example
   "this setup is for piece 3"), so a later plan does not undo a setup.
 
-### 4. Defenders
+### 4. Defenders (approved 2026-11-30; 4.1 to 4.6 and a basic demo done; 4.7 and 4.8 next)
+
+**Plan proposed and approved 2026-11-30.** Q35 to
+Q39 answered (defaults). Q34: SANDBOX, MOVEMENT (today's training mode
+renamed, keeps the BALL switch) and ATTACK VS DEFENCE (defender drill
+only: three attackers and the ball against D1 and D2). Advice given in
+session and adopted unless the user objects: a basic ATTACK VS DEFENCE
+mode right after 4.4 (polish stays in 4.7); D1 and D2 start on the 2-2
+defender line, (0.80, 0.33) and (0.80, 0.67) in home attacking
+coordinates, draggable; harness defenders use those spots with a small
+seeded variation; attacker and defender decision times reported
+separately.
+Sub-steps, each followed by the tests and both standard harness runs (the
+blocker runs too where routes change):
+
+- 4.1 Ordered contact log in `sim_physics.py`: each step records contacts
+  in order (sub-step, bodies, kind), same-sub-step ties put a defending
+  piece's touch first (Q12). Recording only; results unchanged.
+- 4.2 Fouls as rulings: the controller rules illegal contact and teammate
+  contact before the ball, and smashing (2+ defending pieces in their half
+  displaced 5 mm or more, Q16; shot exemption Q37), each a possession
+  change; the verifier also rejects smashing candidates.
+- 4.3 `sim_ai_defence.py`, headless and direction-aware: routes in order
+  (shot line when the ball is within 280 mm + margin of goal, Q38; pass
+  lanes to attackers other than the last toucher, nearest first, Q39);
+  skip routes already blocked (Q28); per route, spots along the line;
+  the piece closest to the ball that reaches a spot within
+  `block_flick_cap`, checked by simulating the block-flick on a clone (no
+  contact with the ball or an attacking piece). No legal block: no move.
+- 4.4 Response window in `TurnController`: after the attack settles with
+  possession kept, the defender plans and makes one block-flick, resolved
+  to rest and validated from the contact log; illegal: restore the board
+  (Q36), reset all attacking touch counts, back to the attacker. New
+  events; decision time recorded (Q35).
+- 4.5 Stuck attacker: when no flick survives, the same planner makes a
+  block-flick style move for the attacker, then possession changes
+  (replaces `no_plan` where opponents exist).
+- 4.6 Harness `--defenders N` (real defending pieces that block-flick,
+  seeded placement in the defending half); reports blocks, fouls, illegal
+  blocks and defender decision time; re-measure the planner's piece
+  rejections (Q32 B, decides 3.5).
+- 4.7 Demo: modes renamed and the new defender mode (Q34), two draggable
+  defenders D1 and D2 in away colours, window and outcome messages,
+  counters for goals, blocks, misses and fouls.
+- 4.8 Tuning from harness figures; tell the user which docs need updating.
+
+The user approved the plan with the advice on 2026-11-30. Progress:
+
+- **4.1 done.** `sim_physics.ContactEvent` (time, two body ids, kind
+  `"ball"` / `"piece"`, `involves()`, `other()`); `PhysicsWorld.contact_log`
+  (cleared each `step()`, like the contact sets) and `PhysicsWorld.time_s`
+  (running clock); both copied by `clone()`. Same-sub-step contacts are
+  stable-sorted so a contact involving a piece of a team other than
+  `last_flick_team` comes first (Q12). Results unchanged (fingerprint and
+  both standard runs identical). 5 tests (`ContactLogTests`).
+- **4.2 done.** New `sim_fouls.py`: `FoulTracker(world, piece_id, is_shot,
+  ball_already_touched)`, `observe(world)` after each step reads the
+  contact log (first contact of the flicker that is not the ball is
+  `illegal_contact` or `teammate_contact`), `ruling(world, goal=)` adds
+  `smashing` (`SMASH_DISPLACEMENT_MM` = 5, `SMASH_MIN_PIECES` = 2, movable
+  defending field pieces that started strictly inside their own half;
+  exempt for planned shots and goals, Q37). `sim_ai_verify`: `_run_flick`
+  uses the tracker; `FlickOutcome.smashing`; `keeps_possession` excludes
+  it; `simulate_flick(..., is_shot=)`, set from `plan.action` by
+  `simulate_plan` and `_ShotChecker`. `sim_turns`: new loss reasons
+  `illegal_contact`, `teammate_contact`, `smashing`, ruled at settle before
+  the missed-flick check; the demo shows them. 17 tests
+  (`test_sim_fouls.py` 12, `test_sim_turns.py` 4, `test_sim_ai_verify.py`
+  1). Harness: one decision fewer in every run (seed 48, 6 to 5
+  flicks): its old first flick clipped teammate home-3 just before the
+  ball within one 1/60 s frame, which the old per-frame check missed and
+  the ordered log now rules a teammate-contact foul. New figures: 540
+  decisions (486 / 54) 3 pieces; 540 (499 / 41) 4 pieces; 563 (501 / 62)
+  and 565 (518 / 47) with 2 blockers; goal rates and flicks per goal
+  unchanged (100%, 5.4 / 5.4 / 5.6 / 5.7). Known gap: a goal is not
+  checked for a contact foul (the controller returns on the goal before
+  ruling); the verifier never chooses such a flick.
+- **4.3 done.** New `sim_ai_defence.py`: `BlockRoute`, `BlockPlan`,
+  `BlockOutcome`; `defender_routes()` (shot line first when the ball is
+  within 280 + `SHOT_LINE_MARGIN_MM` = 100 mm of the defended goal line,
+  otherwise last; pass lanes to every attacking field piece except the
+  last toucher, nearest first), `approach_routes()` (stuck attacker:
+  lanes from the ball to each opponent), `piece_blocks_route()` (centre
+  within piece + ball radius of the segment, not at its ends),
+  `plan_block_flick()` (pieces already blocking a route are kept and that
+  route skipped; movers closest to the ball first; spots every
+  `BLOCK_SPOT_SPACING_MM` = 25 mm along the route, the
+  `MAX_SPOTS_PER_PIECE` = 4 cheapest within `block_flick_cap` and with a
+  clear straight path; each simulated, legal if no contact involves the
+  ball or a protected piece, used only if the piece ends across the
+  route; at most `MAX_BLOCK_SIMULATIONS` = 40), `plan_defender_block()`,
+  `plan_stuck_attacker_move()`, `simulate_block_flick()`,
+  `apply_block_flick()`. 13 tests. Seen while trying it: with the cap's
+  starting figures a piece within 100 mm of the ball moves at most about
+  24 mm, so with the ball near goal and both drill defenders within
+  about 200 mm of it, often no block can reach the shot line (cap tuning
+  is part of 4.8). A plan takes about 1 to 2 ms.
+- **4.4 and 4.5 done.** `sim_physics`: `WorldSnapshot` and
+  `PhysicsWorld.snapshot()` / `restore(snapshot, include_bodies=True)`
+  (bodies, possession, last flick team, shot start, net state, scores;
+  `include_bodies=False` puts back only the possession and flick state).
+  `sim_turns`: `RESPONSE_WINDOW_SECONDS` = 0.10 (constructor
+  `response_window_seconds`, not enforced on planning time, Q35);
+  constructor `defender_responds` (default `True`); `defending_pieces()`;
+  `block_stats` (`DecisionStats`); events `block_flick`, `block_illegal`,
+  `block_none`, `stuck_move` and `TurnEvent.block`; loss reason `stuck`.
+  After every attacking flick that keeps possession, if the defence is
+  active (responds and has field pieces), the window passes, the defender
+  plans (`plan_defender_block`, last toucher = `active_piece_id`) and its
+  block-flick is applied with a snapshot; while it moves, any contact
+  involving the ball or an attacking piece marks it illegal; once settled,
+  legal: possession state restored without bodies; illegal: everything
+  restored and all attacking touch counts reset (Q36); then the usual
+  flick delay. Goals are ignored while a block moves. Stuck attacker (no
+  verified flick and the defence active): `plan_stuck_attacker_move`,
+  then on settle possession is lost with reason `stuck`; with no legal
+  move, lost at once. Without opponents, still `no_plan`. 8 tests
+  (6 controller, 2 snapshot).
+- **4.6 done.** `sim_scenarios`: `DEFENDER_SPOTS` (2-2 spots in the
+  attacking frame: (0.80, 0.33), (0.80, 0.67), then (0.55, 0.33),
+  (0.55, 0.67)), `DEFENDER_JITTER_MM` = 20 (separate generator
+  `defenders:{seed}`; jitter widens by 5 mm until clear),
+  `ScenarioSetup.defender_positions`, ids `{opponent}-d{n}`,
+  `random_setup(..., defender_count)`, `run_batch(defender_count=)`,
+  `--defenders N` (0 to 4); `run_scenario` sets `defender_responds` only
+  when defenders exist, so `--blockers` stay static (with defenders,
+  blockers respond too). Results gain block counts and defender times;
+  the report adds "Defender responses" and "Defender decision ms". 4
+  tests. Standard and blocker runs unchanged from the 4.2 figures.
+- **Basic ATTACK VS DEFENCE demo done** (ahead of 4.7, as agreed):
+  menu SANDBOX / MOVEMENT / ATTACK VS DEFENCE (`ATTACK_DEFENCE_MODE`,
+  `EDITOR_MODES`); the new mode reuses the editor with the ball always on
+  (`_create_defence_world`, D1 and D2 in away colours at
+  `DEFAULT_DEFENDER_POSITIONS`, draggable; BALL button refused);
+  MOVEMENT keeps its own BALL state (`movement_ball_enabled`); messages
+  for the new events and reasons. Checked headlessly only (smoke script),
+  not in a window. Counters and polish remain for 4.7.
+
+**Defender results (2026-11-30, LAPTOP, 100 seeds from 0, home; cap as
+decided, 20% to 60%):**
+
+| Attackers v defenders | Goals | Flicks per goal | Failures | Defender responses: blocks / none | Attacker ms mean / p95 | Planner piece rejections | Decisions fell back |
+|---|---|---|---|---|---|---|---|
+| 3 v 2 | 92% | 5.8 | 8 `stuck` | 130 / 350 of 480 | 39 / 143 | 11.7% | 4.7% |
+| 4 v 2 | 97% | 5.8 | 3 `stuck` | 132 / 350 of 482 | 42 / 154 | 12.4% | 3.6% |
+| 4 v 4 | 91% | 6.0 | 9 `stuck` | 315 / 180 of 495 | 72 / 260 | 24.6% | 8.2% |
+
+No illegal blocks (each is simulated first). Defender decisions take a
+median of 0 to 1 ms. Every failure is a stuck attacker. With two
+defenders, 73% of responses find no legal block: the cap (Q22 figures)
+lets a piece within 100 mm of the ball move only about 24 mm and one
+at 400 mm about 216 mm, and from the 2-2 spots the routes are usually
+further away; in the demo's default drill the defenders found no block
+in a whole attack. Raised with the user as Q40. Q32 re-measure: piece
+rejections are above the 10% mark in every case and fall-backs above 5%
+with four defenders, so by the agreed test 3.5 is now due (Q41).
+
+Cap comparison (scratch script patching `BLOCK_CAP_NEAR` / `_FAR`; same
+seeds): 30% to 70% gives 73% goals (3 v 2) and 67% (4 v 4); 40% to 80%
+gives 61% and 63% (one `flick_limit`); blocks rise to 48 to 87% of
+responses; all failures `stuck`, no illegal blocks. Details in Q40.
+Answers the same day: **Q40** keep the 20% to 60% cap for now, compare
+again after 3.5; **Q41** build 3.5 now, then rerun the defender figures
+and the cap comparison. The user also asked for the obstacle buttons
+(RECT, DUMMY X, DUMMY Y, and the TARGET / GOAL and BALL buttons that do
+nothing there) to be removed from ATTACK VS DEFENCE. Then 4.7 (counters,
+polish) and 4.8 (tuning). Next free question number: Q42.
+
+- **Demo buttons done:** `_training_button_rects(field, defence)` and
+  `_draw_training_buttons(..., defence=)` give ATTACK VS DEFENCE only MENU,
+  START and RESET; MOVEMENT keeps all its buttons. Checked headlessly.
+- **3.5 done (2026-11-30, Q41).** `sim_ai_brain.CircleObstacle` (centre,
+  `radius_mm`, `body_id`; `contains(point, clearance)` in mm, clearance
+  converted along the pitch width, so the planner's usual clearance adds
+  the ball radius), `PlanObstacle = Obstacle | CircleObstacle` (planner
+  type hints widened; `Scenario` keeps rectangles), `_mirror_obstacles`
+  uses `dataclasses.replace` for both shapes, `opposing_piece_circles()`
+  (opposing movable field pieces only: no teammates, as their approach
+  is checked already and a ball reaching one is a pass; no goalkeepers
+  until Q11; no dummies). `_segment_is_clear` checks circles exactly by
+  segment distance (from the first 8 mm step on, like the rectangle
+  samples, so a piece beside the start does not block a path away); a
+  sampled version was 50% slower. `plan_verified_team_flick` adds the
+  circles to the obstacles for planned, bank and sampled candidates (the
+  shot checker gets the caller's list; it re-enters the verifier). The
+  advance planner's detours (`choose_waypoint`) now route round them too.
+  Tests: 6 brain (`CircleObstacleTests`), 2 new verify; the blocked-lane
+  bank test now accepts a setup pass, which the planner finds once it sees
+  the blocker (bank passes still checked separately). 208 tests pass.
+
+**Results after 3.5 (LAPTOP, 100 seeds, one run at a time):**
+
+| Run | Goals | Flicks per goal | Decisions (planned / sampled) | Attacker ms mean / p95 |
+|---|---|---|---|---|
+| 3 pieces | 100% | 5.4 | 540 (486 / 54), unchanged | 17 / 72 |
+| 4 pieces | 100% | 5.4 | 540 (499 / 41), unchanged | 20 / 69 |
+| 3 pieces, 2 blockers | 100% | 5.6 | 559 (500 / 59), was 563 | 24 / 100 |
+| 4 pieces, 2 blockers | 100% | 5.8 (was 5.7) | 577 (532 / 45), was 565 | 30 / 104 |
+| 3 v 2 defenders | 95% (was 92%) | 5.8 | 580; 5 `stuck` | 24 / 100 (was 39 / 143) |
+| 4 v 2 defenders | 97% (same) | 5.7 | 570; 3 `stuck` | 30 / 106 (was 42 / 154) |
+| 4 v 4 defenders | 88% (was 91%) | 5.7 | 570; 12 `stuck` | 45 / 168 (was 72 / 260) |
+
+Planner piece rejections fell from 11.7 / 12.4 / 24.6% to 2.1 / 2.5 /
+3.2%, and fall-backs from 4.7 / 3.6 / 8.2% to 0.2 / 0.2 / 0.5%. Cap
+comparison rerun (Q40): 30% to 70% gives 67% goals (3 v 2 and 4 v 4);
+40% to 80% gives 58% and 53%; all failures `stuck`, no illegal blocks.
+3.5 does not change the picture, so the cap stays at 20% to 60% (Q40).
+The remaining failures are all stuck attackers (no verified flick);
+investigating them is part of 4.8.
+
+- **Docs updated at the user's request (2026-11-30)** for 3.5 and 4.1 to
+  4.6 and the demo modes. `SUBBUTEO_SIM_RULES.md`: decided rules added in
+  place (Q36 every piece and the ball put back after an illegal block; a
+  "Decision time" bullet for Q35; Q37 shot definition under smashing; Q38
+  380 mm under "Block shots"; Q39 "uncontrolled" under "Intercept
+  passes"; "Engine state cycle" now says contacts are ordered by sub-step
+  with the tie-break inside one); "Implementation status": new
+  Implemented items "Fouls in play", "Defending", "Stuck attacker move",
+  "Demo", planner circles under "Attacking AI", contact order and
+  snapshots under "Physics", defender figures under "Scenario harness";
+  "Not yet implemented" trimmed (goalkeeper, spin and curl, exact
+  time-of-contact within a sub-step, traits, clear-lane anticipation,
+  match flow, `no_plan` only without opponents). The shot line being
+  blocked last away from goal is written as implementation status only,
+  not as a rule. `MODULES.md`: dependency diagram, `sim_physics`
+  (contact log, snapshots), `sim_ai_brain` (circles), `sim_ai_verify`
+  (fouls, smashing, circles), new `sim_fouls.py` and `sim_ai_defence.py`
+  sections, `sim_turns` (fouls, response window, stuck attacker, events),
+  `sim_scenarios` (defenders, report, `--defenders`), the demo row, the
+  tests table (with `test_sim_fouls.py` and `test_sim_ai_defence.py`),
+  the flick flow and planned modules (defender planner removed).
 
 New module (suggested name `sim_ai_defence.py`), headless, mirroring the
 attacker planner and direction-aware.
@@ -820,26 +1149,38 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-11-27 (see the status table at the top of `AI_QUERIES.md`):
+Open as of 2026-11-30 (see the status table at the top of `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
 | Q11 | Goalkeeper collision thickness | Goalkeeper stage |
 | Q20 | Numeric rule for a setup pass (optional) | Nothing blocked |
-| Q32 | Build 3.5 now, defer to after step 4, or drop | Step 3.5 |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q10, Q12 to Q19, Q21 to Q31) are answered and recorded
+All others (Q1 to Q10, Q12 to Q19, Q21 to Q41) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q33 at the time of writing; trait ideas go in the traits log as T14
+number, Q42 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.
 
 ## Known issues and notes
 
+- (2026-11-30) **ATTACK VS DEFENCE checked headlessly only.** The new mode,
+  the menu and its buttons were run through a smoke script with
+  `SDL_VIDEODRIVER=dummy`; nobody has seen them in a window yet. With the
+  default D1 / D2 spots the defenders rarely find a legal block (the cap,
+  Q40), so the drill mostly shows "Defender has no legal block".
+- (2026-11-30) **Stuck attackers** are the only failures with defenders
+  (5 of 100 for 3 v 2, 12 for 4 v 4). Not yet traced; part of 4.8.
+- (2026-11-30) A goal is not checked for a contact foul: the controller
+  returns on the goal before ruling. The verifier never chooses such a
+  flick, so it only matters for unverified flicks.
+- (2026-11-30) In the harness, `--blockers` stay static only without
+  defenders; with `--defenders` too, blockers block-flick as well.
+- (2026-11-30) Code written this session was not linted.
 
 - **Animation (from `USER_NOTES.md`), fixed but not seen by the user yet:**
   pieces jumped instead of moving smoothly. Cause: verified planning runs

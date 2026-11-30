@@ -1,9 +1,17 @@
 """Headless turn controller for AI-played attacking sequences.
 
 The controller owns everything about a sequence of flicks that is not drawing:
-touch counts, the active piece, contact tracking, pass reception, possession
-changes, goals, and the pause between flicks. A demo or match view only steps
-it, renders the world, and reacts to the events it returns.
+touch counts, the active piece, contact tracking, pass reception, fouls,
+possession changes, goals, the defender's block-flick response and the pause
+between flicks. A demo or match view only steps it, renders the world, and
+reacts to the events it returns.
+
+Turn cycle (rules, "Engine state cycle"): the attacker flicks and play
+settles; fouls and possession are ruled; if the attack goes on and the
+defending team has field pieces, the defender gets its response window and
+makes one block-flick, which is resolved to rest and checked; then the next
+attacking flick follows. A stuck attacker (no flick survives) makes a
+block-flick style move instead and loses possession.
 """
 
 from dataclasses import dataclass, field
@@ -11,22 +19,31 @@ from time import perf_counter
 from typing import Literal
 
 from sim_ai_brain import FlickPlan, Obstacle, plan_team_flick
+from sim_ai_defence import (
+    BlockPlan,
+    apply_block_flick,
+    plan_defender_block,
+    plan_stuck_attacker_move,
+)
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     PASS_MOVEMENT_THRESHOLD_MM,
     plan_verified_team_flick,
 )
+from sim_fouls import FoulTracker
 from sim_physics import (
     HOME,
     Body,
     PhysicsWorld,
     Vector2,
+    WorldSnapshot,
     attack_direction,
     opposing_team,
 )
 
 DEFAULT_FLICK_DELAY_SECONDS = 1.0
+RESPONSE_WINDOW_SECONDS = 0.10
 MAX_CONSECUTIVE_TOUCHES = 3
 
 TurnEventKind = Literal[
@@ -36,11 +53,19 @@ TurnEventKind = Literal[
     "possession_lost",
     "no_plan",
     "flick_failed",
+    "block_flick",
+    "block_illegal",
+    "block_none",
+    "stuck_move",
 ]
 PossessionLossReason = Literal[
     "missed_flick",
     "opponent_contact",
     "possession_transfer",
+    "illegal_contact",
+    "teammate_contact",
+    "smashing",
+    "stuck",
 ]
 
 
@@ -49,12 +74,21 @@ class TurnEvent:
     """Describe something that happened during one controller update.
 
     Attributes:
-        kind: The type of event.
+        kind: The type of event. ``block_flick`` (a defending piece was
+            block-flicked), ``block_illegal`` (it touched the ball or an
+            attacking piece and was undone), ``block_none`` (no legal block
+            existed, so the defender did not move) and ``stuck_move`` (a
+            stuck attacker's block-flick style move) concern the response
+            window and the stuck attacker.
         team: The team the event concerns. For ``possession_lost`` this is the
-            team that lost the ball; for ``goal`` it is the scoring team.
+            team that lost the ball; for ``goal`` it is the scoring team; for
+            block events it is the defending team; for ``stuck_move`` the
+            stuck attacking team.
         piece_id: The player piece involved, if any.
         plan: The flick plan that was launched, for ``flick`` events.
         reason: Why possession was lost, for ``possession_lost`` events.
+        block: The block-flick, for ``block_flick`` and ``stuck_move``
+            events.
     """
 
     kind: TurnEventKind
@@ -62,6 +96,27 @@ class TurnEvent:
     piece_id: str | None = None
     plan: FlickPlan | None = None
     reason: PossessionLossReason | None = None
+    block: BlockPlan | None = None
+
+
+@dataclass
+class _BlockInProgress:
+    """A block-flick (or stuck move) that is moving and not yet judged.
+
+    Attributes:
+        plan: The block-flick that was applied.
+        snapshot: The board before it, for undoing an illegal block.
+        protected_ids: The ball and the pieces it must not touch.
+        stuck_move: Whether this is a stuck attacker's move rather than a
+            defender's block.
+        illegal: Whether a protected body has been touched so far.
+    """
+
+    plan: BlockPlan
+    snapshot: WorldSnapshot
+    protected_ids: set[str]
+    stuck_move: bool = False
+    illegal: bool = False
 
 
 @dataclass
@@ -114,6 +169,9 @@ class TurnController:
     physics engine, and decides when the attack has ended. It records where
     the ball stood before each flick of the current attack in ``ball_stops``,
     so the planner can avoid returning the ball to the same place in a loop.
+    When the defending team has field pieces and ``defender_responds`` is
+    set, the defender block-flicks after every attacking flick that keeps
+    possession; ``block_stats`` records those decisions.
     """
 
     def __init__(
@@ -122,8 +180,10 @@ class TurnController:
         attacking_team: str = HOME,
         *,
         flick_delay_seconds: float = DEFAULT_FLICK_DELAY_SECONDS,
+        response_window_seconds: float = RESPONSE_WINDOW_SECONDS,
         hand_over_on_loss: bool = False,
         verify_flicks: bool = True,
+        defender_responds: bool = True,
     ) -> None:
         """Create a controller and start an attack for the given team.
 
@@ -131,6 +191,9 @@ class TurnController:
             world: The physics world to play in.
             attacking_team: The team that holds possession initially.
             flick_delay_seconds: Pause between a settled flick and the next.
+            response_window_seconds: Pause between a settled attacking flick
+                and the defender's block-flick. It is the defender's decision
+                time; it is not enforced on the AI's planning time (Q35).
             hand_over_on_loss: When ``True``, a lost possession passes the
                 attack to the opposing team and play continues. When
                 ``False``, the loss ends the sequence and is recorded in
@@ -138,18 +201,25 @@ class TurnController:
             verify_flicks: When ``True``, each planned flick is simulated on a
                 cloned world first and rejected if it would lose possession.
                 When ``False``, the planner's first choice is used unchecked.
+            defender_responds: When ``True``, the defending team's field
+                pieces block-flick and a stuck attacker makes its move. When
+                ``False``, opposing pieces stay where they are (the harness's
+                static blockers) and a stuck attack ends with ``no_plan``.
 
         Raises:
-            ValueError: If the delay is negative or the team is unknown.
+            ValueError: If a delay is negative or the team is unknown.
         """
-        if flick_delay_seconds < 0.0:
-            raise ValueError("Flick delay must not be negative.")
+        if flick_delay_seconds < 0.0 or response_window_seconds < 0.0:
+            raise ValueError("Delays must not be negative.")
         attack_direction(attacking_team)
         self.world = world
         self.flick_delay_seconds = flick_delay_seconds
+        self.response_window_seconds = response_window_seconds
         self.hand_over_on_loss = hand_over_on_loss
         self.verify_flicks = verify_flicks
+        self.defender_responds = defender_responds
         self.decision_stats = DecisionStats()
+        self.block_stats = DecisionStats()
         self.attacking_team = attacking_team
         self.reset(attacking_team)
 
@@ -172,6 +242,21 @@ class TurnController:
             and piece.movable
             and piece.kind == "piece"
         ]
+
+    def defending_pieces(self) -> list[Body]:
+        """Return the flickable field pieces of the defending team."""
+        defending_team = opposing_team(self.attacking_team)
+        return [
+            piece
+            for piece in self.world.pieces
+            if piece.team == defending_team
+            and piece.movable
+            and piece.kind == "piece"
+        ]
+
+    def _defence_active(self) -> bool:
+        """Return whether the defending team responds in this sequence."""
+        return self.defender_responds and bool(self.defending_pieces())
 
     def reset(self, attacking_team: str | None = None) -> None:
         """Clear all sequence state and give possession to a team.
@@ -204,6 +289,9 @@ class TurnController:
         self._pending_pass_received_by: str | None = None
         self._pending_touch_reset_piece_id: str | None = None
         self._opponent_contact = False
+        self._fouls: FoulTracker | None = None
+        self._block: _BlockInProgress | None = None
+        self._block_due = False
         self.ball_stops: list[Vector2] = []
 
     def update(
@@ -225,10 +313,19 @@ class TurnController:
             return events
 
         self.world.step(elapsed_seconds)
+        if self._fouls is not None:
+            self._fouls.observe(self.world)
+        block = self._block
+        if block is not None and not block.illegal:
+            block.illegal = any(
+                contact.first_id in block.protected_ids
+                or contact.second_id in block.protected_ids
+                for contact in self.world.contact_log
+            )
         self._track_contacts()
 
         goal = self.world.last_goal
-        if goal is not None:
+        if goal is not None and self._block is None:
             event = TurnEvent("goal", goal.scoring_team)
             self.outcome = event
             events.append(event)
@@ -237,11 +334,23 @@ class TurnController:
         if not self._world_is_settled():
             return events
 
+        if self._block is not None:
+            self._finish_block(events)
+            return events
+
         completed_piece_id = self._pending_piece_id
         if completed_piece_id is not None:
             self._pending_piece_id = None
             self._delay_remaining = self.flick_delay_seconds
-            if not self._pending_contacted:
+            foul = (
+                self._fouls.ruling(self.world)
+                if self._fouls is not None
+                else None
+            )
+            self._fouls = None
+            if foul is not None:
+                self._lose_possession(foul, events)
+            elif not self._pending_contacted:
                 self._lose_possession("missed_flick", events)
             elif self._opponent_contact:
                 self._lose_possession("opponent_contact", events)
@@ -265,6 +374,9 @@ class TurnController:
                 )
             self._pending_ball_start = None
             self._pending_pass_received_by = None
+            if self._defence_active():
+                self._block_due = True
+                self._delay_remaining = self.response_window_seconds
             return events
 
         if self._delay_remaining > 0.0:
@@ -275,8 +387,137 @@ class TurnController:
             if self._delay_remaining > 0.0:
                 return events
 
+        if self._block_due:
+            self._block_due = False
+            self._launch_block(events)
+            return events
+
         self._launch_next_flick(obstacles or [], events)
         return events
+
+    def _launch_block(self, events: list[TurnEvent]) -> None:
+        """Plan and apply the defender's block-flick for the response window.
+
+        If no legal block exists the defender does not move (Q28) and a
+        ``block_none`` event is reported.
+
+        Args:
+            events: The update's event list, extended in place.
+        """
+        defending_team = opposing_team(self.attacking_team)
+        started = perf_counter()
+        plan = plan_defender_block(
+            self.world,
+            defending_team,
+            self.attacking_team,
+            self.active_piece_id,
+        )
+        self.block_stats.record(
+            perf_counter() - started,
+            "planned" if plan is not None else "none",
+        )
+        if plan is None:
+            self._delay_remaining = self.flick_delay_seconds
+            events.append(TurnEvent("block_none", defending_team))
+            return
+        self._start_block(plan, defending_team, self.attacking_team, events)
+
+    def _start_block(
+        self,
+        plan: BlockPlan,
+        moving_team: str,
+        protected_team: str,
+        events: list[TurnEvent],
+        *,
+        stuck_move: bool = False,
+    ) -> None:
+        """Apply a block-flick and track it until it settles.
+
+        Args:
+            plan: The block-flick.
+            moving_team: The team whose piece moves.
+            protected_team: The team whose pieces, with the ball, must not be
+                touched.
+            events: The update's event list, extended in place.
+            stuck_move: Whether this is a stuck attacker's move.
+        """
+        snapshot = self.world.snapshot()
+        protected_ids = {self.world.ball.body_id} | {
+            body.body_id
+            for body in self.world.pieces
+            if body.team == protected_team
+        }
+        self._block = _BlockInProgress(
+            plan, snapshot, protected_ids, stuck_move=stuck_move
+        )
+        apply_block_flick(self.world, plan)
+        events.append(
+            TurnEvent(
+                "stuck_move" if stuck_move else "block_flick",
+                moving_team,
+                piece_id=plan.piece_id,
+                block=plan,
+            )
+        )
+
+    def _finish_block(self, events: list[TurnEvent]) -> None:
+        """Judge a settled block-flick or stuck move.
+
+        A legal block-flick leaves its piece where it stopped, and play goes
+        back to the attacker with possession unchanged. An illegal one is
+        undone: every body and the possession state are put back, every
+        attacking field piece's touch count is reset to 0 and play returns
+        to the attacker (Q36). A stuck attacker's move always ends in a
+        possession change.
+
+        Args:
+            events: The update's event list, extended in place.
+        """
+        block = self._block
+        assert block is not None
+        self._block = None
+        self._delay_remaining = self.flick_delay_seconds
+        if block.stuck_move:
+            self.world.restore(block.snapshot, include_bodies=False)
+            self._lose_possession("stuck", events)
+            return
+        if block.illegal:
+            self.world.restore(block.snapshot)
+            for piece in self.attacking_pieces():
+                self.touch_counts[piece.body_id] = 0
+            events.append(
+                TurnEvent(
+                    "block_illegal",
+                    opposing_team(self.attacking_team),
+                    piece_id=block.plan.piece_id,
+                    block=block.plan,
+                )
+            )
+            return
+        self.world.restore(block.snapshot, include_bodies=False)
+
+    def _make_stuck_move(self, events: list[TurnEvent]) -> None:
+        """Make a stuck attacker's block-flick style move, then lose the ball.
+
+        No flick can legally touch the ball, so the attacker moves one piece
+        across the opponent's nearest route to the ball (rules, "Stuck
+        attacker"). Having missed the ball, it loses possession once the move
+        settles. If no legal move exists, possession changes at once.
+
+        Args:
+            events: The update's event list, extended in place.
+        """
+        opponent = opposing_team(self.attacking_team)
+        move = plan_stuck_attacker_move(
+            self.world, self.attacking_team, opponent
+        )
+        if move is None:
+            self._delay_remaining = self.flick_delay_seconds
+            self._lose_possession("stuck", events)
+            return
+        self._start_block(
+            move, self.attacking_team, opponent, events, stuck_move=True
+        )
 
     def _track_contacts(self) -> None:
         """Record this frame's ball contacts against the pending flick."""
@@ -386,6 +627,9 @@ class TurnController:
             source if usable else "none",
         )
         if plan is None or plan.flicking_piece_id is None:
+            if self._defence_active():
+                self._make_stuck_move(events)
+                return
             self.outcome = TurnEvent("no_plan", self.attacking_team)
             events.append(self.outcome)
             return
@@ -430,6 +674,12 @@ class TurnController:
         )
         self._pending_ball_start = self.world.ball.position
         self._pending_pass_received_by = None
+        self._fouls = FoulTracker(
+            self.world,
+            piece.body_id,
+            is_shot=plan.action == "shot",
+            ball_already_touched=self._pending_contacted,
+        )
         events.append(
             TurnEvent(
                 "flick",

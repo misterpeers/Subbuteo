@@ -1,0 +1,537 @@
+"""Headless block-flick planning for the defending player.
+
+After an attack settles, the defending player may move one field piece with
+a block-flick: a capped-strength flick that must not touch the ball or an
+attacking piece. This module chooses that move. It is direction-aware and
+works for either team, and the same planner gives a stuck attacker its last
+move (rules, "Stuck attacker").
+
+Order of decisions (rules, "Defender", and Q28, Q38, Q39):
+
+1. Routes to protect, most useful first. When the ball is within the
+   shooting depth plus ``SHOT_LINE_MARGIN_MM`` of the defended goal, the shot
+   line from the ball to the goal-mouth centre comes first. Then the pass
+   lanes from the ball to each uncontrolled attacking piece (every attacking
+   field piece except the one that last touched the ball), nearest first.
+   Away from goal the shot line is kept as the last route.
+2. A route that a defending piece already blocks is skipped, and that piece
+   is kept where it is; the next route is blocked with a different piece.
+3. For a route, the defending piece closest to the ball that can reach a
+   blocking spot within its strength cap (``block_flick_cap``) moves. Each
+   candidate block-flick is simulated on a copy of the world; it is legal
+   only if nothing touches the ball or an attacking piece, and it is used
+   only if the piece ends across the route.
+4. If no legal block exists, the defender does not move.
+"""
+
+from dataclasses import dataclass
+from math import hypot
+from typing import Literal
+
+from sim_ai_brain import block_flick_cap, waypoint_flick_strength
+from sim_ai_flick import distance_between_mm, flick_toward_target
+from sim_physics import (
+    BALL_RADIUS_MM,
+    PIECE_RADIUS_MM,
+    PITCH_LENGTH_MM,
+    PITCH_WIDTH_MM,
+    SHOOTING_AREA_DEPTH_MM,
+    Body,
+    PhysicsWorld,
+    Vector2,
+    attack_direction,
+)
+
+SHOT_LINE_MARGIN_MM = 100.0
+BLOCK_SPOT_SPACING_MM = 25.0
+MAX_SPOTS_PER_PIECE = 4
+BLOCK_ROUTE_CLEARANCE_MM = PIECE_RADIUS_MM + BALL_RADIUS_MM
+SPOT_CLEARANCE_MM = 4.0
+MAX_BLOCK_SIMULATIONS = 40
+BLOCK_STEP_SECONDS = 1.0 / 60.0
+MAX_BLOCK_STEPS = 600
+
+RouteKind = Literal["shot", "pass"]
+
+
+@dataclass(frozen=True)
+class BlockRoute:
+    """A straight route that the defender wants to put a piece across.
+
+    Attributes:
+        kind: ``"shot"`` for the line from the ball to the goal-mouth centre,
+            ``"pass"`` for the lane from the ball to an attacking piece.
+        start: Normalized start of the route (the ball).
+        end: Normalized end of the route (the goal-mouth centre or the
+            attacking piece).
+        target_piece_id: The attacking piece at the end of a pass lane.
+    """
+
+    kind: RouteKind
+    start: Vector2
+    end: Vector2
+    target_piece_id: str | None = None
+
+
+@dataclass(frozen=True)
+class BlockPlan:
+    """A chosen block-flick.
+
+    Attributes:
+        piece_id: The defending piece to flick.
+        spot: Normalized point the piece is flicked toward and should stop at.
+        strength: Flick strength, within the piece's cap.
+        route: The route the block protects.
+        simulations: How many candidate block-flicks were simulated.
+    """
+
+    piece_id: str
+    spot: Vector2
+    strength: float
+    route: BlockRoute
+    simulations: int = 0
+
+
+@dataclass(frozen=True)
+class BlockOutcome:
+    """What a simulated or real block-flick did.
+
+    Attributes:
+        legal: Whether nothing touched the ball or an attacking piece.
+        final_position: Where the flicked piece stopped.
+        settled: Whether everything stopped within the step limit.
+    """
+
+    legal: bool
+    final_position: Vector2
+    settled: bool
+
+
+def _to_mm(position: Vector2) -> tuple[float, float]:
+    """Convert a normalized position to millimetres."""
+    return position.x * PITCH_LENGTH_MM, position.y * PITCH_WIDTH_MM
+
+
+def _from_mm(x_mm: float, y_mm: float) -> Vector2:
+    """Convert millimetres to a normalized position."""
+    return Vector2(x_mm / PITCH_LENGTH_MM, y_mm / PITCH_WIDTH_MM)
+
+
+def distance_to_route_mm(position: Vector2, route: BlockRoute) -> float:
+    """Return the distance from a point to a route segment, in millimetres.
+
+    Args:
+        position: Normalized point.
+        route: The route.
+
+    Returns:
+        float: Shortest distance to the segment from start to end.
+    """
+    px, py = _to_mm(position)
+    ax, ay = _to_mm(route.start)
+    bx, by = _to_mm(route.end)
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq == 0.0:
+        return hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def piece_blocks_route(position: Vector2, route: BlockRoute) -> bool:
+    """Return whether a piece standing at a point sits across a route.
+
+    A piece blocks the route when its base would meet the ball travelling
+    along it: its centre is within the piece and ball radii of the segment.
+    The ends of the segment are excluded, so the ball itself and the target
+    piece do not count.
+
+    Args:
+        position: Normalized centre of the piece.
+        route: The route.
+
+    Returns:
+        bool: ``True`` if the piece blocks the route.
+    """
+    if distance_to_route_mm(position, route) >= BLOCK_ROUTE_CLEARANCE_MM:
+        return False
+    return (
+        distance_between_mm(position, route.start) > BLOCK_ROUTE_CLEARANCE_MM
+        and distance_between_mm(position, route.end) > 2.0 * PIECE_RADIUS_MM
+    )
+
+
+def _field_pieces(world: PhysicsWorld, team: str) -> list[Body]:
+    """Return the flickable field pieces of a team."""
+    return [
+        body
+        for body in world.pieces
+        if body.team == team and body.movable and body.kind == "piece"
+    ]
+
+
+def defended_goal_centre(defending_team: str) -> Vector2:
+    """Return the centre of the goal mouth that a team defends.
+
+    Args:
+        defending_team: The defending team.
+
+    Returns:
+        Vector2: ``(0, 0.5)`` for the home team, ``(1, 0.5)`` for the away
+            team.
+    """
+    return Vector2(0.0 if attack_direction(defending_team) == 1 else 1.0, 0.5)
+
+
+def ball_near_shooting_area(ball_position: Vector2, defending_team: str) -> bool:
+    """Return whether the ball is in or near the defended shooting area.
+
+    Args:
+        ball_position: Normalized ball position.
+        defending_team: The defending team.
+
+    Returns:
+        bool: ``True`` when the ball is within the shooting depth plus
+            ``SHOT_LINE_MARGIN_MM`` of the defended goal line.
+    """
+    goal_x = defended_goal_centre(defending_team).x
+    distance_mm = abs(ball_position.x - goal_x) * PITCH_LENGTH_MM
+    return distance_mm < SHOOTING_AREA_DEPTH_MM + SHOT_LINE_MARGIN_MM
+
+
+def defender_routes(
+    world: PhysicsWorld,
+    defending_team: str,
+    attacking_team: str,
+    last_touch_id: str | None,
+) -> list[BlockRoute]:
+    """List the routes the defender wants blocked, most useful first.
+
+    Args:
+        world: The settled world.
+        defending_team: The team making the block-flick.
+        attacking_team: The team in possession.
+        last_touch_id: The attacking piece that last touched the ball; it is
+            not an uncontrolled piece, so no lane to it is blocked.
+
+    Returns:
+        list[BlockRoute]: The shot line and pass lanes in priority order.
+    """
+    ball = world.ball.position
+    shot = BlockRoute("shot", ball, defended_goal_centre(defending_team))
+    lanes = [
+        BlockRoute("pass", ball, piece.position, piece.body_id)
+        for piece in sorted(
+            _field_pieces(world, attacking_team),
+            key=lambda piece: distance_between_mm(piece.position, ball),
+        )
+        if piece.body_id != last_touch_id
+    ]
+    if ball_near_shooting_area(ball, defending_team):
+        return [shot, *lanes]
+    return [*lanes, shot]
+
+
+def approach_routes(world: PhysicsWorld, opponent_team: str) -> list[BlockRoute]:
+    """List the routes from the ball to each opposing piece, nearest first.
+
+    Used for a stuck attacker's move: the opponent is about to take
+    possession, and these are the lanes its pieces would use to reach the
+    ball.
+
+    Args:
+        world: The settled world.
+        opponent_team: The team about to take possession.
+
+    Returns:
+        list[BlockRoute]: One pass-kind route per opposing field piece.
+    """
+    ball = world.ball.position
+    return [
+        BlockRoute("pass", ball, piece.position, piece.body_id)
+        for piece in sorted(
+            _field_pieces(world, opponent_team),
+            key=lambda piece: distance_between_mm(piece.position, ball),
+        )
+    ]
+
+
+def _route_spots(route: BlockRoute) -> list[Vector2]:
+    """Return candidate blocking spots along a route.
+
+    Spots are every ``BLOCK_SPOT_SPACING_MM`` along the route, from just
+    clear of the ball to just clear of the far end. Spots off the pitch are
+    left out. The caller orders them for each moving piece.
+
+    Args:
+        route: The route.
+
+    Returns:
+        list[Vector2]: Normalized spots, from the ball outward.
+    """
+    ax, ay = _to_mm(route.start)
+    bx, by = _to_mm(route.end)
+    length = hypot(bx - ax, by - ay)
+    if length == 0.0:
+        return []
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    start_gap = BLOCK_ROUTE_CLEARANCE_MM + SPOT_CLEARANCE_MM
+    end_gap = (
+        2.0 * PIECE_RADIUS_MM + SPOT_CLEARANCE_MM
+        if route.kind == "pass"
+        else PIECE_RADIUS_MM
+    )
+    distances: list[float] = []
+    distance = start_gap
+    while distance <= length - end_gap:
+        distances.append(distance)
+        distance += BLOCK_SPOT_SPACING_MM
+    spots: list[Vector2] = []
+    for distance in distances:
+        x_mm, y_mm = ax + ux * distance, ay + uy * distance
+        if not (
+            PIECE_RADIUS_MM <= x_mm <= PITCH_LENGTH_MM - PIECE_RADIUS_MM
+            and PIECE_RADIUS_MM <= y_mm <= PITCH_WIDTH_MM - PIECE_RADIUS_MM
+        ):
+            continue
+        spots.append(_from_mm(x_mm, y_mm))
+    return spots
+
+
+def _path_clear(
+    world: PhysicsWorld,
+    piece: Body,
+    spot: Vector2,
+    protected_ids: set[str],
+) -> bool:
+    """Return whether a piece's straight path to a spot avoids protected bodies.
+
+    A quick geometric filter before simulation: the moving piece's base must
+    not sweep over the ball or any protected (attacking) piece.
+
+    Args:
+        world: The world.
+        piece: The moving piece.
+        spot: Normalized stopping spot.
+        protected_ids: Identifiers of bodies the piece must not touch.
+
+    Returns:
+        bool: ``True`` if nothing protected lies on the path.
+    """
+    path = BlockRoute("pass", piece.position, spot)
+    for body in (*world.pieces, world.ball):
+        if body.body_id not in protected_ids:
+            continue
+        clearance = piece.radius_mm + body.radius_mm + SPOT_CLEARANCE_MM / 2.0
+        if distance_to_route_mm(body.position, path) < clearance:
+            return False
+    return True
+
+
+def simulate_block_flick(
+    world: PhysicsWorld,
+    piece_id: str,
+    spot: Vector2,
+    strength: float,
+    protected_ids: set[str],
+) -> BlockOutcome:
+    """Simulate a block-flick on a copy of the world.
+
+    Args:
+        world: The current world; it is not modified.
+        piece_id: The piece to flick.
+        spot: Normalized point the piece is flicked toward.
+        strength: Flick strength from 0.0 to 1.0.
+        protected_ids: Bodies that must not be touched (the ball and the
+            attacking pieces).
+
+    Returns:
+        BlockOutcome: Whether the block-flick was legal and where the piece
+            stopped.
+    """
+    trial = world.clone()
+    piece = next(body for body in trial.pieces if body.body_id == piece_id)
+    legal = True
+    settled = False
+    if flick_toward_target(trial, piece_id, spot, strength):
+        legal, settled = _resolve_block(trial, protected_ids)
+    else:
+        settled = True
+    return BlockOutcome(legal, piece.position, settled)
+
+
+def _resolve_block(
+    world: PhysicsWorld,
+    protected_ids: set[str],
+) -> tuple[bool, bool]:
+    """Step a world until everything stops and check a block's legality.
+
+    Args:
+        world: The world after the block-flick impulse was applied; it is
+            stepped in place.
+        protected_ids: Bodies that must not be touched.
+
+    Returns:
+        tuple[bool, bool]: Whether the block was legal, and whether
+            everything stopped within the step limit.
+    """
+    legal = True
+    for _ in range(MAX_BLOCK_STEPS):
+        world.step(BLOCK_STEP_SECONDS)
+        if any(
+            contact.first_id in protected_ids or contact.second_id in protected_ids
+            for contact in world.contact_log
+        ):
+            legal = False
+        if world.ball.velocity.length == 0.0 and all(
+            body.velocity.length == 0.0 for body in world.pieces if body.movable
+        ):
+            return legal, True
+    return legal, False
+
+
+def plan_block_flick(
+    world: PhysicsWorld,
+    moving_team: str,
+    routes: list[BlockRoute],
+    protected_team: str,
+    *,
+    max_simulations: int = MAX_BLOCK_SIMULATIONS,
+) -> BlockPlan | None:
+    """Choose a legal block-flick across the most useful open route.
+
+    Args:
+        world: The settled world; it is not modified.
+        moving_team: The team making the block-flick.
+        routes: Routes to block, most useful first.
+        protected_team: The team whose pieces, with the ball, must not be
+            touched.
+        max_simulations: Most candidate block-flicks to simulate.
+
+    Returns:
+        BlockPlan | None: The block-flick, or ``None`` if no legal block
+            exists (the player then does not move).
+    """
+    ball = world.ball.position
+    movers = _field_pieces(world, moving_team)
+    protected_ids = {world.ball.body_id} | {
+        body.body_id for body in world.pieces if body.team == protected_team
+    }
+    keepers: set[str] = set()
+    open_routes: list[BlockRoute] = []
+    for route in routes:
+        blockers = [
+            piece.body_id
+            for piece in movers
+            if piece_blocks_route(piece.position, route)
+        ]
+        if blockers:
+            keepers.update(blockers)
+        else:
+            open_routes.append(route)
+
+    candidates = sorted(
+        (piece for piece in movers if piece.body_id not in keepers),
+        key=lambda piece: distance_between_mm(piece.position, ball),
+    )
+    simulations = 0
+    for route in open_routes:
+        spots = _route_spots(route)
+        for piece in candidates:
+            cap = block_flick_cap(distance_between_mm(piece.position, ball))
+            reachable = [
+                (strength, spot)
+                for spot in spots
+                if 0.0
+                < (
+                    strength := waypoint_flick_strength(
+                        piece.position, spot, touches_remaining=1
+                    )
+                )
+                <= cap
+                and _path_clear(world, piece, spot, protected_ids)
+            ]
+            reachable.sort(key=lambda item: item[0])
+            for strength, spot in reachable[:MAX_SPOTS_PER_PIECE]:
+                if simulations >= max_simulations:
+                    return None
+                simulations += 1
+                outcome = simulate_block_flick(
+                    world, piece.body_id, spot, strength, protected_ids
+                )
+                if outcome.legal and piece_blocks_route(
+                    outcome.final_position, route
+                ):
+                    return BlockPlan(
+                        piece.body_id, spot, strength, route, simulations
+                    )
+    return None
+
+
+def plan_defender_block(
+    world: PhysicsWorld,
+    defending_team: str,
+    attacking_team: str,
+    last_touch_id: str | None,
+) -> BlockPlan | None:
+    """Choose the defending player's block-flick after an attack settles.
+
+    Args:
+        world: The settled world; it is not modified.
+        defending_team: The team making the block-flick.
+        attacking_team: The team in possession.
+        last_touch_id: The attacking piece that last touched the ball.
+
+    Returns:
+        BlockPlan | None: The block-flick, or ``None`` if no legal block
+            exists.
+    """
+    return plan_block_flick(
+        world,
+        defending_team,
+        defender_routes(world, defending_team, attacking_team, last_touch_id),
+        attacking_team,
+    )
+
+
+def plan_stuck_attacker_move(
+    world: PhysicsWorld,
+    attacking_team: str,
+    opponent_team: str,
+) -> BlockPlan | None:
+    """Choose a stuck attacker's block-flick style move.
+
+    The attacker cannot legally touch the ball, so it moves one piece across
+    the route of the opponent's nearest piece to the ball, under the same
+    cap and legality rules as a block-flick. Possession then changes.
+
+    Args:
+        world: The settled world; it is not modified.
+        attacking_team: The stuck team.
+        opponent_team: The team about to take possession.
+
+    Returns:
+        BlockPlan | None: The move, or ``None`` if no legal move exists.
+    """
+    return plan_block_flick(
+        world,
+        attacking_team,
+        approach_routes(world, opponent_team),
+        opponent_team,
+    )
+
+
+def apply_block_flick(world: PhysicsWorld, plan: BlockPlan) -> bool:
+    """Apply a planned block-flick to the real world (impulse only).
+
+    The caller steps the world until it settles and then judges legality
+    from the contact log, as for any flick.
+
+    Args:
+        world: The world to flick in.
+        plan: The block-flick.
+
+    Returns:
+        bool: Whether the physics engine applied the flick.
+    """
+    return flick_toward_target(world, plan.piece_id, plan.spot, plan.strength)

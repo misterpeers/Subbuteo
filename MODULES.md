@@ -26,18 +26,22 @@ modules depend on each other. For game rules and terminology see
         sim_ai_flick     |       sim_pitch    sim_scorebug    sim_menu
               |          |         (render)     (render)      (render)
               +-----> sim_ai_brain
-              |            |
-              +-----> sim_ai_verify
-                           |
-                      sim_turns
+              |            |      \
+              +-----> sim_fouls    sim_ai_defence
+              |            |            |
+              +-----> sim_ai_verify     |
+                           |            |
+                      sim_turns <-------+
                            |
                     sim_scenarios
 ```
 
-Arrows point from a module to the modules it imports. `sim_ai_verify` imports
-`sim_ai_brain`, `sim_ai_flick` and `sim_physics`; `sim_turns` imports all
-three of those and `sim_ai_verify`. Lower layers never import higher ones. The
-demos sit above everything:
+The lines show which modules build on which; each module imports only
+modules above it. `sim_fouls` imports `sim_ai_flick` and `sim_physics`;
+`sim_ai_defence` imports `sim_ai_brain`, `sim_ai_flick` and `sim_physics`;
+`sim_ai_verify` imports `sim_ai_brain`, `sim_ai_flick`, `sim_fouls` and
+`sim_physics`; `sim_turns` imports all of those. Lower layers never import
+higher ones. The demos sit above everything:
 
 | Demo | Uses |
 |---|---|
@@ -52,7 +56,8 @@ demos sit above everything:
 
 The physics engine and shared constants.
 
-- `Vector2`: immutable 2D vector.
+- `Vector2`: immutable 2D vector (a frozen dataclass with slots, so the many
+  short-lived vectors in each step are cheap to create).
 - `Body`: circular body (player piece, goalkeeper, ball, dummy) with position,
   velocity, mass, team, kind and friction.
 - `PhysicsWorld`: steps motion at a fixed sub-step, applies friction, resolves
@@ -62,6 +67,25 @@ The physics engine and shared constants.
   step), `possession`, scores and the last goal. `flick()` applies a
   drag-and-release impulse. `clone()` returns an independent copy for what-if
   simulation.
+- Ordered contacts: `contact_log` lists the last `step()`'s contacts in the
+  order they happened, as `ContactEvent`s (world time, the two body ids,
+  kind `ball` or `piece`; `involves()` and `other()` help read them).
+  Contacts in the same sub-step that involve a defending piece (a team
+  other than the last to flick) come first, so a defending touch wins a
+  tie (rules, Q12). `time_s` is the world's running clock. Both are copied
+  by `clone()`.
+- `snapshot()` / `restore()`: save and put back the board (`WorldSnapshot`:
+  every body's position and velocity, possession, the last flicking team,
+  the shot start, the net state and the scores). With
+  `include_bodies=False`, only possession and the flick state come back.
+  Used to undo an illegal block-flick, and after a legal one so that it
+  does not change possession.
+- Speed: the step leaves bodies at rest untouched, and the collision check
+  (`_resolve_collision`, and `_circles_overlap()` for the ball-contact record)
+  rejects a pair at least their combined radii apart along either axis
+  before computing the distance. Both are exact: results are bit-identical
+  to the full check, which matters because simulation-verified planning
+  spends most of its time here.
 - Constants for pitch, ball, piece and goal dimensions, restitution, friction
   and flick limits.
 - Team helpers: `HOME`, `AWAY`, `opposing_team()` and `attack_direction()`
@@ -85,6 +109,16 @@ The attacking AI planner. It decides what to do, but never applies a flick.
 - Data types: `Obstacle`, `TargetArea`, `Scenario`, `FlickPlan` (piece target,
   ball target, strength, action `advance` / `pass` / `shot` / `setup`, receiver,
   flicking piece, and `bank` for a pass meant to rebound off a wall).
+- Pieces as circles: `CircleObstacle` (centre, radius, piece id) answers
+  `contains()` like `Obstacle`, so every path check and the navigation grid
+  treat it the same way; `PlanObstacle` is either shape.
+  `opposing_piece_circles()` turns the opposing team's field pieces into
+  circles (not teammates, whose approach is checked separately and which a
+  ball may reach as a pass; not goalkeepers, until their shape is decided;
+  not dummies). `_segment_is_clear()` checks circles exactly by their
+  distance from the path, leaving out the first 8 mm where the moving piece
+  or ball already stands; rectangles are still checked at points every
+  8 mm.
 - Navigation: `choose_waypoint()` finds an obstacle-avoiding path and a safe
   stopping point; `waypoint_flick_strength()` converts distance to strength.
 - Ball planning: `plan_piece_flick()` plans one piece; `plan_team_flick()`
@@ -106,7 +140,7 @@ The attacking AI planner. It decides what to do, but never applies a flick.
   (`plan_piece_flick()`) still returns the weakest advance.
 - `block_flick_cap()`: the block-flick strength cap for a piece's distance
   from the ball, 20% within 100 mm rising linearly to 60% at 400 mm or more.
-  The verifier's exposure check uses it now; the defenders will use it.
+  The defender planner and the verifier's exposure check use it.
 - Bank passes: `bank_pass_candidates()` lists passes that rebound off one
   wall, from every piece with touches left to every teammate, weakest
   first, mirrored for the team's attack direction. The walls
@@ -141,7 +175,9 @@ What-if simulation of flicks. It never changes the world it is given.
 - `simulate_flick()` / `simulate_plan()`: clone the world, apply a flick through
   the normal flick code, run physics until everything stops, and return a
   `FlickOutcome`: whether the flicker touched the ball, whether it hit another
-  piece before the ball (a foul), whether the ball touched an opposing piece,
+  piece before the ball (a foul, judged from the ordered contact log by
+  `sim_fouls.FoulTracker`), whether it was a smashing foul (`smashing`;
+  `is_shot` exempts a planned shot), whether the ball touched an opposing piece,
   whether possession was kept, goal, receiving teammate, where the ball
   stopped, progress toward the goal, the gap to the nearest teammate who can
   flick next, whether a next contact is available (see below), and whether
@@ -170,7 +206,10 @@ What-if simulation of flicks. It never changes the world it is given.
   not), the final touch can only score. `FlickOutcome.dead_end` marks this with
   the ball outside the shooting area; `FlickOutcome.needs_shot_check` marks it
   with the ball inside.
-- `plan_verified_team_flick()`: simulates the planner's candidates and rejects
+- `plan_verified_team_flick()`: plans with the caller's obstacles plus the
+  opposing field pieces as circles (`opposing_piece_circles()`), so the
+  planner, the bank stage and the sampled flicks do not propose flicks
+  through opposing pieces. It simulates the planner's candidates and rejects
   any that lose the ball, foul, or leave no next contact (unless they score).
   It ranks the rest as goal, setup pass, advance or pass, a non-scoring shot,
   then a **step back** (ball moved more than 50 mm back), then a **repeat**
@@ -205,16 +244,81 @@ What-if simulation of flicks. It never changes the world it is given.
   candidates per decision (plus up to 40 for the long-reach pass), each simulated for at most 600 steps of
   1/60 s.
 
+Imports: `sim_ai_brain`, `sim_ai_flick`, `sim_fouls`, `sim_physics`.
+
+### `sim_fouls.py` (headless)
+
+The attacking-foul rulings, shared by the controller and the verifier so the
+AI rejects exactly the flicks the controller would penalise.
+
+- `FoulTracker(world, piece_id, is_shot, ball_already_touched)`: created when
+  a flick is applied. `observe(world)` after every step reads the ordered
+  contact log: if the flicking piece's first contact is not the ball, it is
+  `illegal_contact` (an opposing piece) or `teammate_contact`.
+  `ruling(world, goal=)` once play has settled returns that foul, or
+  `smashing` when two or more defending field pieces that started in their
+  own half end `SMASH_DISPLACEMENT_MM` (5 mm) or more from where they stood
+  (`SMASH_MIN_PIECES` = 2), unless the flick was a planned shot or scored.
+  `displaced_defenders()` lists them.
+
+Imports: `sim_ai_flick`, `sim_physics`.
+
+### `sim_ai_defence.py` (headless)
+
+The defending player's block-flick planner, also used for a stuck attacker's
+move. Direction-aware; it never changes the world it is given.
+
+- Routes (`BlockRoute`, kind `shot` or `pass`): `defender_routes()` lists the
+  shot line from the ball to the defended goal-mouth centre and the pass
+  lanes from the ball to every attacking field piece except the last to
+  touch the ball, nearest first. The shot line comes first when the ball is
+  within the shooting depth plus `SHOT_LINE_MARGIN_MM` (100 mm) of the
+  defended goal line, otherwise last. `approach_routes()` lists the lanes
+  from the ball to each opposing piece, for a stuck attacker.
+- `piece_blocks_route()`: a piece blocks a route when its centre is within
+  the piece and ball radii of the segment, away from its ends.
+- `plan_block_flick()`: a route a defending piece already blocks is skipped
+  and that piece stays put; the movers are taken closest to the ball first;
+  for each route, spots every `BLOCK_SPOT_SPACING_MM` (25 mm) are tried, the
+  `MAX_SPOTS_PER_PIECE` (4) cheapest within the piece's `block_flick_cap()`
+  and with a clear straight path. Each is simulated
+  (`simulate_block_flick()`): it is legal only if nothing touches the ball
+  or a protected piece, and it is used only if the piece ends across the
+  route. At most `MAX_BLOCK_SIMULATIONS` (40) per decision. Returns a
+  `BlockPlan`, or `None` when no legal block exists.
+- `plan_defender_block()` and `plan_stuck_attacker_move()` wrap it for the
+  two uses; `apply_block_flick()` applies a plan to the real world.
+
 Imports: `sim_ai_brain`, `sim_ai_flick`, `sim_physics`.
 
 ### `sim_turns.py` (headless)
 
-The turn controller. It runs one team's attack flick by flick.
+The turn controller. It runs one team's attack flick by flick, with the
+defender's response after each flick.
 
-- `TurnController.update(elapsed, obstacles)`: steps the world, tracks contacts,
-  detects goals and lost possession, waits out the pause between flicks, asks
+- `TurnController.update(elapsed, obstacles)`: steps the world, tracks contacts
+  and fouls, detects goals and lost possession, runs the defender's response
+  window, waits out the pause between flicks, asks
   `plan_verified_team_flick` for the next flick (or `plan_team_flick` when
   `verify_flicks=False`) and applies it.
+- Fouls: a `FoulTracker` follows every attacking flick; once play settles a
+  foul loses possession (reason `illegal_contact`, `teammate_contact` or
+  `smashing`) before the other checks.
+- Response window: after every attacking flick that keeps possession, if
+  `defender_responds` (default `True`) and the defending team has field
+  pieces, the controller waits `response_window_seconds` (0.10 s; decision
+  time, not enforced on planning), plans with `plan_defender_block()` and
+  applies the block-flick, saving a snapshot first. While it moves, any
+  contact with the ball or an attacking piece marks it illegal. Once settled,
+  a legal block leaves its piece in place and play returns to the attacker;
+  an illegal one is undone and every attacking touch count reset to 0.
+  Goals do not count while a block moves. `block_stats` records each
+  response's decision time and whether a block was found.
+- Stuck attacker: when no flick survives and the defence is active, the
+  attacker makes a block-flick style move (`plan_stuck_attacker_move()`) and
+  then loses possession (reason `stuck`); with no legal move it loses
+  possession at once. Without opponents a stuck attack still ends with
+  `no_plan`.
 - State: attacking team, active piece, per-piece touch counts, flick count,
   outcome, and `ball_stops` (where the ball stood before each flick of the
   current attack, cleared on `reset()`), which it passes to the verifier as
@@ -224,10 +328,13 @@ The turn controller. It runs one team's attack flick by flick.
 - `hand_over_on_loss`: when `False` a lost ball ends the sequence (training);
   when `True` the attack passes to the other team and play continues (match).
 - `TurnEvent` kinds: `flick`, `pass_received`, `goal`, `possession_lost`
-  (reason `missed_flick`, `opponent_contact` or `possession_transfer`),
-  `no_plan`, `flick_failed`.
+  (reason `missed_flick`, `opponent_contact`, `possession_transfer`,
+  `illegal_contact`, `teammate_contact`, `smashing` or `stuck`), `no_plan`,
+  `flick_failed`, `block_flick`, `block_illegal`, `block_none` and
+  `stuck_move`. `TurnEvent.block` carries the `BlockPlan` for block events.
 
-Imports: `sim_ai_brain`, `sim_ai_flick`, `sim_ai_verify`, `sim_physics`.
+Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`, `sim_ai_verify`,
+`sim_fouls`, `sim_physics`.
 
 ### `sim_scenarios.py` (headless)
 
@@ -244,13 +351,25 @@ The scenario harness for measuring the AI without a window.
   blocker count. `build_world()` adds them as opposing pieces; the ball
   touching one loses possession as usual. Blockers are for testing only; a
   full match does not use them.
+- Defenders: with `defender_count` (0 to 4), `random_setup()` places
+  defending pieces (`ScenarioSetup.defender_positions`, ids
+  `{team}-d{n}`) on the 2-2 formation spots in `DEFENDER_SPOTS` (the
+  defensive line at X 0.80, then the forward line at 0.55, in the
+  attacking frame), each moved by up to `DEFENDER_JITTER_MM` (20 mm) along
+  each axis from a separate seeded generator, widened if a spot is taken.
+  `run_scenario()` turns the defender's response on only when defenders
+  are present, so blockers alone stay static; with defenders present,
+  blockers respond too.
 - `run_batch()` and `format_summary()`: aggregate many seeds into goal rate,
   mean flicks per goal, outcome counts, failing seeds, and decision statistics
   (how many decisions used a planner candidate, a sampled fallback, or found no
   move, and the mean, median, 95th percentile and maximum decision time).
+  With defenders, the report adds the defender's responses (blocks, illegal
+  blocks, no legal block) and its decision times.
 - Command line: `python sim_scenarios.py --count 100 --seed 0 --team home`.
   Add `--pieces 4` for four attacking pieces (the 5-a-side reference; the
   default is 3), `--blockers N` for N static opposing pieces,
+  `--defenders N` for N defending pieces that block-flick,
   `--max-flicks` to change the 30-flick test stop, and
   `--no-verify` to use the planner's first choice without simulating it, for
   comparison.
@@ -271,7 +390,7 @@ These draw only. They hold no match rules or state.
 
 | File | Purpose |
 |---|---|
-| `demo_ai_flick.py` | Interactive AI tester with three modes. Free-play flicks a piece with a chosen strength. Training without a ball navigates a piece to a target around obstacles and moving dummies. Training with a ball plays an attack toward the right-hand goal through `TurnController`. The scenario editor and drawing live here; game logic does not. Simulated time per frame is capped at `MAX_FRAME_SECONDS` (1/30 s), so a slow AI decision pauses the picture instead of making pieces jump. |
+| `demo_ai_flick.py` | Interactive AI tester with three menu modes. **SANDBOX** flicks a piece with a chosen strength. **MOVEMENT** (formerly training) has a BALL switch: without the ball it navigates a piece to a target around rectangles and moving dummies; with the ball it plays an attack toward the right-hand goal through `TurnController`. **ATTACK VS DEFENCE** plays the three attackers and the ball against two defenders, D1 and D2, in away colours (starting on the 2-2 defensive line, draggable), who block-flick after each attacking flick; it has only the MENU, START and RESET buttons. The scenario editor and drawing live here; game logic does not. Simulated time per frame is capped at `MAX_FRAME_SECONDS` (1/30 s), so a slow AI decision pauses the picture instead of making pieces jump. |
 | `demo_physics.py` | Untimed physics sandbox with an 11-a-side layout, score bug and a start menu. |
 | `demo_pitch.py` | Previews the empty pitch and the match-setup piece rendering. |
 | `demo_scorebug.py` | Standalone preview of the score bug and timer. |
@@ -282,12 +401,14 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
 
 | File | Covers |
 |---|---|
-| `test_sim_physics.py` | Boundaries, goals, possession transfers, net damping, collisions, flick strength, piece-contact record and world cloning. |
+| `test_sim_physics.py` | Boundaries, goals, possession transfers, net damping, collisions, flick strength, piece-contact record and world cloning, plus the fast collision checks (overlap test against a plain distance test, a diagonal near miss, resting overlapping pieces still separated, resting bodies unchanged, and the collision response compared exactly with the original formula on random pairs), the snapshot and restore, and the ordered contact log (order across sub-steps, the defending-touch tie-break, clearing each step, cloning). |
+| `test_sim_fouls.py` | Illegal contact, teammate contact, the ball first, a defender and the ball at the same moment, smashing and its exemptions (planned shot, goal), one displaced defender, nudges under 5 mm, defenders outside their half, and an away attack. |
 | `test_sim_ai_flick.py` | Aiming and strength limits, plus the training UI's coordinate panel and rulers. |
-| `test_sim_ai_brain.py` | Waypoints, contact planning, passes, setup passes, touch limits, attack direction, candidate ordering, shot aim points across the goal mouth, advance distances and the 100 mm limit, the block-flick cap, progress steps, bank-pass geometry (restitution, goal-area span, no own goal line, mirroring), no banked shots and sampled flicks. |
-| `test_sim_ai_verify.py` | Simulated outcomes, foul-before-ball detection, verified selection, the sampled fallback, the next-contact check, step-back, repeat and dead-end ranking, the shot check, the lone forward reaching the shooting area, an angled shot beating a piece on the centre line, progress measurement inside and outside the shooting area, the balanced ranking (longer safe advance first, possession safety before progress, the 100 mm limit) the exposure check with a static opposing piece, and bank passes (used when the direct lane is blocked, not used when it is open, always tried with the trigger off). |
-| `test_sim_turns.py` | Controller outcomes, hand-over, direction, the three-touch limit, decision statistics and the recorded ball stops. |
-| `test_sim_scenarios.py` | Seed reproducibility, home and away symmetry over a short horizon, blocker placement (unchanged pieces and ball, clear of the ball, mirrored for the away team) and report content. |
+| `test_sim_ai_brain.py` | Waypoints, contact planning, passes, setup passes, touch limits, attack direction, candidate ordering, shot aim points across the goal mouth, advance distances and the 100 mm limit, the block-flick cap, progress steps, bank-pass geometry (restitution, goal-area span, no own goal line, mirroring), no banked shots, sampled flicks, and pieces as circles (millimetre clearance, exact path check, a piece beside the start, which pieces become circles, a blocked shot aim, mirroring). |
+| `test_sim_ai_verify.py` | Simulated outcomes, foul-before-ball detection, smashing, verified selection, the sampled fallback, the next-contact check, step-back, repeat and dead-end ranking, the shot check, the lone forward reaching the shooting area, an angled shot beating a piece on the centre line, progress measurement inside and outside the shooting area, the balanced ranking (longer safe advance first, possession safety before progress, the 100 mm limit) the exposure check with a static opposing piece, bank passes (a blocked lane kept by a setup or bank pass, bank passes reaching the receiver, not used when the lane is open, always tried with the trigger off), and the planner no longer proposing flicks into an opposing piece it can see. |
+| `test_sim_ai_defence.py` | Route order (far from and near goal, the home goal for a home defender), the blocking test, lanes for a stuck attacker, a legal block within the cap that ends across its route, planning leaving the world unchanged, the closest piece moving, a blocking piece staying put, no block when out of reach, never using a route through an attacker, an illegal simulated block, and the stuck attacker's move. |
+| `test_sim_turns.py` | Controller outcomes, hand-over, direction, the three-touch limit, decision statistics, the recorded ball stops, fouls in play (illegal contact, teammate contact, smashing, a planned shot exempt), the defender's block-flick, an illegal block undone with touch counts reset, no legal block, the response switched off, and the stuck attacker with and without a move. |
+| `test_sim_scenarios.py` | Seed reproducibility, home and away symmetry over a short horizon, blocker placement (unchanged pieces and ball, clear of the ball, mirrored for the away team), defender placement (formation spots, unchanged pieces and ball, mirrored, the count limit), the defender report, and report content. |
 
 ## How a flick flows through the modules
 
@@ -308,19 +429,23 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
    end, `sample_flick_candidates()` supplies exploratory flicks, which are
    simulated and ranked the same way, with a stronger second pass when only a
    dead end remains.
+   If nothing survives at all and the defending team is on the pitch, the
+   controller makes the stuck attacker's move instead and possession
+   changes.
 5. The controller applies the chosen plan to the real world with
-   `flick_toward_target()`, which calls `PhysicsWorld.flick()`.
-6. Physics runs. The controller reads `last_ball_contacts`, `last_goal` and
-   `possession` to detect a pass, a goal or a lost ball, and updates touch
-   counts.
-7. The controller returns `TurnEvent`s. A demo turns them into messages; the
+   `flick_toward_target()`, which calls `PhysicsWorld.flick()`, and starts a
+   `FoulTracker`.
+6. Physics runs. The controller reads `last_ball_contacts`, the contact log,
+   `last_goal` and `possession` to detect a pass, a foul, a goal or a lost
+   ball, and updates touch counts.
+7. If the attack goes on and the defending team has field pieces, the
+   response window follows: `plan_defender_block()` chooses a block-flick,
+   the controller applies it, lets it settle and keeps or undoes it.
+8. The controller returns `TurnEvent`s. A demo turns them into messages; the
    scenario harness turns them into results and decision statistics.
 
 ## Planned modules
 
-- A defender planner (for example `sim_ai_defence.py`) for the response window
-  and block-flick. The same planner will give a stuck attacker its last-resort
-  block-flick style move.
 - Match flow (for example `sim_match.py`: kick-off, halves, real-time clock,
   formations) built on `TurnController` with `hand_over_on_loss=True`.
 

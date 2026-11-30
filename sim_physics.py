@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from math import ceil, hypot
+from typing import Literal
 
 
 PITCH_LENGTH_MM = 1200.0
@@ -67,9 +68,13 @@ def attack_direction(team: str) -> int:
         return ATTACK_TOWARD_DECREASING_X
     raise ValueError(f"Unknown team: {team}")
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Vector2:
-    """A small immutable 2D vector used by the headless physics engine."""
+    """A small immutable 2D vector used by the headless physics engine.
+
+    Slots keep creation and attribute access fast, because the physics step
+    creates many short-lived vectors.
+    """
 
     x: float
     y: float
@@ -130,6 +135,107 @@ class Body:
         )
 
 
+def _circles_overlap(first: Body, second: Body) -> bool:
+    """Return whether two circular bodies overlap.
+
+    Uses the same millimetre arithmetic as the collision response, and skips
+    the distance calculation when the bodies are further apart than their
+    combined radii along either axis.
+
+    Args:
+        first: One body.
+        second: The other body.
+
+    Returns:
+        bool: ``True`` if the centres are closer than the combined radii.
+    """
+    minimum_distance = first.radius_mm + second.radius_mm
+    offset_x = (
+        first.position.x * PITCH_LENGTH_MM
+        - second.position.x * PITCH_LENGTH_MM
+    )
+    if offset_x >= minimum_distance or -offset_x >= minimum_distance:
+        return False
+    offset_y = (
+        first.position.y * PITCH_WIDTH_MM
+        - second.position.y * PITCH_WIDTH_MM
+    )
+    if offset_y >= minimum_distance or -offset_y >= minimum_distance:
+        return False
+    return hypot(offset_x, offset_y) < minimum_distance
+
+
+@dataclass(frozen=True)
+class ContactEvent:
+    """Record one contact between two bodies, in the order contacts happen.
+
+    Attributes:
+        time_s: World time at the end of the sub-step in which the contact
+            happened (``PhysicsWorld.time_s``).
+        first_id: The piece involved. For a ball contact this is the piece.
+        second_id: The other piece, or the ball's identifier.
+        kind: ``"ball"`` for a piece touching the ball, ``"piece"`` for two
+            pieces touching.
+    """
+
+    time_s: float
+    first_id: str
+    second_id: str
+    kind: Literal["ball", "piece"]
+
+    def involves(self, body_id: str) -> bool:
+        """Return whether the given body took part in this contact.
+
+        Args:
+            body_id: Identifier of a body.
+
+        Returns:
+            bool: ``True`` if it is either body of the contact.
+        """
+        return body_id in (self.first_id, self.second_id)
+
+    def other(self, body_id: str) -> str:
+        """Return the body that the given body touched.
+
+        Args:
+            body_id: Identifier of one body of the contact.
+
+        Returns:
+            str: Identifier of the other body.
+
+        Raises:
+            ValueError: If the body took no part in this contact.
+        """
+        if body_id == self.first_id:
+            return self.second_id
+        if body_id == self.second_id:
+            return self.first_id
+        raise ValueError(f"{body_id} is not part of this contact.")
+
+
+@dataclass(frozen=True)
+class WorldSnapshot:
+    """A saved board state that a world can be put back to.
+
+    Attributes:
+        bodies: Position and velocity of every piece and the ball, by id.
+        possession: The team in possession.
+        last_flick_team: The team that flicked last.
+        shot_start_x: Ball X position when the last flick began.
+        ball_in_net: Which net the ball is in, if any.
+        home_score: The home team's goals.
+        away_score: The away team's goals.
+    """
+
+    bodies: dict[str, tuple[Vector2, Vector2]]
+    possession: str | None
+    last_flick_team: str | None
+    shot_start_x: float | None
+    ball_in_net: str | None
+    home_score: int = 0
+    away_score: int = 0
+
+
 @dataclass(frozen=True)
 class GoalEvent:
     """Describe a goal scored by one team."""
@@ -161,6 +267,8 @@ class PhysicsWorld:
         self.last_flick_team: str | None = None
         self.last_ball_contacts: set[str] = set()
         self.last_piece_contacts: set[frozenset[str]] = set()
+        self.contact_log: list[ContactEvent] = []
+        self.time_s = 0.0
         self._shot_start_x: float | None = None
 
     @classmethod
@@ -244,8 +352,62 @@ class PhysicsWorld:
         clone.last_flick_team = self.last_flick_team
         clone.last_ball_contacts = set(self.last_ball_contacts)
         clone.last_piece_contacts = set(self.last_piece_contacts)
+        clone.contact_log = list(self.contact_log)
+        clone.time_s = self.time_s
         clone._shot_start_x = self._shot_start_x
         return clone
+
+    def snapshot(self) -> WorldSnapshot:
+        """Save the board so it can be put back later.
+
+        Used to undo an illegal block-flick. The clock and the contact
+        records are not saved; undoing a move does not change them.
+
+        Returns:
+            WorldSnapshot: Every body's position and velocity, the possession
+                and flick state, and the scores.
+        """
+        return WorldSnapshot(
+            bodies={
+                body.body_id: (body.position, body.velocity)
+                for body in (*self.pieces, self.ball)
+            },
+            possession=self.possession,
+            last_flick_team=self.last_flick_team,
+            shot_start_x=self._shot_start_x,
+            ball_in_net=self.ball_in_net,
+            home_score=self.home_score,
+            away_score=self.away_score,
+        )
+
+    def restore(
+        self,
+        snapshot: WorldSnapshot,
+        *,
+        include_bodies: bool = True,
+    ) -> None:
+        """Put the board back to a saved state.
+
+        Args:
+            snapshot: A state saved by ``snapshot()`` on this world.
+            include_bodies: When ``False``, only possession and the flick
+                state are put back and every body stays where it is (used
+                after a legal block-flick, which leaves its piece in place but
+                must not change possession).
+
+        Raises:
+            KeyError: If the snapshot does not list a body of this world.
+        """
+        if include_bodies:
+            for body in (*self.pieces, self.ball):
+                body.position, body.velocity = snapshot.bodies[body.body_id]
+        self.possession = snapshot.possession
+        self.last_flick_team = snapshot.last_flick_team
+        self._shot_start_x = snapshot.shot_start_x
+        self.ball_in_net = snapshot.ball_in_net
+        self.home_score = snapshot.home_score
+        self.away_score = snapshot.away_score
+        self.last_goal = None
 
     def flick(self, piece_id: str, pull_mm: Vector2) -> bool:
         """Apply a drag-and-release flick to one field piece.
@@ -299,6 +461,7 @@ class PhysicsWorld:
         self.last_goal = None
         self.last_ball_contacts.clear()
         self.last_piece_contacts.clear()
+        self.contact_log = []
         if elapsed_seconds <= 0:
             return
 
@@ -327,8 +490,25 @@ class PhysicsWorld:
         self.reset_ball()
 
     def _step_once(self, elapsed_seconds: float) -> None:
-        for body in (*self.pieces, self.ball):
-            if body.movable:
+        """Advance every body by one fixed sub-step and resolve contacts.
+
+        Bodies at rest are not moved or slowed, because neither would change
+        them. Ball contacts are recorded in ``last_ball_contacts`` and piece
+        contacts in ``last_piece_contacts``. Both are also appended to
+        ``contact_log`` in order; contacts within the same sub-step that
+        involve a defending piece (a team other than the last to flick) are
+        listed first, so a defending touch wins a tie.
+
+        Args:
+            elapsed_seconds: Length of the sub-step in seconds.
+        """
+        self.time_s += elapsed_seconds
+        time_s = self.time_s
+        step_contacts: list[ContactEvent] = []
+        ball = self.ball
+        for body in (*self.pieces, ball):
+            velocity = body.velocity
+            if body.movable and (velocity.x != 0.0 or velocity.y != 0.0):
                 body.position = Vector2(
                     body.position.x
                     + body.velocity.x * elapsed_seconds / PITCH_LENGTH_MM,
@@ -340,21 +520,57 @@ class PhysicsWorld:
                     body.friction_mm_s2 * elapsed_seconds,
                 )
 
-        for index, first in enumerate(self.pieces):
-            for second in self.pieces[index + 1 :]:
+        pieces = self.pieces
+        for index, first in enumerate(pieces):
+            for second in pieces[index + 1 :]:
                 if self._resolve_collision(first, second):
                     self.last_piece_contacts.add(
                         frozenset((first.body_id, second.body_id))
                     )
-            if (
-                first.position_mm - self.ball.position_mm
-            ).length < first.radius_mm + self.ball.radius_mm:
+                    step_contacts.append(
+                        ContactEvent(
+                            time_s, first.body_id, second.body_id, "piece"
+                        )
+                    )
+            if _circles_overlap(first, ball):
                 self.last_ball_contacts.add(first.body_id)
-            self._resolve_collision(first, self.ball)
+                step_contacts.append(
+                    ContactEvent(time_s, first.body_id, ball.body_id, "ball")
+                )
+            self._resolve_collision(first, ball)
+
+        if step_contacts:
+            if len(step_contacts) > 1:
+                step_contacts.sort(key=self._defending_contact_rank)
+            self.contact_log.extend(step_contacts)
 
         for piece in self.pieces:
             self._resolve_field_boundaries(piece)
         self._resolve_ball_boundaries()
+
+    def _defending_contact_rank(self, contact: ContactEvent) -> int:
+        """Return 0 for a contact involving a defending piece, otherwise 1.
+
+        Used as a stable sort key, so contacts in the same sub-step keep
+        their detection order apart from defending touches moving first.
+
+        Args:
+            contact: A contact from the current sub-step.
+
+        Returns:
+            int: The sort rank.
+        """
+        flicking_team = self.last_flick_team
+        if flicking_team is None:
+            return 1
+        for body in self.pieces:
+            if (
+                contact.involves(body.body_id)
+                and body.team is not None
+                and body.team != flicking_team
+            ):
+                return 0
+        return 1
 
     @staticmethod
     def _apply_friction(velocity: Vector2, drop: float) -> Vector2:
@@ -368,16 +584,35 @@ class PhysicsWorld:
     def _resolve_collision(first: Body, second: Body) -> bool:
         """Separate overlapping circles and apply a restitution impulse.
 
+        Pairs further apart than their combined radii along either axis are
+        rejected before any vector is built; the result is the same as the
+        full distance test, which never reports such pairs as touching.
+
+        Args:
+            first: One body.
+            second: The other body.
+
         Returns:
             bool: Whether the two bodies were overlapping.
         """
-        first_position = first.position_mm
-        second_position = second.position_mm
-        offset = first_position - second_position
-        distance = offset.length
         minimum_distance = first.radius_mm + second.radius_mm
+        first_x = first.position.x * PITCH_LENGTH_MM
+        second_x = second.position.x * PITCH_LENGTH_MM
+        offset_x = first_x - second_x
+        if offset_x >= minimum_distance or -offset_x >= minimum_distance:
+            return False
+        first_y = first.position.y * PITCH_WIDTH_MM
+        second_y = second.position.y * PITCH_WIDTH_MM
+        offset_y = first_y - second_y
+        if offset_y >= minimum_distance or -offset_y >= minimum_distance:
+            return False
+        distance = hypot(offset_x, offset_y)
         if distance >= minimum_distance:
             return False
+
+        first_position = Vector2(first_x, first_y)
+        second_position = Vector2(second_x, second_y)
+        offset = Vector2(offset_x, offset_y)
 
         normal = offset.normalized()
         if distance == 0:

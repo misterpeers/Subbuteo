@@ -3,7 +3,12 @@
 import unittest
 from dataclasses import replace
 
-from sim_ai_brain import FlickPlan, plan_team_flick_candidates
+from sim_ai_brain import (
+    FlickPlan,
+    bank_pass_candidates,
+    opposing_piece_circles,
+    plan_team_flick_candidates,
+)
 from sim_ai_verify import (
     DEAD_END_CATEGORY,
     REPEAT_CATEGORY,
@@ -228,6 +233,27 @@ class SimulateFlickTests(unittest.TestCase):
         outcome = simulate_flick(world, "home-1", Vector2(0.54, 0.5), 0.5)
 
         self.assertFalse(outcome.touched_piece_before_ball)
+
+    def test_smashing_is_reported_unless_the_flick_is_a_shot(self) -> None:
+        """Driving through two defenders is a foul, but not for a planned shot."""
+        defender_x = 0.6 + 30.0 / 1200.0
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.6 - 21.0 / 1200.0, 0.5)),
+                _piece("away-1", AWAY, Vector2(defender_x, 0.5 - 10.0 / 800.0)),
+                _piece("away-2", AWAY, Vector2(defender_x, 0.5 + 10.0 / 800.0)),
+            ],
+            Vector2(0.6, 0.5),
+        )
+
+        plain = simulate_flick(world, "home-1", Vector2(0.6, 0.5), 0.8)
+        shot = simulate_flick(
+            world, "home-1", Vector2(0.6, 0.5), 0.8, is_shot=True
+        )
+
+        self.assertTrue(plain.smashing)
+        self.assertFalse(plain.keeps_possession)
+        self.assertFalse(shot.smashing)
 
     def test_ball_progress_is_signed_by_attack_direction(self) -> None:
         """Moving the ball toward the attacked goal is positive progress."""
@@ -749,8 +775,15 @@ def _blocked_lane_world(blocked: bool, team: str = HOME) -> PhysicsWorld:
 class BankPassVerifyTests(unittest.TestCase):
     """Check when bank passes are simulated and chosen."""
 
-    def test_blocked_lane_on_final_touch_uses_a_bank_pass(self) -> None:
-        """With the direct pass blocked, a bank pass reaches the receiver."""
+    def test_blocked_lane_on_final_touch_keeps_the_ball_another_way(
+        self,
+    ) -> None:
+        """With the direct pass blocked, a setup or bank pass keeps the ball.
+
+        Since step 3.5 the planner sees the blocker, so it can find a setup
+        pass around it; before that only the bank stage rescued this
+        position. Either keeps possession; a direct pass never is used.
+        """
         for team in (HOME, AWAY):
             with self.subTest(team=team):
                 result = plan_verified_team_flick(
@@ -761,10 +794,65 @@ class BankPassVerifyTests(unittest.TestCase):
 
                 self.assertIsNotNone(result)
                 assert result is not None
-                self.assertTrue(result.plan.bank)
-                self.assertEqual(result.plan.action, "pass")
-                self.assertEqual(result.outcome.receiver_id, f"{team}-2")
+                self.assertTrue(
+                    result.plan.action == "setup" or result.plan.bank
+                )
                 self.assertTrue(result.outcome.keeps_possession)
+
+    def test_bank_passes_reach_the_receiver_round_a_blocked_lane(self) -> None:
+        """Bank passes are offered past the blocker and the best one works."""
+        world = _blocked_lane_world(True)
+        pieces = [
+            (piece.body_id, piece.position, {"home-1": 2}.get(piece.body_id, 0))
+            for piece in world.pieces
+            if piece.team == HOME
+        ]
+
+        banks = bank_pass_candidates(
+            pieces,
+            world.ball.position,
+            opposing_piece_circles(world.pieces, HOME),
+        )
+
+        self.assertTrue(banks)
+        outcomes = [simulate_plan(world, plan, {"home-1": 2}) for plan in banks]
+        self.assertTrue(
+            any(
+                outcome.keeps_possession and outcome.receiver_id == "home-2"
+                for outcome in outcomes
+            )
+        )
+
+    def test_planner_does_not_propose_a_flick_through_an_opponent(
+        self,
+    ) -> None:
+        """Seeing the opposing piece, the planner stops proposing flicks into it.
+
+        Without the circles the planner proposes a flick that simulation
+        rejects for touching the opposing piece; with them it does not.
+        """
+        world = _blocked_lane_world(True)
+        counts = {"home-1": 2}
+        pieces = [
+            (piece.body_id, piece.position, counts.get(piece.body_id, 0))
+            for piece in world.pieces
+            if piece.team == HOME
+        ]
+        blind = plan_team_flick_candidates(pieces, world.ball.position)
+        seeing = plan_team_flick_candidates(
+            pieces,
+            world.ball.position,
+            opposing_piece_circles(world.pieces, HOME),
+        )
+
+        def hits_opponent(plan) -> bool:
+            """Return whether a candidate touches the opposing piece."""
+            outcome = simulate_plan(world, plan, counts)
+            return outcome.opponent_contact or outcome.touched_piece_before_ball
+
+        self.assertTrue(any(hits_opponent(plan) for plan in blind))
+        self.assertTrue(seeing)
+        self.assertFalse(any(hits_opponent(plan) for plan in seeing))
 
     def test_open_lane_uses_a_direct_pass(self) -> None:
         """When a direct flick works, no bank pass is chosen."""

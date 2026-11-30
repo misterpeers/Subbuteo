@@ -20,6 +20,7 @@ from sim_ai_brain import (
     waypoint_flick_strength,
 )
 from sim_physics import (
+    AWAY,
     BALL_FRICTION_MM_S2,
     BALL_RADIUS_MM,
     HOME,
@@ -44,6 +45,8 @@ MIN_WINDOW_SIZE = (640, 480)
 
 HOME_COLOR = (57, 126, 224)
 HOME_BORDER = (245, 245, 245)
+AWAY_COLOR = (218, 74, 62)
+AWAY_BORDER = (20, 20, 20)
 PIECE_OUTLINE = (24, 35, 29)
 BALL_COLOR = (248, 248, 240)
 TARGET_COLOR = (255, 205, 63)
@@ -81,12 +84,22 @@ MAX_FRAME_SECONDS = 1.0 / 30.0
 DUMMY_NAVIGATION_PADDING = 0.015
 DEFAULT_AIM_MODE: AimMode = "marker"
 TRAINING_MODE = "training"
+ATTACK_DEFENCE_MODE = "attack-defence"
 FREE_PLAY_MODE = "free-play"
 MENU_MODE = "menu"
+EDITOR_MODES = (TRAINING_MODE, ATTACK_DEFENCE_MODE)
 TRAINING_PIECE_NUMBERS = {
     "ai-piece": 1,
     "ai-piece-2": 2,
     "ai-piece-3": 3,
+}
+DEFENDER_LABELS = {
+    "away-d1": "D1",
+    "away-d2": "D2",
+}
+DEFAULT_DEFENDER_POSITIONS = {
+    "away-d1": Vector2(0.80, 0.33),
+    "away-d2": Vector2(0.80, 0.67),
 }
 UI_FONT_PATH = (
     Path(__file__).resolve().parent
@@ -197,12 +210,50 @@ def _create_training_world(include_ball: bool = False) -> PhysicsWorld:
     return world
 
 
+def _create_defence_world() -> PhysicsWorld:
+    """Create the ATTACK VS DEFENCE world: three attackers, ball, D1 and D2.
+
+    The defenders start on the 2-2 formation's defensive line in front of
+    the right-hand goal and can be dragged anywhere before the start.
+
+    Returns:
+        PhysicsWorld: The world.
+    """
+    world = _create_training_world(include_ball=True)
+    for piece_id, position in DEFAULT_DEFENDER_POSITIONS.items():
+        world.pieces.append(
+            Body(
+                body_id=piece_id,
+                position=position,
+                radius_mm=PIECE_RADIUS_MM,
+                mass=22.0,
+                team=AWAY,
+            )
+        )
+    return world
+
+
 def _training_player_pieces(world: PhysicsWorld) -> list[Body]:
-    """Return the controllable training pieces, excluding moving dummies."""
+    """Return the draggable attacking and defending pieces, not dummies."""
     return [
         piece for piece in world.pieces
         if piece.body_id in TRAINING_PIECE_NUMBERS
+        or piece.body_id in DEFENDER_LABELS
     ]
+
+
+def _piece_label(piece_id: str) -> str:
+    """Return the on-screen label of a training piece, such as P1 or D2.
+
+    Args:
+        piece_id: Identifier of the piece.
+
+    Returns:
+        str: The label, or ``"?"`` for an unknown piece.
+    """
+    if piece_id in TRAINING_PIECE_NUMBERS:
+        return f"P{TRAINING_PIECE_NUMBERS[piece_id]}"
+    return DEFENDER_LABELS.get(piece_id, "?")
 
 
 def _new_turn_controller(world: PhysicsWorld) -> TurnController:
@@ -255,11 +306,29 @@ def _turn_event_message(event: TurnEvent, controller: TurnController) -> str:
         return "Pass received; teammate takes possession"
     if event.kind == "goal":
         return f"Goal scored in {controller.flicks_taken} flick(s)"
+    if event.kind == "block_flick" and event.block is not None:
+        return (
+            f"Defender {_piece_label(event.piece_id or '')} block-flick "
+            f"({event.block.strength * 100:.0f}%)"
+        )
+    if event.kind == "block_illegal":
+        return (
+            f"Illegal block by {_piece_label(event.piece_id or '')}: undone; "
+            "attacking touch counts reset"
+        )
+    if event.kind == "block_none":
+        return "Defender has no legal block; no move"
+    if event.kind == "stuck_move":
+        return "Attacker stuck: blocking move, then possession changes"
     if event.kind == "possession_lost":
         reasons = {
             "missed_flick": "Missed the ball",
             "opponent_contact": "Ball hit an opposing piece",
             "possession_transfer": "No goal",
+            "illegal_contact": "Foul: hit an opposing piece before the ball",
+            "teammate_contact": "Foul: hit a teammate before the ball",
+            "smashing": "Foul: smashing",
+            "stuck": "No legal flick",
         }
         return (
             f"{reasons.get(event.reason or '', 'No goal')}; "
@@ -448,10 +517,20 @@ def _draw_training_player(
     surface: pygame.Surface,
     field: pygame.Rect,
     position: Vector2,
-    number: int,
+    number: int | str,
     active: bool = False,
+    away: bool = False,
 ) -> None:
-    """Render a numbered training player piece."""
+    """Render a labelled training piece.
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        position: Normalized piece position.
+        number: The label drawn on the piece (a number, or text such as D1).
+        active: Whether to highlight the piece as the one in play.
+        away: Whether to use the away team's colours (defenders).
+    """
     scale = field.width / RENDER_PITCH_LENGTH_MM
     radius = max(5, round(PIECE_RADIUS_MM * scale))
     center = _pitch_point(field, position)
@@ -461,10 +540,17 @@ def _draw_training_player(
         center,
         radius + 2 if active else radius + 1,
     )
-    pygame.draw.circle(surface, HOME_BORDER, center, radius)
-    pygame.draw.circle(surface, HOME_COLOR, center, max(2, round(radius * 16 / 21)))
-    font = pygame.font.Font(str(PIECE_NUMBER_FONT_PATH), max(9, round(radius * 1.5)))
-    label = font.render(str(number), True, TEXT_COLOR)
+    pygame.draw.circle(surface, AWAY_BORDER if away else HOME_BORDER, center, radius)
+    pygame.draw.circle(
+        surface,
+        AWAY_COLOR if away else HOME_COLOR,
+        center,
+        max(2, round(radius * 16 / 21)),
+    )
+    text = str(number)
+    font_size = max(9, round(radius * (1.5 if len(text) == 1 else 1.0)))
+    font = pygame.font.Font(str(PIECE_NUMBER_FONT_PATH), font_size)
+    label = font.render(text, True, TEXT_COLOR)
     surface.blit(label, label.get_rect(center=center))
 
 
@@ -490,6 +576,9 @@ def _menu_button_rects(surface: pygame.Surface) -> dict[str, pygame.Rect]:
     return {
         "free-play": pygame.Rect(center_x - width // 2, center_y - 4, width, height),
         "training": pygame.Rect(center_x - width // 2, center_y + 72, width, height),
+        "attack-defence": pygame.Rect(
+            center_x - width // 2, center_y + 148, width, height
+        ),
     }
 
 
@@ -506,7 +595,11 @@ def _draw_main_menu(
     subtitle = body_font.render("Choose a mode", True, TEXT_COLOR)
     surface.blit(subtitle, subtitle.get_rect(center=(surface.get_width() // 2, surface.get_height() // 2 - 58)))
 
-    labels = {"free-play": "FREE PLAY SANDBOX", "training": "TRAINING MODE"}
+    labels = {
+        "free-play": "SANDBOX",
+        "training": "MOVEMENT",
+        "attack-defence": "ATTACK VS DEFENCE",
+    }
     rects = _menu_button_rects(surface)
     for key, rect in rects.items():
         color = BUTTON_ACTIVE_GREEN if rect.collidepoint(mouse_position) else BUTTON_GREEN
@@ -600,7 +693,7 @@ def _coordinate_rows(
 ) -> list[tuple[str, Vector2 | None]]:
     """Return numbered player-piece and ball positions for the coordinate panel."""
     rows: list[tuple[str, Vector2 | None]] = [
-        (f"P{TRAINING_PIECE_NUMBERS[piece.body_id]}", piece.position)
+        (_piece_label(piece.body_id), piece.position)
         for piece in _training_player_pieces(world)
     ]
     rows.sort(key=lambda row: row[0])
@@ -975,8 +1068,21 @@ def _draw_hint(surface: pygame.Surface, field: pygame.Rect, message: str) -> Non
     )
 
 
-def _training_button_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
-    """Return menu, run, reset, and object-creation buttons for training."""
+def _training_button_rects(
+    field: pygame.Rect,
+    defence: bool = False,
+) -> dict[str, pygame.Rect]:
+    """Return the editor's buttons for the current mode.
+
+    Args:
+        field: Screen rectangle of the playing area.
+        defence: Whether the mode is ATTACK VS DEFENCE, which has only the
+            menu, start and reset buttons (no ball switch, obstacle tools
+            or target).
+
+    Returns:
+        dict[str, pygame.Rect]: Button rectangles by key.
+    """
     frame_height = round(FRAME_BORDER_MM * field.width / RENDER_PITCH_LENGTH_MM)
     ui_scale = min(1.0, field.width / 650)
     button_height = min(28, max(17, (frame_height - 10) // 2))
@@ -985,8 +1091,12 @@ def _training_button_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
     start_x = field.left + 5
     top_y = field.top - frame_height + 4
     bottom_y = top_y + button_height + 2
-    top_keys = ("menu", "start", "reset", "ball")
-    tool_keys = ("obstacle", "dummy-x", "dummy-y", "target")
+    if defence:
+        top_keys: tuple[str, ...] = ("menu", "start", "reset")
+        tool_keys: tuple[str, ...] = ()
+    else:
+        top_keys = ("menu", "start", "reset", "ball")
+        tool_keys = ("obstacle", "dummy-x", "dummy-y", "target")
     rects = {
         key: pygame.Rect(start_x + index * (button_width + gap), top_y, button_width, button_height)
         for index, key in enumerate(top_keys)
@@ -1004,9 +1114,22 @@ def _draw_training_buttons(
     selected_action: str | None,
     mouse_position: tuple[int, int],
     ball_enabled: bool,
+    defence: bool = False,
 ) -> dict[str, pygame.Rect]:
-    """Draw compact controls for the training editor."""
-    rects = _training_button_rects(field)
+    """Draw compact controls for the editor modes.
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        selected_action: The object tool being placed, if any.
+        mouse_position: Cursor position, for hover highlighting.
+        ball_enabled: Whether the ball is on (MOVEMENT's BALL switch).
+        defence: Whether the mode is ATTACK VS DEFENCE (fewer buttons).
+
+    Returns:
+        dict[str, pygame.Rect]: The drawn button rectangles by key.
+    """
+    rects = _training_button_rects(field, defence)
     labels = {
         "menu": "MENU",
         "start": "START",
@@ -1358,6 +1481,7 @@ def main() -> None:
     training_started = False
     max_training_touches = DEFAULT_MAX_TRAINING_TOUCHES
     ball_enabled = False
+    movement_ball_enabled = False
     training_touches_used = 0
     active_piece_id = "ai-piece"
     controller = _new_turn_controller(world)
@@ -1397,26 +1521,45 @@ def main() -> None:
                         hint_message = "Drag the player piece, ball, and target marker"
                     elif menu_rects["training"].collidepoint(event.pos):
                         mode = TRAINING_MODE
+                        ball_enabled = movement_ball_enabled
                         world = _create_training_world(ball_enabled)
                         controller = _new_turn_controller(world)
                         training_scenario = Scenario()
                         dummy_pieces = []
                         training_started = False
                         selected_action = None
+                        active_piece_id = "ai-piece"
                         hint_message = "Add shapes, drag them into place, then Start"
+                    elif menu_rects["attack-defence"].collidepoint(event.pos):
+                        mode = ATTACK_DEFENCE_MODE
+                        ball_enabled = True
+                        world = _create_defence_world()
+                        controller = _new_turn_controller(world)
+                        training_scenario = Scenario()
+                        dummy_pieces = []
+                        training_started = False
+                        selected_action = None
+                        active_piece_id = "ai-piece"
+                        hint_message = "Drag attackers, ball, D1 and D2, then Start"
                     continue
 
                 field = draw_pitch(screen)
-                if mode == TRAINING_MODE:
-                    training_rects = _training_button_rects(field)
+                if mode in EDITOR_MODES:
+                    training_rects = _training_button_rects(
+                        field, mode == ATTACK_DEFENCE_MODE
+                    )
                     touch_control_rects = _training_touch_control_rects(field)
                     if training_rects["menu"].collidepoint(event.pos):
                         mode = MENU_MODE
                         training_started = False
                         dragged_training_object = None
                         continue
-                    if training_rects["ball"].collidepoint(event.pos):
+                    if (
+                        "ball" in training_rects
+                        and training_rects["ball"].collidepoint(event.pos)
+                    ):
                         ball_enabled = not ball_enabled
+                        movement_ball_enabled = ball_enabled
                         old_player_positions = {
                             piece.body_id: piece.position
                             for piece in _training_player_pieces(world)
@@ -1474,7 +1617,11 @@ def main() -> None:
                     if training_rects["reset"].collidepoint(event.pos):
                         training_scenario = Scenario()
                         dummy_pieces = []
-                        world = _create_training_world(ball_enabled)
+                        world = (
+                            _create_defence_world()
+                            if mode == ATTACK_DEFENCE_MODE
+                            else _create_training_world(ball_enabled)
+                        )
                         controller = _new_turn_controller(world)
                         training_started = False
                         selected_action = None
@@ -1508,7 +1655,8 @@ def main() -> None:
                         (
                             key
                             for key in ("obstacle", "dummy-x", "dummy-y", "target")
-                            if training_rects[key].collidepoint(event.pos)
+                            if key in training_rects
+                            and training_rects[key].collidepoint(event.pos)
                         ),
                         None,
                     )
@@ -1588,7 +1736,7 @@ def main() -> None:
                             continue
                         selected_action = None
 
-                if mode == TRAINING_MODE:
+                if mode in EDITOR_MODES:
                     continue
 
                 distance_button_rect = _distance_to_button_rect(field)
@@ -1674,7 +1822,7 @@ def main() -> None:
                             if dragged_object in ("piece", "ball"):
                                 measuring_distances = False
             elif event.type == pygame.MOUSEMOTION:
-                if mode == TRAINING_MODE and dragged_training_object is not None:
+                if mode in EDITOR_MODES and dragged_training_object is not None:
                     field = draw_pitch(screen)
                     _move_training_selection(
                         field,
@@ -1698,7 +1846,7 @@ def main() -> None:
                         event.pos,
                     )
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                if mode == TRAINING_MODE and dragged_training_object is not None:
+                if mode in EDITOR_MODES and dragged_training_object is not None:
                     field = draw_pitch(screen)
                     _move_training_selection(
                         field,
@@ -1747,7 +1895,7 @@ def main() -> None:
                     and world.ball.velocity.length == 0.0
                 ):
                     measuring_distances = False
-        elif mode == TRAINING_MODE and dragged_training_object is None:
+        elif mode in EDITOR_MODES and dragged_training_object is None:
             player_pieces = _training_player_pieces(world)
             piece = next(
                 player
@@ -1881,12 +2029,16 @@ def main() -> None:
             if ball_enabled:
                 _draw_training_ball(screen, field, world.ball.position)
             for player in _training_player_pieces(world):
+                defender = player.body_id in DEFENDER_LABELS
                 _draw_training_player(
                     screen,
                     field,
                     player.position,
-                    TRAINING_PIECE_NUMBERS[player.body_id],
+                    DEFENDER_LABELS[player.body_id]
+                    if defender
+                    else TRAINING_PIECE_NUMBERS[player.body_id],
                     active=player.body_id == active_piece_id,
+                    away=defender,
                 )
             _draw_training_buttons(
                 screen,
@@ -1894,6 +2046,7 @@ def main() -> None:
                 selected_action,
                 mouse_position,
                 ball_enabled,
+                defence=mode == ATTACK_DEFENCE_MODE,
             )
             _draw_training_touch_controls(
                 screen,

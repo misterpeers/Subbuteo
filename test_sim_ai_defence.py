@@ -1,0 +1,290 @@
+"""Focused tests for the headless block-flick planner."""
+
+import unittest
+
+from sim_ai_brain import block_flick_cap
+from sim_ai_defence import (
+    BlockRoute,
+    approach_routes,
+    ball_near_shooting_area,
+    defender_routes,
+    piece_blocks_route,
+    plan_block_flick,
+    plan_defender_block,
+    plan_stuck_attacker_move,
+    simulate_block_flick,
+)
+from sim_ai_flick import distance_between_mm
+from sim_physics import (
+    AWAY,
+    BALL_RADIUS_MM,
+    HOME,
+    PIECE_RADIUS_MM,
+    PITCH_LENGTH_MM,
+    Body,
+    PhysicsWorld,
+    Vector2,
+)
+
+
+def _piece(body_id: str, team: str, position: Vector2) -> Body:
+    """Create a movable player piece.
+
+    Args:
+        body_id: Identifier of the piece.
+        team: Team of the piece.
+        position: Normalized position.
+
+    Returns:
+        Body: The piece.
+    """
+    return Body(body_id, position, PIECE_RADIUS_MM, 22.0, team=team)
+
+
+def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
+    """Create a world with the given pieces and a ball.
+
+    Args:
+        pieces: The pieces.
+        ball_position: Normalized ball position.
+
+    Returns:
+        PhysicsWorld: The world.
+    """
+    ball = Body("ball", ball_position, BALL_RADIUS_MM, 2.7, kind="ball")
+    return PhysicsWorld(pieces, ball)
+
+
+def _protected(world: PhysicsWorld, team: str) -> set[str]:
+    """Return the ball and a team's pieces, which a block must not touch."""
+    return {"ball"} | {body.body_id for body in world.pieces if body.team == team}
+
+
+def _midfield_world() -> PhysicsWorld:
+    """Three home attackers around a midfield ball, two away defenders.
+
+    The defenders stand on the 2-2 defender line, as in the drill.
+
+    Returns:
+        PhysicsWorld: The world.
+    """
+    return _world(
+        [
+            _piece("home-1", HOME, Vector2(0.50, 0.5)),
+            _piece("home-2", HOME, Vector2(0.45, 0.3)),
+            _piece("home-3", HOME, Vector2(0.45, 0.7)),
+            _piece("away-d1", AWAY, Vector2(0.80, 0.33)),
+            _piece("away-d2", AWAY, Vector2(0.80, 0.67)),
+        ],
+        Vector2(0.55, 0.5),
+    )
+
+
+class RouteTests(unittest.TestCase):
+    """Check which routes the defender protects, and in what order."""
+
+    def test_far_from_goal_pass_lanes_come_first_and_shot_line_last(self) -> None:
+        """Away from goal, lanes to uncontrolled attackers lead, nearest first."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.50, 0.5)),
+                _piece("home-2", HOME, Vector2(0.40, 0.5)),
+                _piece("home-3", HOME, Vector2(0.52, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.8, 0.5)),
+            ],
+            Vector2(0.55, 0.5),
+        )
+
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+
+        self.assertEqual(
+            [(route.kind, route.target_piece_id) for route in routes],
+            [("pass", "home-3"), ("pass", "home-2"), ("shot", None)],
+        )
+
+    def test_near_goal_the_shot_line_comes_first(self) -> None:
+        """Within the shooting depth plus the margin, the shot line leads."""
+        inside = 1.0 - (280.0 + 99.0) / PITCH_LENGTH_MM
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(inside - 0.02, 0.5)),
+                _piece("home-2", HOME, Vector2(0.5, 0.3)),
+            ],
+            Vector2(inside, 0.5),
+        )
+
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+
+        self.assertEqual(routes[0].kind, "shot")
+        self.assertEqual(routes[0].end, Vector2(1.0, 0.5))
+        self.assertFalse(
+            ball_near_shooting_area(
+                Vector2(1.0 - 381.0 / PITCH_LENGTH_MM, 0.5), AWAY
+            )
+        )
+
+    def test_home_defender_protects_the_goal_at_x_zero(self) -> None:
+        """Directions mirror: the home team defends the goal at X = 0."""
+        world = _world(
+            [_piece("away-1", AWAY, Vector2(0.22, 0.5))],
+            Vector2(0.2, 0.5),
+        )
+
+        routes = defender_routes(world, HOME, AWAY, "away-1")
+
+        self.assertEqual(routes[0].kind, "shot")
+        self.assertEqual(routes[0].end, Vector2(0.0, 0.5))
+
+    def test_piece_across_the_route_blocks_it(self) -> None:
+        """A piece on the line blocks it; one well to the side does not."""
+        route = BlockRoute("shot", Vector2(0.5, 0.5), Vector2(1.0, 0.5))
+
+        self.assertTrue(piece_blocks_route(Vector2(0.7, 0.5), route))
+        self.assertTrue(
+            piece_blocks_route(Vector2(0.7, 0.5 + 15.0 / 800.0), route)
+        )
+        self.assertFalse(
+            piece_blocks_route(Vector2(0.7, 0.5 + 25.0 / 800.0), route)
+        )
+
+    def test_approach_routes_lead_to_each_opposing_piece(self) -> None:
+        """A stuck attacker considers lanes to the opponents, nearest first."""
+        world = _midfield_world()
+
+        routes = approach_routes(world, AWAY)
+
+        self.assertEqual(
+            [route.target_piece_id for route in routes], ["away-d1", "away-d2"]
+        )
+
+
+class BlockPlanTests(unittest.TestCase):
+    """Check the chosen block-flick."""
+
+    def test_block_is_legal_within_cap_and_ends_across_the_route(self) -> None:
+        """The chosen block touches nothing protected and blocks its route."""
+        world = _midfield_world()
+
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertIsNotNone(plan)
+        mover = next(p for p in world.pieces if p.body_id == plan.piece_id)
+        cap = block_flick_cap(distance_between_mm(mover.position, world.ball.position))
+        self.assertLessEqual(plan.strength, cap)
+        outcome = simulate_block_flick(
+            world, plan.piece_id, plan.spot, plan.strength, _protected(world, HOME)
+        )
+        self.assertTrue(outcome.legal)
+        self.assertTrue(piece_blocks_route(outcome.final_position, plan.route))
+
+    def test_planning_leaves_the_world_unchanged(self) -> None:
+        """Planning simulates on copies only."""
+        world = _midfield_world()
+        before = [(p.body_id, p.position) for p in world.pieces]
+
+        plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertEqual([(p.body_id, p.position) for p in world.pieces], before)
+
+    def test_closest_piece_that_can_reach_moves(self) -> None:
+        """Of two pieces able to block, the one nearer the ball is chosen."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("away-near", AWAY, Vector2(0.75, 0.56)),
+                _piece("away-far", AWAY, Vector2(0.88, 0.44)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.piece_id, "away-near")
+        self.assertEqual(plan.route.kind, "shot")
+
+    def test_a_piece_already_blocking_stays_and_another_covers_next_route(
+        self,
+    ) -> None:
+        """With the shot line covered, a different piece blocks a pass lane."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.73, 0.5)),
+                _piece("home-2", HOME, Vector2(0.60, 0.25)),
+                _piece("away-1", AWAY, Vector2(0.85, 0.5)),
+                _piece("away-2", AWAY, Vector2(0.66, 0.30)),
+            ],
+            Vector2(0.75, 0.5),
+        )
+
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertIsNotNone(plan)
+        self.assertNotEqual(plan.piece_id, "away-1")
+        self.assertEqual(plan.route.kind, "pass")
+        self.assertEqual(plan.route.target_piece_id, "home-2")
+
+    def test_no_block_when_no_piece_can_reach_within_its_cap(self) -> None:
+        """A piece near the ball may only shuffle; a distant line is out of reach."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.53, 0.25)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        self.assertIsNone(plan_defender_block(world, AWAY, HOME, "home-1"))
+
+    def test_a_route_through_an_attacker_is_not_used(self) -> None:
+        """A block whose path would touch an attacking piece is never chosen."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("home-wall", HOME, Vector2(0.70, 0.40)),
+                _piece("away-1", AWAY, Vector2(0.70, 0.30)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        shot = BlockRoute("shot", world.ball.position, Vector2(1.0, 0.5))
+
+        plan = plan_block_flick(world, AWAY, [shot], HOME)
+
+        if plan is not None:
+            outcome = simulate_block_flick(
+                world, plan.piece_id, plan.spot, plan.strength,
+                _protected(world, HOME),
+            )
+            self.assertTrue(outcome.legal)
+
+    def test_simulated_block_that_touches_the_ball_is_illegal(self) -> None:
+        """Flicking a piece into the ball is reported as illegal."""
+        world = _world(
+            [_piece("away-1", AWAY, Vector2(0.45, 0.5))],
+            Vector2(0.5, 0.5),
+        )
+
+        outcome = simulate_block_flick(
+            world, "away-1", Vector2(0.5, 0.5), 0.5, {"ball"}
+        )
+
+        self.assertFalse(outcome.legal)
+
+    def test_stuck_attacker_move_blocks_an_opponent_lane(self) -> None:
+        """A stuck attacker moves a piece across an opponent's lane legally."""
+        world = _midfield_world()
+        world.pieces[1].position = Vector2(0.66, 0.36)
+
+        plan = plan_stuck_attacker_move(world, HOME, AWAY)
+
+        self.assertIsNotNone(plan)
+        self.assertTrue(plan.piece_id.startswith("home"))
+        outcome = simulate_block_flick(
+            world, plan.piece_id, plan.spot, plan.strength, _protected(world, AWAY)
+        )
+        self.assertTrue(outcome.legal)
+        self.assertTrue(piece_blocks_route(outcome.final_position, plan.route))
+
+
+if __name__ == "__main__":
+    unittest.main()
