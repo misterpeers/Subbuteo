@@ -311,6 +311,34 @@ class TurnControllerTests(unittest.TestCase):
         self.assertEqual(world.possession, HOME)
         self.assertEqual(controller.block_stats.planned, 1)
 
+    def test_response_window_and_blocking_piece_are_reported(self) -> None:
+        """The window is open after a kept flick; the mover is named in motion."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+        self.assertFalse(controller.response_window_open)
+        self.assertIsNone(controller.blocking_piece_id)
+
+        window_seen = False
+        block_event = None
+        for _ in range(MAX_UPDATES):
+            events = controller.update(STEP_SECONDS)
+            if controller.response_window_open:
+                window_seen = True
+                self.assertGreater(controller.delay_remaining, 0.0)
+            block_event = next(
+                (event for event in events if event.kind == "block_flick"),
+                None,
+            )
+            if block_event is not None:
+                break
+        self.assertTrue(window_seen)
+        self.assertIsNotNone(block_event)
+        self.assertFalse(controller.response_window_open)
+        self.assertEqual(controller.blocking_piece_id, block_event.piece_id)
+
+        self._run_until(controller, {"flick"})
+        self.assertIsNone(controller.blocking_piece_id)
+
     def test_illegal_block_is_undone_and_attacking_touches_reset(self) -> None:
         """A block into the ball is undone and every attacking count reset."""
         world = self._defended_world()

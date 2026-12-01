@@ -65,9 +65,17 @@ you. The last column says what is waiting on each one.
 | Q39 | Which attacking piece is "uncontrolled" | Answered: all but the last toucher, nearest first | Nothing |
 | Q40 | Block-flick cap: keep 20% to 60% or raise it | Answered: keep 20% to 60%; compared again after 3.5, same picture | Nothing |
 | Q41 | Build step 3.5 now (planner sees pieces) | Answered: yes, now | Nothing |
+| Q42 | Defender that cannot reach a route: move part of the way? | Answered: B, close in; measure and report before keeping | Step 4.8 |
+| Q43 | Keep the closing move (Q42 B)? | Answered: A, keep as built | Nothing |
+| Q44 | Stuck attackers: anticipate the defender's block-flick? | Answered: A, linked to intelligence (T1); built and kept | Traits stage (T1) |
+| Q45 | Target scoring rate for a full match | Answered: realistic, 2 to 8 goals per 30-minute match | Step 5 tuning |
+| Q46 | How the match harness counts thinking time | **Open** | Step 5.2 |
+| Q47 | Keep the demo modes once a match exists | **Open** | Step 5.3 |
+| Q48 | Kick-off conventions (who kicks off, changing ends) | **Open** | Step 5.1 |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Most useful to answer next: **Q11** (goalkeeper). Q20 is optional. Nothing else blocks step 4. The
+Most useful to answer next: **Q48** (kick-off, needed first), **Q46**
+and **Q47** (step 5), then **Q11** (goalkeeper, step 5.5). Q20 is optional. Nothing else blocks step 4. The
 traits log (T1 to T13, G1 to G4) waits for the traits stage, after
 the full match.
 
@@ -865,6 +873,230 @@ defender figures and the Q40 comparison.
 > (30% to 70%: 67%; 40% to 80%: 53% to 58%), so the cap stays at 20% to
 > 60% (Q40).
 
+### Q42 — A defender that cannot reach any route: move part of the way? (step 4.8)
+
+Today a defender block-flicks only if a piece can reach a spot **across**
+a route (the shot line or a pass lane) in one capped flick. If none can,
+it does not move. In the demo's default drill (D1 and D2 on the 2-2 line
+at Y 0.33 and 0.67) it never moved in a whole attack. Measured
+(details in `USER_NOTES.md`):
+
+- Each defender is 136 mm to the side of the shot line. Early in the
+  attack it can slide about 121 mm (cap 45% at 287 mm from the ball),
+  just short. As the ball comes closer the cap shrinks, so its reach
+  falls to 57 mm and then 24 mm: the nearer the shot, the less it can
+  do.
+- Pass lanes run back from the ball to attackers behind it, so their
+  nearest point is the ball itself, which a defender may not touch.
+
+Options:
+
+- **A.** Keep it: block only when a route can be reached in one flick.
+- **B. Close in.** When no route can be reached, the defender still
+  moves: the piece that can get closest to the most useful route
+  (normally the shot line) flicks toward it within its cap, still never
+  touching the ball or an attacker, so it can block on a later turn.
+  "No move" then happens only when no legal move improves anything.
+  This fits "a player always makes a move" for equal players (Q27).
+- **C. Change the cap** so a piece near the ball is not so restricted,
+  for example a higher floor near the ball. Measured earlier (Q40):
+  30% to 70% drops goals to about 67%, so it strongly favours the
+  defence.
+- **D. Different starting spots** in the drill, for example D1 and D2
+  nearer the middle (Y 0.42 and 0.58), leaving the logic alone.
+
+Suggested default: **B**, keeping the 20% to 60% cap. Measure it in the
+harness first (3 v 2 and 4 v 4, goal rate and blocks), report, and only
+then decide whether it stays. It will probably lower the goal rate, so
+I would report the figures before adopting it.
+
+**Your response: Agreed, go with B**
+
+> **AI note (2026-12-01):** Recorded: B. When no piece can reach any
+> route, the defender still makes a legal block-flick that brings a piece
+> closer to the most useful route, keeping the 20% to 60% cap. It is
+> measured in the harness (3 v 2, 4 v 2, 4 v 4: goals, blocks, closing
+> moves) and the figures reported before it is kept. Built as part of
+> step 4.8, after a plan is agreed.
+
+### Q43 — Keep the closing move (Q42 B)? (step 4.8)
+
+The closing move is built. When no defender can reach across a route,
+the one that can get closest to it (the shot line first, otherwise a
+pass lane) makes a legal capped block-flick toward it. Measured over
+100 test attacks each (before → after):
+
+| Attackers v defenders | Goals | Flicks per goal | Defender stood still | Full blocks | Closing moves |
+|---|---|---|---|---|---|
+| 3 v 2 | 95% → 90% | 5.8 → 6.1 | 355 → 41 times | 125 → 172 | 307 |
+| 4 v 2 | 97% → 95% | 5.7 → 6.0 | 340 → 72 | 130 → 164 | 274 |
+| 4 v 4 | 88% → 83% | 5.7 → 5.9 | 179 → 3 | 291 → 296 | 184 |
+
+- The defenders now almost always move, as you expected of "a player
+  always makes a move".
+- Goals drop by 2 to 5 points. Every failed attack is still the
+  attacker getting stuck (no legal flick that keeps the ball).
+- **Shots are still rarely blocked.** Full shot-line blocks hardly
+  change (4 v 2: 85 → 89). Roughly half the closing moves head for the
+  shot line and half for a pass lane (when no move gets at least 10 mm
+  nearer the shot line). The extra full blocks are mostly pass lanes.
+  The likely reason: by the time a defender has closed in, the ball is
+  near goal and the cap near the ball is small, and attacks score in
+  about six flicks.
+- No illegal block-flicks; the defender's planning still takes a few
+  milliseconds.
+
+Options:
+
+- **A.** Keep it as built.
+- **B.** Keep it, but close in on the shot line only (never toward a
+  pass lane, which means moving toward the ball). Needs measuring.
+- **C.** Remove it (back to standing still when no full block exists).
+
+Suggested default: **A**. It matches the "always move" principle, the
+cost to the attack is modest, and the stuck-attacker tracing (the rest
+of 4.8) should be done with the defending a full match will have. Shot
+blocking near goal then belongs with the cap tuning, which is also part
+of 4.8. If A is kept, the rules need updating (the defender "does not
+move only when no legal block-flick exists" would become "only when no
+legal block-flick or closing move exists").
+
+**Your response: Agree option A.**
+
+> **AI note (2026-12-01):** Recorded: the closing move stays as built.
+> The stuck-attacker tracing (rest of 4.8) runs with it in place. The
+> rules and `MODULES.md` should be updated for it when you ask.
+
+### Q44 — Stuck attackers: should the attacker anticipate the block-flick? (step 4.8)
+
+Every failed attack with defenders ends with the attacker stuck: no
+flick can legally reach the ball. I traced all 27 stuck positions (10 in
+3 v 2, 17 in 4 v 4, with the closing move in place). Findings:
+
+- **There is no planner gap.** In 25 of 27 the planner and the sampled
+  flicks had **no candidate at all**: every piece with touches left was
+  either out of flick range (more than 600 mm) or had a defender (or a
+  teammate) directly in its straight path to the ball. Pieces cannot curl
+  round another piece (no spin yet), so these positions really are
+  stuck. In the other 2 the only flicks would hand the ball over (ball
+  pinned on the goal line inside the goal-area span) or hit a defender.
+- **The usual sequence (21 of 27):** the piece on the ball uses its
+  **third touch** (an advance, or a setup pass in 7 cases), leaving one
+  or two teammates within range. The defender then block-flicks across
+  exactly that lane, as its rules tell it to, and nobody can reach the
+  ball. The closing move contributed in 6 of the 27.
+- The attacker already ranks an "exposed" flick lower, but only as a
+  preference, and it only checks the nearest next piece. On a final
+  touch that leaves one route, it does not see that the defender will
+  cut it.
+
+This is partly the defence doing its job: in real Subbuteo a piece
+behind a defender cannot reach the ball either, and in a match the
+defending side simply takes over. The question is whether the attacker
+should be smarter about it.
+
+Options:
+
+- **A. Anticipate the block on the final touch.** When a flick would
+  leave the flicking piece spent, simulate the defender's actual reply
+  (the same `plan_defender_block`) on the result and check that a
+  teammate can still reach the ball afterwards. Flicks that fail rank
+  with the dead ends (last, never forbidden). Cost: one defender plan
+  (a few milliseconds) per checked candidate, capped per decision.
+  The rules' "the planner does not anticipate defenders" would change.
+- **B. Treat "exposed" as more serious on a final touch:** rank it with
+  the dead ends rather than just below unexposed flicks. Cheaper, but
+  geometric only, and still blind to which lane the defender picks.
+- **C. Leave it:** stuck attacks are the defence winning the ball;
+  tune only the cap.
+
+Suggested default: **A**, measured on the same runs and reported before
+it is kept, like Q42. It targets the cause directly, and the same
+lookahead is what a stronger AI player would use later (T1,
+intelligence).
+
+**Your response: Agreed, go with option A. This needs to link in to the intelligence trait as you have alluded to.**
+
+> **AI note (2026-12-01):** Recorded: A. On a final touch the attacker
+> simulates the defender's real reply and ranks flicks that leave no
+> teammate a route with the dead ends. It is built as one named setting
+> (on for equal players) so the intelligence trait can later decide how
+> often, or how deeply, a player looks ahead; noted under T1. Measured
+> and reported before it is kept.
+>
+> **AI note (2026-12-01, built):** Stuck attacks fell from 10 to 5 (3 v
+> 2), 5 to 2 (4 v 2) and 17 to 10 (4 v 4); goals per attack 95%, 98% and
+> 90%; decision times unchanged. Kept as part of closing step 4; the
+> setting is `ANTICIPATE_DEFENDER_ON_FINAL_TOUCH` if you want it off.
+> Confirmed by you in the session on 2026-12-01: keep it.
+
+### Q45 — What scoring rate should a full match aim for? (step 5)
+
+The goal rates so far (100% unopposed, 83% to 95% against two or four
+defenders) are per **attack**, from random starting positions, with no
+goalkeeper. They are test measures, not match targets. In a full match,
+an attack of about six flicks with a 1 s pause between flicks takes
+roughly 15 to 20 seconds, so a 30-minute match has on the order of 100
+attacks. Today's rates would give dozens of goals per match.
+
+To tune the balance (block-flick cap, Q44 lookahead, goalkeeper), a
+target is needed. Suggested: equal AI players should produce a
+realistic Subbuteo scoreline, roughly **2 to 8 goals in total per
+30-minute match**, to review in testing. The per-attack rate then falls
+out of it (about 2% to 8%), and the goalkeeper (Q11) will do much of the
+work. Is that the right target, or do you want another (for example a
+higher-scoring, more entertaining simulation)?
+
+**Your response: My aim is for a realistic simulator, 2 to 8 goals is more in line with my expectations.**
+
+> **AI note (2026-12-01):** Recorded: a realistic simulator; equal AI
+> players should give about 2 to 8 goals in total per 30-minute match.
+> This is the tuning target at match level (step 5 onward); per-attack
+> goal rates in the drill and harness are diagnostics only.
+
+### Q46 — How should the match harness count thinking time? (step 5.2)
+
+You decided the match clock is real time, including the AI's thinking
+time (Q18). In the match view that is simple: the clock follows the
+wall clock. In the headless harness, measured thinking time differs
+from run to run and machine to machine, so the same seed would give a
+different match each time (a goal might fall just before or after full
+time), and results could no longer be checked exactly.
+
+- **A.** In the harness, count simulated movement time plus a **fixed
+  allowance per decision** (for example 0.2 s per attacking decision
+  and 0.05 s per defender response, close to today's typical times).
+  Seeded matches repeat exactly. The match view still uses real time.
+- **B.** Count the measured thinking time in the harness too. Truest to
+  Q18, but results vary between runs.
+- **C.** Count simulated movement time only in the harness.
+
+Suggested default: **A**.
+
+**Your response: TBD**
+
+### Q47 — Keep the demo modes once a match exists? (step 5)
+
+Earlier notes planned to retire the training mode once a full match
+exists. Since then the demo has become a test bench: SANDBOX, MOVEMENT
+and ATTACK VS DEFENCE let you set up one situation and watch it, which a
+match cannot do. Suggested default: **keep all three modes** and add
+the match as a separate view (`demo_match.py`), so nothing is lost.
+
+**Your response: TBD**
+
+### Q48 — Kick-off conventions for the match (step 5.1)
+
+The rules say kick-off is at the start of each half and after every
+goal, from the centre spot, in formation. They do not say who kicks
+off or whether teams change ends. Suggested defaults, as in football:
+
+1. Home kicks off the first half, away the second.
+2. After a goal, the team that conceded kicks off.
+3. Teams change ends at half time.
+
+**Your response: TBD**
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -908,8 +1140,14 @@ the code. "Equal players today" says what both AI players do until then.
   slower simulation test (Q27) instead of the geometric one.
 - Looking further ahead: more lookahead checks (today `MAX_SHOT_CHECKS = 3`
   in `sim_ai_verify.py`), and more setup passes that plan two touches ahead.
+- Anticipating the defender (Q44, user: "needs to link in to the
+  intelligence trait"): whether, how often or how deeply the attacker
+  simulates the defender's block-flick before a final touch. A low
+  intelligence player might skip the check or apply it only sometimes; a
+  high one might check more candidates or every touch, not only the last.
 - Equal players today: intelligence 1.0 behaviour, bank shots only when no
-  direct route works.
+  direct route works; from step 4.8, the final-touch defender check on
+  (Q44).
 
 **Keep / change / remove: TBD**
 

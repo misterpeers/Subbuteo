@@ -20,6 +20,7 @@ from sim_ai_brain import (
     progress_steps,
     sample_flick_candidates,
 )
+from sim_ai_defence import play_block_flick, plan_defender_block
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_fouls import FoulTracker
 from sim_physics import (
@@ -33,6 +34,7 @@ from sim_physics import (
     PhysicsWorld,
     Vector2,
     attack_direction,
+    opposing_team,
 )
 
 _RankKey = tuple[int, int, int, int, int, float, float]
@@ -55,6 +57,11 @@ MAX_SHOT_CHECKS = 3
 LONG_SAMPLE_STRENGTHS = (0.5, 0.7, 0.9)
 BANK_ONLY_WHEN_NO_DIRECT = True
 MAX_BANK_CANDIDATES = 20
+# Q44: before a flick that uses up its piece's touches, play the defender's
+# real reply and check a teammate can still reach the ball. One setting so
+# the intelligence trait (T1) can drive it later.
+ANTICIPATE_DEFENDER_ON_FINAL_TOUCH = True
+MAX_DEFENDER_CHECKS = 4
 LEVEL_GOAL = 0
 LEVEL_ADVANCE = 1
 LEVEL_STEP_BACK = 2
@@ -133,6 +140,10 @@ class FlickOutcome:
             its strength cap (``block_flick_cap``), so the attack could lose
             its route to the ball. Always ``False`` for a goal or when there
             are no opposing field pieces.
+        final_touch: Whether the flick uses up the flicking piece's touches
+            without scoring or reaching a teammate, so the attack can only
+            go on through another piece. The chooser then checks the
+            defender's reply (Q44).
     """
 
     flick_applied: bool
@@ -154,6 +165,7 @@ class FlickOutcome:
     needs_shot_check: bool = False
     exposed: bool = False
     smashing: bool = False
+    final_touch: bool = False
 
     @property
     def keeps_possession(self) -> bool:
@@ -675,6 +687,9 @@ def _run_flick(
         needs_shot_check=final_touch_alone and in_area,
         exposed=not goal and is_exposed(trial, team, next_pieces),
         smashing=foul == "smashing",
+        final_touch=not goal
+        and receiver_id is None
+        and counts.get(piece_id, 0) + 1 >= MAX_CONSECUTIVE_TOUCHES,
     )
     return outcome, trial
 
@@ -811,6 +826,7 @@ def plan_verified_team_flick(
     max_sampled_candidates: int = MAX_SAMPLED_CANDIDATES,
     visited_ball_positions: Sequence[Vector2] = (),
     bank_only_when_no_direct: bool = BANK_ONLY_WHEN_NO_DIRECT,
+    anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
 
@@ -845,7 +861,10 @@ def plan_verified_team_flick(
     area. A flick that leaves a lone piece on its final touch inside the
     shooting area is used only if a look one flick ahead finds a scoring
     shot (at most ``MAX_SHOT_CHECKS`` looks per decision); otherwise it
-    counts as a dead end.
+    counts as a dead end. Likewise a flick that uses up its piece's touches
+    is played out with the defender's real reply (Q44, at most
+    ``MAX_DEFENDER_CHECKS`` per decision); if no teammate can then reach
+    the ball, it counts as a dead end (ranked last, never forbidden).
 
     Args:
         world: The current world; it is not modified.
@@ -860,6 +879,9 @@ def plan_verified_team_flick(
         bank_only_when_no_direct: When ``True`` (the rule for equal AI
             players), bank passes are tried only if no direct flick reached
             the advance level; when ``False``, they are always tried.
+        anticipate_defender: Whether final touches are checked against the
+            defender's reply (``ANTICIPATE_DEFENDER_ON_FINAL_TOUCH``, on for
+            equal players; the intelligence trait may drive it later).
 
     Returns:
         VerifiedFlick | None: The best verified flick, or ``None`` if every
@@ -888,7 +910,13 @@ def plan_verified_team_flick(
         attack_direction=attack_direction(team),
     )[:max_candidates]
 
-    checker = _ShotChecker(world, team, touch_counts, obstacles)
+    checker = _ShotChecker(
+        world,
+        team,
+        touch_counts,
+        obstacles,
+        anticipate_defender=anticipate_defender,
+    )
     planned: list[_Ranked] = []
     tried = 0
     for plan in candidates:
@@ -985,6 +1013,13 @@ class _ShotChecker:
     goal. Each check is a full planning run, so a decision has a small budget
     of checks; once it is spent, unchecked flicks are treated as dead ends.
 
+    The same checker also looks ahead at the defender (Q44): a flick that
+    uses up its piece's touches (``FlickOutcome.final_touch``) is played out,
+    the defender's real block-flick is played on the result, and the flick is
+    "cut off" if no teammate can then reach the ball. That check has its own
+    budget, ``MAX_DEFENDER_CHECKS``; once it is spent, flicks are used
+    unchecked.
+
     Attributes:
         simulated: Flicks simulated by all checks so far, for statistics.
     """
@@ -996,6 +1031,9 @@ class _ShotChecker:
         touch_counts: dict[str, int],
         obstacles: list[Obstacle] | None,
         budget: int = MAX_SHOT_CHECKS,
+        *,
+        anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
+        defender_budget: int = MAX_DEFENDER_CHECKS,
     ) -> None:
         """Create a checker for one decision.
 
@@ -1004,14 +1042,73 @@ class _ShotChecker:
             team: The attacking team.
             touch_counts: Consecutive touches already used by each piece.
             obstacles: Areas the planner should avoid.
-            budget: Most lookahead checks allowed.
+            budget: Most shot lookahead checks allowed.
+            anticipate_defender: Whether final touches are checked against
+                the defender's reply (Q44).
+            defender_budget: Most defender checks allowed.
         """
         self._world = world
         self._team = team
         self._touch_counts = touch_counts
         self._obstacles = obstacles
         self._budget = budget
+        self._anticipate_defender = anticipate_defender
+        self._defender_budget = defender_budget
         self.simulated = 0
+
+    def cut_off(self, plan: FlickPlan) -> bool:
+        """Return whether the defender's reply leaves no teammate a route.
+
+        Args:
+            plan: A flick whose outcome is a final touch.
+
+        Returns:
+            bool: ``True`` if, after the flick and the defender's legal
+                block-flick (or closing move), no attacking piece with
+                touches left has a clear, in-range path to the ball.
+                ``False`` when the check is off, its budget is spent, the
+                defence has no field pieces or no legal move, or its move
+                would be illegal (and so undone).
+        """
+        if (
+            not self._anticipate_defender
+            or self._defender_budget <= 0
+            or plan.flicking_piece_id is None
+        ):
+            return False
+        defending_team = opposing_team(self._team)
+        if not any(
+            body.team == defending_team and body.movable and body.kind == "piece"
+            for body in self._world.pieces
+        ):
+            return False
+        self._defender_budget -= 1
+        piece_id = plan.flicking_piece_id
+        _, trial = _run_flick(
+            self._world,
+            piece_id,
+            plan.piece_target,
+            plan.strength,
+            self._touch_counts,
+            is_shot=plan.action == "shot",
+        )
+        self.simulated += 1
+        block = plan_defender_block(trial, defending_team, self._team, piece_id)
+        if block is None:
+            return False
+        self.simulated += block.simulations
+        if not play_block_flick(trial, block, self._team):
+            return False
+        next_ids = [
+            body.body_id
+            for body in trial.pieces
+            if body.team == self._team
+            and body.movable
+            and body.kind == "piece"
+            and body.body_id != piece_id
+            and self._touch_counts.get(body.body_id, 0) < MAX_CONSECUTIVE_TOUCHES
+        ]
+        return not has_next_contact(trial, next_ids)
 
     def scores_next(self, plan: FlickPlan) -> bool:
         """Return whether the touch after a planned flick can score.
@@ -1055,11 +1152,12 @@ def _select(
     checker: _ShotChecker,
     dead_end_head: int,
 ) -> _Ranked | None:
-    """Return the best ranked flick, checking lone final touches for a shot.
+    """Return the best ranked flick, after the shot and defender lookaheads.
 
     Entries are taken in rank order. One that needs a shot check is used only
-    if the checker confirms the next touch scores; otherwise it is kept aside
-    as a dead end.
+    if the checker confirms the next touch scores, and a final touch is used
+    only if the defender's reply does not cut every teammate off from the
+    ball (Q44); otherwise it is kept aside as a dead end.
 
     Args:
         entries: Verified flicks with their rank keys.
@@ -1075,6 +1173,9 @@ def _select(
     failed: list[_Ranked] = []
     for entry in sorted(entries, key=lambda item: item[0]):
         if entry[2].needs_shot_check and not checker.scores_next(entry[1]):
+            failed.append(entry)
+            continue
+        if entry[2].final_touch and checker.cut_off(entry[1]):
             failed.append(entry)
             continue
         return entry

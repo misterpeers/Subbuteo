@@ -4,12 +4,15 @@ import unittest
 
 from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
+    MIN_CLOSING_GAIN_MM,
     BlockRoute,
     approach_routes,
     ball_near_shooting_area,
     defender_routes,
+    distance_to_route_mm,
     piece_blocks_route,
     plan_block_flick,
+    plan_closing_move,
     plan_defender_block,
     plan_stuck_attacker_move,
     simulate_block_flick,
@@ -233,8 +236,82 @@ class BlockPlanTests(unittest.TestCase):
             ],
             Vector2(0.5, 0.5),
         )
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+
+        self.assertIsNone(plan_block_flick(world, AWAY, routes, HOME))
+
+    def test_closing_move_when_no_route_can_be_reached(self) -> None:
+        """Out of reach of every route, the defender closes in on the shot line."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.53, 0.25)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        start = world.pieces[1].position
+
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertIsNotNone(plan)
+        self.assertTrue(plan.closing)
+        self.assertEqual(plan.piece_id, "away-1")
+        self.assertEqual(plan.route.kind, "shot")
+        cap = block_flick_cap(distance_between_mm(start, world.ball.position))
+        self.assertLessEqual(plan.strength, cap + 1e-9)
+        outcome = simulate_block_flick(
+            world, plan.piece_id, plan.spot, plan.strength, _protected(world, HOME)
+        )
+        self.assertTrue(outcome.legal)
+        self.assertLessEqual(
+            distance_to_route_mm(outcome.final_position, plan.route),
+            distance_to_route_mm(start, plan.route) - MIN_CLOSING_GAIN_MM,
+        )
+        self.assertEqual(world.pieces[1].position, start)
+
+    def test_closing_move_targets_the_shot_line_away_from_goal(self) -> None:
+        """Far from goal, pass lanes come first, but closing aims at the shot line."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.30, 0.5)),
+                _piece("home-2", HOME, Vector2(0.25, 0.2)),
+                _piece("away-1", AWAY, Vector2(0.75, 0.2)),
+            ],
+            Vector2(0.32, 0.5),
+        )
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+        self.assertEqual(routes[0].kind, "pass")
+
+        plan = plan_closing_move(world, AWAY, routes, HOME)
+
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.route.kind, "shot")
+
+    def test_no_closing_move_when_every_route_is_already_blocked(self) -> None:
+        """A piece already across the only route stays; nothing else can move."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.70, 0.5)),
+            ],
+            Vector2(0.5, 0.5),
+        )
 
         self.assertIsNone(plan_defender_block(world, AWAY, HOME, "home-1"))
+
+    def test_stuck_attacker_move_never_closes_in(self) -> None:
+        """The stuck attacker's move is a full block or nothing (no Q42 move)."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.53, 0.25)),
+                _piece("away-1", AWAY, Vector2(0.48, 0.5)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        plan = plan_stuck_attacker_move(world, HOME, AWAY)
+
+        self.assertTrue(plan is None or not plan.closing)
 
     def test_a_route_through_an_attacker_is_not_used(self) -> None:
         """A block whose path would touch an attacking piece is never chosen."""

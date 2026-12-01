@@ -83,10 +83,14 @@ class ScenarioResult:
         sampled_decisions: Decisions that fell back to a sampled flick.
         no_move_decisions: Decisions that found no usable flick.
         block_decision_seconds: Wall-clock time of each defender response.
-        blocks: Legal block-flicks made by the defender.
+        blocks: Legal block-flicks made by the defender that ended across
+            a route (closing moves not included).
         illegal_blocks: Block-flicks undone for touching the ball or an
             attacking piece.
-        no_blocks: Responses in which no legal block existed.
+        no_blocks: Responses in which the defender did not move (no legal
+            block and no closing move).
+        closing_moves: Legal closing moves (Q42): block-flicks toward a
+            route the piece could not reach across this turn.
     """
 
     outcome: str
@@ -101,6 +105,7 @@ class ScenarioResult:
     blocks: int = 0
     illegal_blocks: int = 0
     no_blocks: int = 0
+    closing_moves: int = 0
 
 
 @dataclass
@@ -182,6 +187,11 @@ class BatchSummary:
     def no_blocks(self) -> int:
         """Return the responses with no legal block across all scenarios."""
         return sum(r.no_blocks for r in self.results.values())
+
+    @property
+    def closing_moves(self) -> int:
+        """Return the legal closing moves made across all scenarios."""
+        return sum(r.closing_moves for r in self.results.values())
 
     def block_ms_percentile(self, percent: float) -> float:
         """Return a defender decision-time percentile in milliseconds.
@@ -324,6 +334,7 @@ def run_scenario(
     obstacles = list(setup.obstacles)
     elapsed = 0.0
     illegal_blocks = 0
+    closing_moves = 0
 
     def finish(outcome: str, reason: str | None) -> ScenarioResult:
         """Build the result using the controller's current statistics."""
@@ -339,16 +350,21 @@ def run_scenario(
             sampled_decisions=stats.sampled,
             no_move_decisions=stats.none,
             block_decision_seconds=tuple(block_stats.durations_seconds),
-            blocks=block_stats.planned - illegal_blocks,
+            blocks=block_stats.planned - illegal_blocks - closing_moves,
             illegal_blocks=illegal_blocks,
             no_blocks=block_stats.none,
+            closing_moves=closing_moves,
         )
 
     while elapsed < max_seconds:
         events = controller.update(step_seconds, obstacles)
-        illegal_blocks += sum(
-            1 for event in events if event.kind == "block_illegal"
-        )
+        for event in events:
+            closing = event.block is not None and event.block.closing
+            if event.kind == "block_illegal":
+                illegal_blocks += 1
+                closing_moves -= closing
+            elif event.kind == "block_flick":
+                closing_moves += closing
         elapsed += step_seconds
         outcome = controller.outcome
         if outcome is not None:
@@ -568,8 +584,9 @@ def format_summary(summary: BatchSummary) -> str:
             [
                 f"Defender responses: {summary.block_responses} "
                 f"(blocks {summary.blocks}, "
+                f"closing in {summary.closing_moves}, "
                 f"illegal {summary.illegal_blocks}, "
-                f"no legal block {summary.no_blocks})",
+                f"no move {summary.no_blocks})",
                 f"Defender decision ms: "
                 f"median {summary.block_ms_percentile(50):.0f}, "
                 f"p95 {summary.block_ms_percentile(95):.0f}, "

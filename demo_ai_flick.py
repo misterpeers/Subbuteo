@@ -108,6 +108,99 @@ UI_FONT_PATH = (
     / "BarlowCondensed-Medium.ttf"
 )
 PIECE_NUMBER_FONT_PATH = UI_FONT_PATH.with_name("Barlow-Black.ttf")
+COUNTER_CHIP_COLOR = (58, 86, 71)
+BLOCK_MARK_COLOR = (245, 245, 245)
+FOUL_REASONS = ("illegal_contact", "teammate_contact", "smashing")
+
+
+@dataclass
+class DefenceCounters:
+    """Running tallies for the ATTACK VS DEFENCE drill.
+
+    The counters are a thin view over ``TurnController`` events: they never
+    judge play themselves, they only count what the controller reports.
+    Each attack ends in exactly one of goals, blocked, missed, fouls, stuck
+    or other, so those six add up to the attacks run.
+
+    Attributes:
+        goals: Attacks that scored.
+        blocked: Attacks ended by the ball hitting a defending piece.
+        missed: Attacks ended by a flick that missed the ball.
+        fouls: Attacks ended by a foul (illegal contact, teammate contact
+            or smashing).
+        stuck: Attacks ended with no legal flick (the stuck-attacker rule).
+        other: Attacks ended any other way (for example a goal-line
+            possession transfer, or no plan).
+        block_flicks: Defender block-flicks across a route, legal or not.
+        closing: Defender closing moves (Q42): block-flicks toward a route
+            no piece could reach across this turn.
+        no_block: Response windows in which the defender did not move.
+        illegal_blocks: Block-flicks undone as illegal.
+    """
+
+    goals: int = 0
+    blocked: int = 0
+    missed: int = 0
+    fouls: int = 0
+    stuck: int = 0
+    other: int = 0
+    block_flicks: int = 0
+    closing: int = 0
+    no_block: int = 0
+    illegal_blocks: int = 0
+
+    def record(self, event: TurnEvent) -> None:
+        """Count one controller event.
+
+        Args:
+            event: An event returned by ``TurnController.update``. Events
+                that do not affect a tally (flicks, passes, stuck moves) are
+                ignored.
+        """
+        if event.kind == "goal":
+            self.goals += 1
+        elif event.kind == "block_flick":
+            if event.block is not None and event.block.closing:
+                self.closing += 1
+            else:
+                self.block_flicks += 1
+        elif event.kind == "block_none":
+            self.no_block += 1
+        elif event.kind == "block_illegal":
+            self.illegal_blocks += 1
+        elif event.kind in ("no_plan", "flick_failed"):
+            self.other += 1
+        elif event.kind == "possession_lost":
+            if event.reason == "opponent_contact":
+                self.blocked += 1
+            elif event.reason == "missed_flick":
+                self.missed += 1
+            elif event.reason in FOUL_REASONS:
+                self.fouls += 1
+            elif event.reason == "stuck":
+                self.stuck += 1
+            else:
+                self.other += 1
+
+    def cells(self) -> list[tuple[str, int]]:
+        """Return the tallies as on-screen (label, value) pairs, in order.
+
+        Returns:
+            list[tuple[str, int]]: Attack outcomes first, then the
+            defender's responses.
+        """
+        return [
+            ("GOALS", self.goals),
+            ("BLOCKED", self.blocked),
+            ("MISSED", self.missed),
+            ("FOULS", self.fouls),
+            ("STUCK", self.stuck),
+            ("OTHER", self.other),
+            ("BLOCK-FLICKS", self.block_flicks),
+            ("CLOSING IN", self.closing),
+            ("NO MOVE", self.no_block),
+            ("ILLEGAL", self.illegal_blocks),
+        ]
 
 
 @dataclass
@@ -307,6 +400,12 @@ def _turn_event_message(event: TurnEvent, controller: TurnController) -> str:
     if event.kind == "goal":
         return f"Goal scored in {controller.flicks_taken} flick(s)"
     if event.kind == "block_flick" and event.block is not None:
+        if event.block.closing:
+            return (
+                f"Defender {_piece_label(event.piece_id or '')} closes in on "
+                f"the {'shot line' if event.block.route.kind == 'shot' else 'pass lane'} "
+                f"({event.block.strength * 100:.0f}%)"
+            )
         return (
             f"Defender {_piece_label(event.piece_id or '')} block-flick "
             f"({event.block.strength * 100:.0f}%)"
@@ -317,7 +416,7 @@ def _turn_event_message(event: TurnEvent, controller: TurnController) -> str:
             "attacking touch counts reset"
         )
     if event.kind == "block_none":
-        return "Defender has no legal block; no move"
+        return "Defender has no legal move; stays put"
     if event.kind == "stuck_move":
         return "Attacker stuck: blocking move, then possession changes"
     if event.kind == "possession_lost":
@@ -520,6 +619,7 @@ def _draw_training_player(
     number: int | str,
     active: bool = False,
     away: bool = False,
+    blocking: bool = False,
 ) -> None:
     """Render a labelled training piece.
 
@@ -530,10 +630,20 @@ def _draw_training_player(
         number: The label drawn on the piece (a number, or text such as D1).
         active: Whether to highlight the piece as the one in play.
         away: Whether to use the away team's colours (defenders).
+        blocking: Whether to mark the piece with an outer ring as the one
+            that block-flicked (or made a stuck attacker's move).
     """
     scale = field.width / RENDER_PITCH_LENGTH_MM
     radius = max(5, round(PIECE_RADIUS_MM * scale))
     center = _pitch_point(field, position)
+    if blocking:
+        pygame.draw.circle(
+            surface,
+            BLOCK_MARK_COLOR,
+            center,
+            radius + max(5, round(4 * scale)),
+            2,
+        )
     pygame.draw.circle(
         surface,
         TARGET_COLOR if active else PIECE_OUTLINE,
@@ -1158,6 +1268,56 @@ def _draw_training_buttons(
     return rects
 
 
+def _draw_defence_counters(
+    surface: pygame.Surface,
+    field: pygame.Rect,
+    counters: DefenceCounters,
+) -> None:
+    """Draw the ATTACK VS DEFENCE tallies in the upper frame.
+
+    The tallies sit on the second button row, which this mode leaves empty.
+    Each is a chip with its label and a fixed-width value cell, so the
+    layout does not shift as the digits change. The font shrinks until the
+    row fits the pitch width.
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        counters: The tallies to show.
+    """
+    menu_rect = _training_button_rects(field, defence=True)["menu"]
+    top = menu_rect.bottom + 2
+    height = menu_rect.height
+    gap = 4
+    cells = counters.cells()
+    available = field.width - 10
+    for font_size in range(13, 8, -1):
+        font = pygame.font.Font(str(UI_FONT_PATH), font_size)
+        digit_width = max(font.size(digit)[0] for digit in "0123456789")
+        value_width = digit_width * 3
+        widths = [
+            font.size(label)[0] + value_width + 16 for label, _ in cells
+        ]
+        if sum(widths) + gap * (len(widths) - 1) <= available:
+            break
+    left = field.left + 5
+    for (label, value), width in zip(cells, widths):
+        chip = pygame.Rect(left, top, width, height)
+        pygame.draw.rect(surface, COUNTER_CHIP_COLOR, chip, border_radius=height // 2)
+        rendered_label = font.render(label, True, TEXT_COLOR)
+        surface.blit(
+            rendered_label,
+            rendered_label.get_rect(midleft=(chip.left + 7, chip.centery)),
+        )
+        rendered_value = font.render(str(value), True, TARGET_COLOR)
+        value_center_x = chip.right - 7 - value_width // 2
+        surface.blit(
+            rendered_value,
+            rendered_value.get_rect(center=(value_center_x, chip.centery)),
+        )
+        left = chip.right + gap
+
+
 def _training_touch_control_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
     """Calculate bounds for the training touch-limit controls."""
     frame_height = round(FRAME_BORDER_MM * field.width / RENDER_PITCH_LENGTH_MM)
@@ -1488,6 +1648,8 @@ def main() -> None:
     training_flick_in_progress = False
     training_delay_remaining = 0.0
     dragged_training_object: tuple[str, int, str | None] | None = None
+    defence_counters = DefenceCounters()
+    last_block_piece_id: str | None = None
 
     while running:
         elapsed = min(clock.tick(60) / 1000.0, MAX_FRAME_SECONDS)
@@ -1540,6 +1702,8 @@ def main() -> None:
                         training_started = False
                         selected_action = None
                         active_piece_id = "ai-piece"
+                        defence_counters = DefenceCounters()
+                        last_block_piece_id = None
                         hint_message = "Drag attackers, ball, D1 and D2, then Start"
                     continue
 
@@ -1606,6 +1770,7 @@ def main() -> None:
                                 controller.reset(HOME)
                                 training_flick_in_progress = False
                                 training_delay_remaining = 0.0
+                                last_block_piece_id = None
                             training_started = True
                             selected_action = None
                             hint_message = (
@@ -1630,6 +1795,8 @@ def main() -> None:
                         active_piece_id = "ai-piece"
                         training_flick_in_progress = False
                         training_delay_remaining = 0.0
+                        defence_counters = DefenceCounters()
+                        last_block_piece_id = None
                         hint_message = "Scenario cleared"
                         continue
 
@@ -1915,7 +2082,18 @@ def main() -> None:
                             turn_event,
                             controller,
                         )
-                    if not turn_events and controller.delay_remaining > 0.0:
+                        if mode == ATTACK_DEFENCE_MODE:
+                            defence_counters.record(turn_event)
+                            if turn_event.kind == "block_flick":
+                                last_block_piece_id = turn_event.piece_id
+                            elif turn_event.kind == "flick":
+                                last_block_piece_id = None
+                    if not turn_events and controller.response_window_open:
+                        hint_message = (
+                            "Defender response window: "
+                            f"{controller.delay_remaining:.2f}s"
+                        )
+                    elif not turn_events and controller.delay_remaining > 0.0:
                         hint_message = (
                             f"Next flick in {controller.delay_remaining:.1f}s"
                         )
@@ -2028,6 +2206,11 @@ def main() -> None:
             )
             if ball_enabled:
                 _draw_training_ball(screen, field, world.ball.position)
+            marked_piece_id = (
+                controller.blocking_piece_id or last_block_piece_id
+                if mode == ATTACK_DEFENCE_MODE
+                else None
+            )
             for player in _training_player_pieces(world):
                 defender = player.body_id in DEFENDER_LABELS
                 _draw_training_player(
@@ -2039,6 +2222,7 @@ def main() -> None:
                     else TRAINING_PIECE_NUMBERS[player.body_id],
                     active=player.body_id == active_piece_id,
                     away=defender,
+                    blocking=player.body_id == marked_piece_id,
                 )
             _draw_training_buttons(
                 screen,
@@ -2048,6 +2232,8 @@ def main() -> None:
                 ball_enabled,
                 defence=mode == ATTACK_DEFENCE_MODE,
             )
+            if mode == ATTACK_DEFENCE_MODE:
+                _draw_defence_counters(screen, field, defence_counters)
             _draw_training_touch_controls(
                 screen,
                 field,

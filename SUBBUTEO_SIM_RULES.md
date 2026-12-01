@@ -347,6 +347,13 @@ This choice is for testing and will be reviewed.
   contact with the ball or an opposing piece. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
+- **Anticipating the block on a final touch:** Before a flick that uses up
+  the flicking piece's touches (without scoring or reaching a teammate),
+  the attacker considers the defender's reply: if, after that flick and
+  the defender's block-flick, no teammate could legally reach the ball,
+  the flick ranks with the dead ends, last of all. It is not forbidden.
+  Equal AI players always make this check; how often or how deeply a
+  player looks ahead is to be linked to the intelligence trait later.
 
 ### Defensive block-flicks
 
@@ -362,8 +369,11 @@ This choice is for testing and will be reviewed.
 - **Equal AI players:** Until player traits are introduced, the defending
   player never chooses to skip; it always makes a block-flick. If a piece
   already blocks the route it would protect, it blocks the next most useful
-  route with a different piece. It does not move only when no legal
-  block-flick exists.
+  route with a different piece. If no piece can reach across any route
+  this turn, it **closes in**: it makes a legal capped block-flick that
+  brings a piece closer to the most useful route (the shot line first),
+  so that it can block on a later turn. It does not move only when no
+  legal block-flick or closing move exists.
 - The block-flick action must not cause the defending piece to contact the
   ball or an attacking figure. An illegal block-flick is invalidated: every
   piece and the ball are put back where they were before it, play returns
@@ -528,6 +538,12 @@ In each case, move the piece closest to the ball that can legally reach the
 blocking position within its strength cap. If a piece already blocks that
 route, block the next most useful route with a different piece instead.
 
+4. **Close in:** If no piece can reach across any route within its cap,
+   move the piece that can end nearest an open route (the shot line
+   first, then the pass lanes) as far toward it as its cap allows,
+   legally, so that it can block on a later turn. The move must bring it
+   meaningfully closer (10 mm or more, provisional).
+
 ### Clear lanes and bank passes
 
 - **Clear lane:** A shot or pass has a clear lane if simulating the flick with
@@ -630,6 +646,13 @@ turn controller.
   its rank only if simulating one flick further finds a scoring shot. When
   nothing better than a dead end exists, stronger exploratory flicks are tried
   so the piece can carry the ball into the shooting area in time.
+- **Defender lookahead on a final touch:** When a candidate flick uses up
+  its piece's touches without scoring or reaching a teammate, it is
+  simulated, the defender's real block-flick (or closing move) is played
+  on the result, and if no attacking piece with touches left then has a
+  clear, in-range path to the ball, the flick ranks as a dead end. Up to
+  four such checks per decision, in rank order; one named setting
+  switches it on (it is on for equal players).
 - **Fouls in play:** Illegal contact and teammate contact before the ball are
   judged from the ordered contact record, and smashing from the defending
   pieces' positions before and after the flick (5 mm, two or more pieces in
@@ -646,8 +669,13 @@ turn controller.
   the ball, rising to 60% at 400 mm) moves. Each block-flick is simulated
   first, so it never touches the ball or an attacking piece; the real one is
   still checked after it settles, and an illegal one is undone with every
-  attacking touch count reset. If no legal block exists, the defender does
-  not move. The response window is not enforced on planning time.
+  attacking touch count reset. If no legal block exists, the defender
+  closes in: the piece that can end nearest an open route (shot line
+  first, then pass lanes) moves toward its nearest blocking spots as far
+  as its cap allows, simulated first, and only if it ends at least 10 mm
+  nearer the route. Only if no closing move exists either does the
+  defender not move. The response window is not enforced on planning
+  time.
 - **Stuck attacker move:** When no flick can legally keep the ball and the
   opponent has field pieces, the attacker moves one piece across the
   opponent's nearest route to the ball under the same cap and legality
@@ -670,13 +698,19 @@ turn controller.
   of them the goal rate stays at 100% (5.6 flicks per goal with three
   pieces, 5.8 with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick: 95% goals with three attackers against two defenders,
-  97% with four against two, and 88% with four against four (about 5.7
-  flicks per goal); every failed attack ends with the attacker stuck.
+  that block-flick (and close in): 95% goals with three attackers
+  against two defenders, 98% with four against two, and 90% with four
+  against four (about 6 flicks per goal); every failed attack ends with
+  the attacker stuck. These per-attack rates are diagnostics, not match
+  targets: a full match aims at a realistic 2 to 8 goals in total.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
-  and the ball against two draggable defenders who block-flick).
+  and the ball against two draggable defenders who block-flick). ATTACK
+  VS DEFENCE counts how attacks end (goals, blocked by a defender,
+  missed, fouls, stuck, other) and how the defender responds
+  (block-flicks, closing moves, no move, illegal), shows the response
+  window, and rings the piece that block-flicked.
 
 ### Not yet implemented
 
@@ -688,8 +722,9 @@ turn controller.
   [AI_QUERIES.md](AI_QUERIES.md).
 - **Clear-lane logic:** The geometric planner assumes straight ball paths;
   simulation checks the real result, including wall rebounds and every
-  piece's footprint. The planner does not anticipate where defenders will
-  move with their block-flicks.
+  piece's footprint. The attacker anticipates the defender's block-flick
+  only before a final touch (see "Defender lookahead on a final touch");
+  otherwise it does not predict where defenders will move.
 - **Match flow:** Kick-off, halves, the real-time match clock, formations
   (including even `Y` spacing and the first 5-a-side 2-2 match), and restarts.
   The demo shows only an attacking sequence, with or without defenders.

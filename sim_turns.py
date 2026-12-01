@@ -233,6 +233,29 @@ class TurnController:
         """Return whether the sequence has ended with a recorded outcome."""
         return self.outcome is not None
 
+    @property
+    def response_window_open(self) -> bool:
+        """Return whether the defender's response window is counting down.
+
+        It opens when an attacking flick settles with possession kept and the
+        defence is active, and closes when the defender's block-flick (or its
+        ``block_none``) is launched. ``delay_remaining`` gives the time left.
+
+        Returns:
+            bool: ``True`` while the window is open.
+        """
+        return self._block_due
+
+    @property
+    def blocking_piece_id(self) -> str | None:
+        """Return the piece whose block-flick or stuck move is still moving.
+
+        Returns:
+            str | None: The moving piece's id, from the move being applied
+            until it settles and is judged; otherwise ``None``.
+        """
+        return self._block.plan.piece_id if self._block is not None else None
+
     def attacking_pieces(self) -> list[Body]:
         """Return the flickable field pieces of the attacking team."""
         return [

@@ -21,7 +21,14 @@ Order of decisions (rules, "Defender", and Q28, Q38, Q39):
    candidate block-flick is simulated on a copy of the world; it is legal
    only if nothing touches the ball or an attacking piece, and it is used
    only if the piece ends across the route.
-4. If no legal block exists, the defender does not move.
+4. If no legal block exists, the defender closes in (Q42): the piece that
+   can end closest to an open route, the shot line first, makes a legal
+   capped block-flick toward it, so it can block on a later turn. The move
+   must bring the piece at least ``MIN_CLOSING_GAIN_MM`` nearer the route.
+5. Only if no closing move exists either does the defender not move.
+
+A stuck attacker's move (``plan_stuck_attacker_move``) uses steps 1 to 3
+only.
 """
 
 from dataclasses import dataclass
@@ -50,6 +57,9 @@ SPOT_CLEARANCE_MM = 4.0
 MAX_BLOCK_SIMULATIONS = 40
 BLOCK_STEP_SECONDS = 1.0 / 60.0
 MAX_BLOCK_STEPS = 600
+MIN_CLOSING_GAIN_MM = 10.0
+CLOSING_SPOTS_PER_PIECE = 3
+MAX_CLOSING_SIMULATIONS = 16
 
 RouteKind = Literal["shot", "pass"]
 
@@ -81,8 +91,11 @@ class BlockPlan:
         piece_id: The defending piece to flick.
         spot: Normalized point the piece is flicked toward and should stop at.
         strength: Flick strength, within the piece's cap.
-        route: The route the block protects.
+        route: The route the block protects (for a closing move, the route
+            it closes in on).
         simulations: How many candidate block-flicks were simulated.
+        closing: Whether this is a closing move (Q42): the piece cannot
+            reach across any route this turn, so it moves closer to one.
     """
 
     piece_id: str
@@ -90,6 +103,7 @@ class BlockPlan:
     strength: float
     route: BlockRoute
     simulations: int = 0
+    closing: bool = False
 
 
 @dataclass(frozen=True)
@@ -390,6 +404,172 @@ def _resolve_block(
     return legal, False
 
 
+def _protected_ids(world: PhysicsWorld, protected_team: str) -> set[str]:
+    """Return the ball and the pieces of a team, which a move must not touch.
+
+    Args:
+        world: The world.
+        protected_team: The team whose pieces are protected.
+
+    Returns:
+        set[str]: Body identifiers.
+    """
+    return {world.ball.body_id} | {
+        body.body_id for body in world.pieces if body.team == protected_team
+    }
+
+
+def _open_routes(
+    movers: list[Body],
+    routes: list[BlockRoute],
+) -> tuple[list[BlockRoute], set[str]]:
+    """Split routes into open ones and the pieces already blocking the rest.
+
+    Args:
+        movers: The moving team's field pieces.
+        routes: Routes to block, most useful first.
+
+    Returns:
+        tuple[list[BlockRoute], set[str]]: The routes no piece blocks yet, in
+            order, and the pieces that already block a route (kept in place,
+            Q28).
+    """
+    keepers: set[str] = set()
+    open_routes: list[BlockRoute] = []
+    for route in routes:
+        blockers = [
+            piece.body_id
+            for piece in movers
+            if piece_blocks_route(piece.position, route)
+        ]
+        if blockers:
+            keepers.update(blockers)
+        else:
+            open_routes.append(route)
+    return open_routes, keepers
+
+
+def _capped_step(piece: Body, spot: Vector2, cap: float) -> Vector2:
+    """Return the furthest point toward a spot a piece can reach within a cap.
+
+    Args:
+        piece: The moving piece.
+        spot: Normalized point it heads for.
+        cap: Largest flick strength allowed.
+
+    Returns:
+        Vector2: The spot itself if it is within reach, otherwise the point
+            on the straight line to it where the needed strength equals the
+            cap (found by bisection).
+    """
+    if waypoint_flick_strength(piece.position, spot, touches_remaining=1) <= cap:
+        return spot
+    low, high = 0.0, 1.0
+    for _ in range(20):
+        middle = (low + high) / 2.0
+        point = Vector2(
+            piece.position.x + (spot.x - piece.position.x) * middle,
+            piece.position.y + (spot.y - piece.position.y) * middle,
+        )
+        if waypoint_flick_strength(piece.position, point, touches_remaining=1) <= cap:
+            low = middle
+        else:
+            high = middle
+    return Vector2(
+        piece.position.x + (spot.x - piece.position.x) * low,
+        piece.position.y + (spot.y - piece.position.y) * low,
+    )
+
+
+def plan_closing_move(
+    world: PhysicsWorld,
+    moving_team: str,
+    routes: list[BlockRoute],
+    protected_team: str,
+    *,
+    max_simulations: int = MAX_CLOSING_SIMULATIONS,
+) -> BlockPlan | None:
+    """Choose a block-flick that closes in on a route no piece can reach yet.
+
+    Used when no legal block exists (Q42). The open routes are tried with the
+    shot line first, then the pass lanes in their given order. For each
+    route, every piece not already blocking a route aims at the
+    ``CLOSING_SPOTS_PER_PIECE`` blocking spots nearest to it, going as far
+    toward each as its cap allows. Each candidate is simulated; it must be
+    legal (no contact with the ball or a protected piece) and must end at
+    least ``MIN_CLOSING_GAIN_MM`` nearer the route than the piece started.
+    The candidate ending nearest the route wins (ties: the piece closer to
+    the ball). The first route with any such candidate is used.
+
+    Args:
+        world: The settled world; it is not modified.
+        moving_team: The team making the move.
+        routes: Routes to block, most useful first.
+        protected_team: The team whose pieces, with the ball, must not be
+            touched.
+        max_simulations: Most candidate moves to simulate.
+
+    Returns:
+        BlockPlan | None: The closing move (``closing=True``), or ``None``
+            if no legal move brings a piece closer to any open route.
+    """
+    ball = world.ball.position
+    movers = _field_pieces(world, moving_team)
+    protected_ids = _protected_ids(world, protected_team)
+    open_routes, keepers = _open_routes(movers, routes)
+    open_routes.sort(key=lambda route: route.kind != "shot")
+    candidates = [piece for piece in movers if piece.body_id not in keepers]
+    simulations = 0
+    for route in open_routes:
+        spots = _route_spots(route)
+        best: tuple[float, float, BlockPlan] | None = None
+        for piece in candidates:
+            start_gap = distance_to_route_mm(piece.position, route)
+            ball_gap = distance_between_mm(piece.position, ball)
+            cap = block_flick_cap(ball_gap)
+            nearest = sorted(
+                spots,
+                key=lambda spot: distance_between_mm(piece.position, spot),
+            )[:CLOSING_SPOTS_PER_PIECE]
+            for spot in nearest:
+                target = _capped_step(piece, spot, cap)
+                strength = waypoint_flick_strength(
+                    piece.position, target, touches_remaining=1
+                )
+                if strength <= 0.0 or not _path_clear(
+                    world, piece, target, protected_ids
+                ):
+                    continue
+                if simulations >= max_simulations:
+                    break
+                simulations += 1
+                outcome = simulate_block_flick(
+                    world, piece.body_id, target, strength, protected_ids
+                )
+                if not outcome.legal:
+                    continue
+                end_gap = distance_to_route_mm(outcome.final_position, route)
+                if start_gap - end_gap < MIN_CLOSING_GAIN_MM:
+                    continue
+                key = (end_gap, ball_gap)
+                if best is None or key < best[:2]:
+                    best = (
+                        end_gap,
+                        ball_gap,
+                        BlockPlan(
+                            piece.body_id,
+                            target,
+                            strength,
+                            route,
+                            simulations,
+                            closing=True,
+                        ),
+                    )
+        if best is not None:
+            return best[2]
+    return None
+
+
 def plan_block_flick(
     world: PhysicsWorld,
     moving_team: str,
@@ -414,21 +594,8 @@ def plan_block_flick(
     """
     ball = world.ball.position
     movers = _field_pieces(world, moving_team)
-    protected_ids = {world.ball.body_id} | {
-        body.body_id for body in world.pieces if body.team == protected_team
-    }
-    keepers: set[str] = set()
-    open_routes: list[BlockRoute] = []
-    for route in routes:
-        blockers = [
-            piece.body_id
-            for piece in movers
-            if piece_blocks_route(piece.position, route)
-        ]
-        if blockers:
-            keepers.update(blockers)
-        else:
-            open_routes.append(route)
+    protected_ids = _protected_ids(world, protected_team)
+    open_routes, keepers = _open_routes(movers, routes)
 
     candidates = sorted(
         (piece for piece in movers if piece.body_id not in keepers),
@@ -483,15 +650,15 @@ def plan_defender_block(
         last_touch_id: The attacking piece that last touched the ball.
 
     Returns:
-        BlockPlan | None: The block-flick, or ``None`` if no legal block
-            exists.
+        BlockPlan | None: The block-flick; a closing move (``closing=True``)
+            when no piece can reach across a route (Q42); or ``None`` if no
+            legal move does either.
     """
-    return plan_block_flick(
-        world,
-        defending_team,
-        defender_routes(world, defending_team, attacking_team, last_touch_id),
-        attacking_team,
-    )
+    routes = defender_routes(world, defending_team, attacking_team, last_touch_id)
+    plan = plan_block_flick(world, defending_team, routes, attacking_team)
+    if plan is not None:
+        return plan
+    return plan_closing_move(world, defending_team, routes, attacking_team)
 
 
 def plan_stuck_attacker_move(
@@ -519,6 +686,32 @@ def plan_stuck_attacker_move(
         approach_routes(world, opponent_team),
         opponent_team,
     )
+
+
+def play_block_flick(
+    world: PhysicsWorld,
+    plan: BlockPlan,
+    protected_team: str,
+) -> bool:
+    """Apply a block-flick to a world and step it until everything stops.
+
+    Used for looking ahead on a copy of the board (Q44). The world is
+    changed in place.
+
+    Args:
+        world: The world to play in, usually a clone.
+        plan: The block-flick.
+        protected_team: The team whose pieces, with the ball, must not be
+            touched.
+
+    Returns:
+        bool: Whether the block-flick was legal. An illegal one would be
+            undone in a real match, so callers usually ignore its result.
+    """
+    if not apply_block_flick(world, plan):
+        return True
+    legal, _ = _resolve_block(world, _protected_ids(world, protected_team))
+    return legal
 
 
 def apply_block_flick(world: PhysicsWorld, plan: BlockPlan) -> bool:

@@ -14,6 +14,7 @@ from sim_ai_verify import (
     REPEAT_CATEGORY,
     STEP_BACK_CATEGORY,
     FlickOutcome,
+    _ShotChecker,
     _ball_progress_mm,
     _rank_key,
     _sampled_rank_key,
@@ -1086,6 +1087,133 @@ class DeadEndTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertFalse(result.outcome.dead_end)
         self.assertTrue(result.outcome.ball_in_shooting_area)
+
+
+# Q44: home-1 is on its last touch beside the ball; home-2 is the only
+# teammate, and away-1 can block-flick across the lane from the ball to it.
+_CUT_OFF_COUNTS = {"home-1": 2, "home-2": 0}
+
+
+def _cut_off_world() -> PhysicsWorld:
+    """Return a world where a final touch can be cut off by the defender.
+
+    Returns:
+        PhysicsWorld: The world.
+    """
+    return _world(
+        [
+            _piece("home-1", HOME, Vector2(0.48, 0.5)),
+            _piece("home-2", HOME, Vector2(0.30, 0.25)),
+            _piece("away-1", AWAY, Vector2(0.40, 0.30)),
+        ],
+        Vector2(0.5, 0.5),
+    )
+
+
+def _cut_off_plan(world: PhysicsWorld) -> FlickPlan:
+    """Return home-1's first final-touch candidate that the defender cuts off.
+
+    Args:
+        world: The world from ``_cut_off_world``.
+
+    Returns:
+        FlickPlan: The candidate.
+
+    Raises:
+        AssertionError: If no such candidate exists.
+    """
+    candidates = plan_team_flick_candidates(
+        [
+            (body.body_id, body.position, _CUT_OFF_COUNTS[body.body_id])
+            for body in world.pieces
+            if body.team == HOME
+        ],
+        world.ball.position,
+        opposing_piece_circles(world.pieces, HOME),
+    )
+    for plan in candidates:
+        if plan.flicking_piece_id != "home-1":
+            continue
+        outcome = simulate_plan(world, plan, _CUT_OFF_COUNTS)
+        if (
+            outcome.keeps_possession
+            and outcome.final_touch
+            and _ShotChecker(world, HOME, _CUT_OFF_COUNTS, None).cut_off(plan)
+        ):
+            return plan
+    raise AssertionError("No cut-off candidate in the test position.")
+
+
+class DefenderLookaheadTests(unittest.TestCase):
+    """Check the final-touch look at the defender's reply (Q44)."""
+
+    def test_final_touch_is_flagged_only_when_touches_run_out(self) -> None:
+        """A flick on touch 3 that keeps the ball is a final touch; touch 1 is not."""
+        world = _world([_piece("home-1", HOME, Vector2(0.48, 0.5))], Vector2(0.5, 0.5))
+
+        last = simulate_flick(world, "home-1", Vector2(0.49, 0.5), 0.15, {"home-1": 2})
+        first = simulate_flick(world, "home-1", Vector2(0.49, 0.5), 0.15, {"home-1": 0})
+
+        self.assertTrue(last.keeps_possession)
+        self.assertTrue(last.final_touch)
+        self.assertFalse(first.final_touch)
+
+    def test_defender_reply_can_cut_off_a_final_touch(self) -> None:
+        """The defender's block-flick across the only lane cuts the flick off."""
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        before = [(body.body_id, body.position) for body in world.pieces]
+
+        self.assertTrue(_ShotChecker(world, HOME, _CUT_OFF_COUNTS, None).cut_off(plan))
+        self.assertEqual(
+            [(body.body_id, body.position) for body in world.pieces], before
+        )
+
+    def test_check_is_skipped_when_switched_off_or_without_defenders(self) -> None:
+        """With the setting off, or no defending pieces, nothing is cut off."""
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        off = _ShotChecker(
+            world, HOME, _CUT_OFF_COUNTS, None, anticipate_defender=False
+        )
+        no_defence = _world(
+            [body for body in world.clone().pieces if body.team == HOME],
+            world.ball.position,
+        )
+
+        self.assertFalse(off.cut_off(plan))
+        self.assertFalse(
+            _ShotChecker(no_defence, HOME, _CUT_OFF_COUNTS, None).cut_off(plan)
+        )
+
+    def test_cut_off_flick_ranks_as_a_dead_end(self) -> None:
+        """A cut-off flick is kept only as a dead end, never discarded."""
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        outcome = simulate_plan(world, plan, _CUT_OFF_COUNTS)
+        entry = (_rank_key(plan, outcome), plan, outcome)
+
+        chosen = _select(
+            [entry],
+            _ShotChecker(world, HOME, _CUT_OFF_COUNTS, None),
+            DEAD_END_CATEGORY,
+        )
+
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen[0][0], DEAD_END_CATEGORY)
+        self.assertIs(chosen[1], plan)
+
+    def test_defender_check_budget_is_limited(self) -> None:
+        """Once the budget is spent, final touches are no longer checked."""
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        checker = _ShotChecker(
+            world, HOME, _CUT_OFF_COUNTS, None, defender_budget=1
+        )
+
+        self.assertTrue(checker.cut_off(plan))
+        self.assertFalse(checker.cut_off(plan))
+
 
 if __name__ == "__main__":
     unittest.main()

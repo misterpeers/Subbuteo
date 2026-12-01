@@ -147,7 +147,10 @@ class ScenarioHarnessTests(unittest.TestCase):
         self.assertGreater(summary.block_responses, 0)
         self.assertEqual(
             summary.block_responses,
-            summary.blocks + summary.illegal_blocks + summary.no_blocks,
+            summary.blocks
+            + summary.closing_moves
+            + summary.illegal_blocks
+            + summary.no_blocks,
         )
         self.assertIn("Defender responses:", format_summary(summary))
 
