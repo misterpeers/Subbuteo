@@ -29,6 +29,7 @@ from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     PASS_MOVEMENT_THRESHOLD_MM,
+    ball_wholly_in_opponent_half,
     plan_verified_team_flick,
 )
 from sim_fouls import FoulTracker
@@ -66,6 +67,7 @@ PossessionLossReason = Literal[
     "teammate_contact",
     "smashing",
     "stuck",
+    "kick_off",
 ]
 
 
@@ -87,6 +89,8 @@ class TurnEvent:
         piece_id: The player piece involved, if any.
         plan: The flick plan that was launched, for ``flick`` events.
         reason: Why possession was lost, for ``possession_lost`` events.
+            ``kick_off`` means the kick-off flick did not leave the whole
+            ball in the opponent's half (rules, "Kick-off and restarts").
         block: The block-flick, for ``block_flick`` and ``stuck_move``
             events.
     """
@@ -281,13 +285,23 @@ class TurnController:
         """Return whether the defending team responds in this sequence."""
         return self.defender_responds and bool(self.defending_pieces())
 
-    def reset(self, attacking_team: str | None = None) -> None:
+    def reset(
+        self,
+        attacking_team: str | None = None,
+        *,
+        kick_off_piece_id: str | None = None,
+    ) -> None:
         """Clear all sequence state and give possession to a team.
 
         Piece and ball positions are left as they are.
 
         Args:
             attacking_team: The team to attack; defaults to the current one.
+            kick_off_piece_id: For a kick-off (Q55), the designated taker.
+                The next flick is then the kick-off: only this piece may take
+                it, it must leave the whole ball in the opponent's half, and
+                if the real flick does not, possession is lost with reason
+                ``kick_off``. ``None`` for ordinary play.
 
         Raises:
             ValueError: If the team is unknown.
@@ -304,6 +318,10 @@ class TurnController:
         self.active_piece_id: str | None = (
             attackers[0].body_id if attackers else None
         )
+        self.kick_off_piece_id = kick_off_piece_id
+        if kick_off_piece_id is not None:
+            self.active_piece_id = kick_off_piece_id
+        self._kick_off_in_flight = False
         self.world.possession = self.attacking_team
         self._delay_remaining = 0.0
         self._pending_piece_id: str | None = None
@@ -379,6 +397,11 @@ class TurnController:
                 self._lose_possession("opponent_contact", events)
             elif self.world.possession != self.attacking_team:
                 self._lose_possession("possession_transfer", events)
+            elif self._kick_off_in_flight and not ball_wholly_in_opponent_half(
+                self.world.ball.position, self.attacking_team
+            ):
+                self._lose_possession("kick_off", events)
+            self._kick_off_in_flight = False
             if self.finished:
                 return events
             if events:
@@ -615,7 +638,13 @@ class TurnController:
         events: list[TurnEvent],
     ) -> None:
         """Plan and apply the next flick, or end the sequence if none exists."""
-        attackers = self.attacking_pieces()
+        kick_off_piece_id = self.kick_off_piece_id
+        self.kick_off_piece_id = None
+        attackers = [
+            piece
+            for piece in self.attacking_pieces()
+            if kick_off_piece_id is None or piece.body_id == kick_off_piece_id
+        ]
         started = perf_counter()
         source = "planned"
         self.ball_stops.append(self.world.ball.position)
@@ -626,6 +655,7 @@ class TurnController:
                 self.touch_counts,
                 obstacles,
                 visited_ball_positions=self.ball_stops,
+                kick_off_piece_id=kick_off_piece_id,
             )
             plan = verified.plan if verified is not None else None
             if verified is not None:
@@ -684,6 +714,7 @@ class TurnController:
             return
 
         self.flicks_taken += 1
+        self._kick_off_in_flight = kick_off_piece_id is not None
         self.touch_counts[piece.body_id] = (
             self.touch_counts.get(piece.body_id, 0) + 1
         )

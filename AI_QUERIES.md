@@ -34,7 +34,7 @@ you. The last column says what is waiting on each one.
 | Q8 | Setup-pass validity | Answered; optional numeric rule is Q20 | Nothing |
 | Q9 | Block-flick timing | Answered; strength cap is Q15 and skipping is Q14 | Defenders |
 | Q10 | Formation Y-coordinates | Answered: even spacing, for now | Nothing |
-| Q11 | Goalkeeper collision thickness | **Open** | Goalkeeper work |
+| Q11 | Goalkeeper collision thickness | Answered: 8 mm, matching the drawing | Nothing (used in step 5.5) |
 | Q12 | Same-time-of-contact tie-break | Answered: defending piece wins | Nothing |
 | Q13 | Defenders near the goal and shooting area | Answered: outside scoring areas at kick-off, anywhere during play; follow-up Q24 | Nothing |
 | Q14 | Defender skipping a move on purpose | Answered: an intelligence trait, 0 to 1; skipping is a smart choice; follow-up Q25 | Nothing |
@@ -43,7 +43,7 @@ you. The last column says what is waiting on each one.
 | Q17 | No-move fallback, repositioning and runaway attacks | Answered (part 2 settled by Q21) | Nothing |
 | Q18 | How match time advances | Answered: real time | Nothing |
 | Q19 | Squad size and formation for the first full match | Answered: 5-a-side, 2-2 (Q23) | Nothing |
-| Q20 | Numeric rule for a setup pass | Optional | Nothing is blocked |
+| Q20 | Numeric rule for a setup pass | Closed: no numeric rule (2026-12-03) | Nothing |
 | Q21 | What a stuck attacker may do in a match | Answered: a block-flick move, then possession changes | Nothing |
 | Q22 | How a context-based block-flick cap works | Answered: option A; prefer the piece closest to the ball | Nothing |
 | Q23 | Which 5-a-side formation for the first match | Answered: 2-2 for both teams, for now | Nothing |
@@ -69,14 +69,21 @@ you. The last column says what is waiting on each one.
 | Q43 | Keep the closing move (Q42 B)? | Answered: A, keep as built | Nothing |
 | Q44 | Stuck attackers: anticipate the defender's block-flick? | Answered: A, linked to intelligence (T1); built and kept | Traits stage (T1) |
 | Q45 | Target scoring rate for a full match | Answered: realistic, 2 to 8 goals per 30-minute match | Step 5 tuning |
-| Q46 | How the match harness counts thinking time | **Open** | Step 5.2 |
-| Q47 | Keep the demo modes once a match exists | **Open** | Step 5.3 |
-| Q48 | Kick-off conventions (who kicks off, changing ends) | **Open** | Step 5.1 |
+| Q46 | How the match harness counts thinking time | Answered: A, fixed allowance per decision | Nothing |
+| Q47 | Keep the demo modes once a match exists | Answered: keep all three | Nothing |
+| Q48 | Kick-off conventions (who kicks off, changing ends) | Answered: coin toss in the full match, home first in the demo match; conceding team restarts; ends change at half time | Nothing |
+| Q49 | Kick-off positions inside the shooting area | Answered: A, moved out to 20 mm beyond the shooting line | Nothing |
+| Q50 | Time running out mid-flick | Answered: C, play out to rest, clock held, nothing counts | Nothing |
+| Q51 | How the match timer counts | Answered: A, count up 00:00 to 30:00 | Nothing (used in 5.3) |
+| Q52 | Seeded variation in how flicks are carried out | Answered: A, first part of 5.6, both equal players | Step 5.6 |
+| Q53 | Demo match length | Answered: default (1, 2, 5 or 15 min halves, default 2) | Nothing |
+| Q54 | Full match formation: line defence or 2-2 | Answered: A and C, line defence default now, team choice later | Nothing |
+| Q55 | The kick-off routine (designated taker, ball into the opponent's half) | Answered: all six defaults (official FISTF rules); built 2026-12-03 | Nothing |
+| Q56 | The 2-2's other forward at the kick-off (would be inside the circle) | Answered: A, moved straight back to just outside the circle | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Most useful to answer next: **Q48** (kick-off, needed first), **Q46**
-and **Q47** (step 5), then **Q11** (goalkeeper, step 5.5). Q20 is optional. Nothing else blocks step 4. The
-traits log (T1 to T13, G1 to G4) waits for the traits stage, after
+No questions are open apart from the traits log.
+The traits log (T1 to T13, G1 to G4) waits for the traits stage, after
 the full match.
 
 ## Questions
@@ -251,7 +258,33 @@ The goalkeeper is a rectangle. Its width across the pitch is 21 mm. Its
 thickness along the pitch length is undecided: the reference is 6 mm, and the
 drawing uses 8 mm as a visual compromise. Which should the collision shape use?
 
-**Your response: TBD** 
+**Your response: Please elaborate on what you're asking as I'm not quite sure.** 
+
+> **AI note (2026-12-03, answering your question):** The goalkeeper will
+> collide as a rectangle (Q1). Its width across the pitch is settled at
+> 21 mm. The open choice is how **deep** that rectangle is, measured
+> along the pitch from its front face to its back face:
+>
+> - **6 mm**: the reference thickness of a real goalkeeper figure.
+> - **8 mm**: the thickness it is **drawn** at today (chosen so it shows
+>   up clearly on screen).
+>
+> In play the difference is small: centred 22 mm from the goal line, an
+> 8 mm keeper's front face is 1 mm further out than a 6 mm one, and its
+> sides are 2 mm longer, so a ball skimming past a corner touches it
+> slightly more often. The visible point is that with 6 mm, a ball can
+> look as if it touched the drawn keeper's edge but pass by, because the
+> drawing is 1 mm bigger on each face than the collision shape.
+>
+> Suggested default: **8 mm**, so what you see is exactly what the ball
+> hits. Reply with 6 mm, 8 mm, or "default".
+
+**Your response: Use 8mm default.** 
+
+> **AI note (2026-12-03):** Recorded: the goalkeeper's collision
+> rectangle is 21 mm across the pitch and 8 mm deep along it, the same
+> as its drawing. Used when the goalkeeper is built (step 5.5). The
+> rules were updated for it at your request on 2026-12-03.
 
 ### Q12 — Same-time-of-contact tie-break
 
@@ -377,7 +410,46 @@ for example the ball must move at least 10 mm and no more than 60 mm, or must
 end within a stated distance of another piece? Skipping this is fine; the
 current behaviour is described under Q8.
 
-**Your response: TBD** 
+**Your response: Is an answer still required here?** 
+
+> **AI note (2026-12-03, answering your question):** No. Nothing waits
+> on it: setup passes work as described under Q8, and the harness shows
+> no problems from them. It stays listed as optional only in case you
+> later want a number written into the rules; otherwise it can be
+> treated as closed.
+
+**Your response: Please elaborate on why I would want numeric rules.** 
+
+> **AI note (2026-12-03, answering your question):** A numeric rule is
+> only worth having if something has to decide whether a flick **was**
+> a setup pass. For example:
+>
+> - **A rule that treats setup passes differently.** If a setup pass
+>   carried a different penalty or touch count from other flicks, the
+>   simulator would need to tell them apart, and a number (such as "the
+>   ball moves 10 to 60 mm") would make that decision clear.
+> - **Statistics.** Counting setup passes in match reports needs a
+>   definition. The planner already labels its own flicks, so that
+>   label could be used instead.
+> - **Play style later.** A trait such as passing style (T9) might
+>   change how short or long a setup pass is. That is a setting for the
+>   AI, not a rule.
+>
+> None of these applies today. A setup pass counts as a touch like any
+> other flick, and no rule depends on whether a flick was one. The AI
+> picks short nudges (15 or 30 mm) on its own and checks by simulation
+> that the next piece has a clear contact, which is all Q8 asks for.
+> So there is no reason to add a number now.
+>
+> Suggested: **close Q20** with no numeric rule; it can be reopened if
+> a rule ever needs to tell a setup pass apart. Reply "close" or give a
+> rule.
+
+**Your response: Please close.**
+
+> **AI note (2026-12-03):** Closed: no numeric rule for a setup pass.
+> Setup passes stay as described under Q8. Reopen only if a rule ever
+> needs to tell a setup pass apart from other flicks.
 
 ### Q21 — What a stuck attacker may do in a match
 
@@ -1073,7 +1145,13 @@ time), and results could no longer be checked exactly.
 
 Suggested default: **A**.
 
-**Your response: TBD**
+**Your response: Agree with the default, option A.**
+
+> **AI note (2026-12-03):** Recorded: in the headless match harness the
+> clock counts simulated movement time plus a fixed allowance per
+> decision (starting at 0.2 s per attacking decision and 0.05 s per
+> defender response), so seeded matches repeat exactly. The match view
+> uses real time (Q18).
 
 ### Q47 — Keep the demo modes once a match exists? (step 5)
 
@@ -1083,7 +1161,10 @@ and ATTACK VS DEFENCE let you set up one situation and watch it, which a
 match cannot do. Suggested default: **keep all three modes** and add
 the match as a separate view (`demo_match.py`), so nothing is lost.
 
-**Your response: TBD**
+**Your response: Agreed, keep the demo.**
+
+> **AI note (2026-12-03):** Recorded: SANDBOX, MOVEMENT and ATTACK VS
+> DEFENCE stay; the match is a separate view (`demo_match.py`).
 
 ### Q48 — Kick-off conventions for the match (step 5.1)
 
@@ -1095,7 +1176,270 @@ off or whether teams change ends. Suggested defaults, as in football:
 2. After a goal, the team that conceded kicks off.
 3. Teams change ends at half time.
 
-**Your response: TBD**
+**Your response: For the final match: 1) Simulate a coin toss to decide who kicks off first, and which end they "attack". 2) Agreed. 3) Agreed. For the demo match feel free to keep things simpler; home team kicks off attacking left to right as seen in the training demo. 2 & 3 are the same as they specific rules of football/Subbuteo.**
+
+> **AI note (2026-12-03):** Recorded. Full match: a seeded coin toss
+> decides which team kicks off the first half and which end it attacks;
+> the other team kicks off the second half; after a goal the team that
+> conceded kicks off; teams change ends at half time. Demo match: no
+> toss, home kicks off attacking left to right (as in the training
+> demo); after a goal and at half time as above. Both are one setting in
+> `sim_match.py` (toss on or off), so the same code runs both.
+
+### Q49 — Kick-off positions that fall inside the shooting area (step 5.1)
+
+The rules say every field piece starts a kick-off **outside both
+shooting areas**. But the 2-2 formation puts the defenders at
+`X = 0.20`, which on the 1,200 mm pitch is 240 mm from their own goal
+line, **inside** their own 280 mm shooting area. The same is true of
+most templates' back lines (0.15 to 0.20).
+
+Options:
+
+- **A. Move them out at kick-off.** Any formation spot inside the
+  shooting area is moved straight up the pitch until the piece's centre
+  is 20 mm beyond the shooting line (300 mm from the goal line,
+  `X = 0.25`), keeping its Y. The whole base is then about 11 mm clear.
+  The formation tables stay as they are. **(Built this way for now.)**
+- **B. Change the formation tables** so no back line is inside 280 mm
+  (for example 2-2 defenders at `X = 0.25`).
+- **C. Let the defending team's own pieces start inside their own
+  shooting area**, and keep only the opponent's area clear.
+
+Suggested default: **A**. It keeps the tables, follows the rule, and is
+one named setting (`KICK_OFF_AREA_MARGIN_MM`). The rules would say how
+a spot inside the area is moved.
+
+**Your response: Agreed, use default option A.**
+
+> **AI note (2026-12-03):** Recorded: A, as built. A formation spot
+> inside a team's own shooting area moves straight up the pitch to 20 mm
+> beyond the shooting line at kick-off, keeping its Y. The rules should
+> say this under "Kick-off and restarts" when you ask.
+
+### Q50 — What happens when time runs out mid-flick? (step 5.1)
+
+When the clock reaches 15:00, the ball or pieces may still be moving,
+for example a shot on its way to goal.
+
+- **A. Stop at once** (like a referee's whistle): a ball still moving
+  does not count, even if it would have gone in. **(Built this way for
+  now.)**
+- **B. Play out the flick in motion**, then stop: a shot already
+  struck counts if it goes in. The clock may show slightly more than
+  15:00 for a moment.
+
+Suggested default: **A** for simplicity; **B** is fairer to a shot
+already on its way. Either is one setting.
+
+**Your response: What about a third option C; play out the flick, the clock stops at 15:00 or 30:00and whatever the result of the flick doesn't count. So it sort of acts out a natural finish.**
+
+> **AI note (2026-12-03):** Recorded and built as option C. When the
+> clock reaches the end of a half it stops there; no new flick or
+> block-flick starts; anything still moving plays out to rest; nothing
+> that happens meanwhile counts (a ball that goes in is not a goal).
+> Then it is half time or full time. The rules should say this (for
+> example under "Match at a glance") when you ask. Your wording "15:00
+> or 30:00" suggests a match clock that counts up through both halves;
+> that is asked in Q51.
+
+### Q51 — How should the match timer count? (step 5.3)
+
+The score bug's timer shows `MM:SS`. Inside the simulator each half has
+its own 15-minute clock. What should the match view show?
+
+- **A. Count up through the match**, as on football broadcasts: 00:00 to
+  15:00 in the first half, 15:00 to 30:00 in the second.
+- **B. Count down each half** from 15:00 to 00:00 (the design preview
+  shows a static 15:00).
+- **C. Count up each half** from 00:00 to 15:00.
+
+Suggested default: **A**, which matches your "15:00 or 30:00" under
+Q50. It only affects drawing.
+
+**Your response: Go with A.**
+
+> **AI note (2026-12-03):** Recorded: the match view's timer counts up
+> through the match, 00:00 to 15:00 in the first half and 15:00 to
+> 30:00 in the second. Built in 5.3.
+
+### Q52 — Seeded variation in how flicks are carried out (step 5)
+
+Today the simulator is fully deterministic: the same board always gives
+the same flick, and the same flick always gives the same result. Every
+kick-off is the same board, so every kick-off plays the same attack, and
+two matches differ only by the coin toss. Adding pieces (6- or
+11-a-side) would change *which* attack repeats, not stop it repeating.
+
+A real player's flick is never perfect. A small random error in each
+real flick would make play vary and look natural: a pass runs slightly
+long, a shot drifts, sometimes a flick clips a piece. Suggested form:
+
+- Both equal players get the same small error on every real flick:
+  aim up to about ±1° and strength up to about ±3% (figures to tune).
+- The AI still **plans** as if its flick were perfect, and its
+  simulated checks stay exact; only the real flick on the pitch
+  varies. This is how traits T3 (accuracy) and T4 (touch) would later
+  set the size per team.
+- **Seeded:** each match has its own random generator from its seed.
+  The same seed replays the same match exactly; different seeds give
+  different matches. That keeps the harness exact and makes it useful:
+  it runs many seeds and reports the spread.
+- The existing attack harness (`sim_scenarios.py`) and its baselines
+  keep variation **off** by default, so its figures stay comparable.
+
+When to build it:
+
+- **A.** After the goalkeeper (5.5), as the first part of 5.6, before
+  the match harness, which needs it to compare matches.
+- **B.** Now, before the match view (5.3), so matches you watch vary
+  from the start.
+- **C.** Not yet; leave it to the traits stage (T3, T4).
+
+Suggested default: **A**. The figures need tuning with a goalkeeper in
+place, and the view (5.3) does not need variation to be checked.
+
+**Your response: Agreed, go with option A. I understand now that currently we're trying to develop using identical player skills, and individual traits will introduce some chaos!**
+
+> **AI note (2026-12-03):** Recorded: A. Seeded flick variation is built
+> after the goalkeeper, as the first part of 5.6, before the match
+> harness. One clarification: the variation is for **equal** players
+> too. Both teams get the same small error, so matches vary while
+> neither side is better. Traits later make the error different per
+> team (T3 accuracy, T4 touch), which is where the uneven "chaos" comes
+> in.
+
+### Q53 — How long should the demo match be? (step 5.3)
+
+A real match is two 15-minute halves (30 minutes), which is long for a
+test view. With no goalkeeper, each kick-off attack takes about 10 to
+11 seconds including the restart pause.
+
+Suggested default:
+
+- The demo match has a **half-length setting**, chosen before the
+  match starts: **1, 2, 5 or 15 minutes per half**, defaulting to
+  **2 minutes** (a 4-minute match). That is enough to see kick-offs,
+  goals, time up, half time with the change of ends, and full time.
+  15 minutes gives the real match.
+- The clock stays **real time** (Q18) and counts up to the chosen
+  length (Q51), for example 00:00 to 02:00 then 02:00 to 04:00. No
+  speeded-up clock showing 30:00.
+- The rules keep the 15-minute halves for the full match; the shorter
+  halves are a demo setting only, like the demo's simpler kick-off
+  (Q48).
+
+Alternatives: one fixed short length with no choice, or a
+speeded-up clock that shows 00:00 to 30:00 over a shorter real time
+(this would break Q18's real-time clock).
+
+**Your response: Agree the default, I like the option of being able to choose lengths.**
+
+### Q54 — Should the full match also use the line defence? (step 5)
+
+From your match demo notes (`USER_NOTES.md`), the demo match now offers
+the **4-0 line defence** (the default) and the 2-2, for both teams. The
+rules were updated with the line defence as a named 5-a-side lineup.
+The **first full match** is still set to 2-2 for both teams (Q23), and
+the headless match and its tests use 2-2 by default.
+
+- **A.** Make the line defence the full match's formation too (2-2
+  stays available as an option).
+- **B.** Keep 2-2 for the full match (Q23); the line defence is a demo
+  choice only.
+- **C.** Let each team choose its formation later (a style or trait
+  setting, T10).
+
+Suggested default: **A**, matching your note that the line defence
+should be the default, with C later at the traits stage. Your guidance
+also mentions that modern rules let players place figures anywhere in
+their own half; the simulator keeps formation templates, so that is not
+included unless you ask.
+
+**Your response: Combine A and C. Initially line defence is the default but later development will allow players to pick their formations.**
+
+> **AI note (2026-12-03):** Recorded: the 4-0 line defence is the
+> default for the full match as well as the demo (`Match` and
+> `build_match_world` now default to it); 2-2 stays available. Choosing
+> a formation per team comes later (noted under T10). The rules' "First
+> full match" (still 2-2, from Q23) needs updating when you ask.
+> (Updated at your request on 2026-12-03.) Free
+> placement anywhere in a team's own half is **not** adopted: teams use
+> the established formation list (your instruction in the session).
+
+### Q55 — The kick-off routine (from your match demo notes)
+
+Your note: the player picks a designated piece, which flicks the
+stationary ball from the centre spot **completely over the halfway line
+into the opponent's half**; that piece is outside the formation, so the
+others are adjusted to avoid large gaps. Today's rule says the opposite
+for the first flick (the ball may go backward into the attacker's own
+half), so the rules would change. Details to settle, with suggested
+defaults:
+
+1. **Which piece takes it, and where it stands.** The kicking team's
+   formation piece nearest the ball (a middle piece of the line, a
+   forward in the 2-2) is placed directly behind the ball, on the
+   pitch's centre line along its length, with a 2 mm gap, inside the
+   centre circle. Only the kicking team may be inside the circle.
+2. **Closing the gap.** The rest of the taker's line is spread out again
+   with one piece fewer: the line defence becomes a line of three at
+   `Y = 0.15, 0.50, 0.85`; in the 2-2 the remaining forward moves to
+   `Y = 0.50`. The defending team keeps its full formation.
+3. **"Completely over the halfway line".** Once the kick-off flick has
+   come to rest, the **whole ball** must be in the opponent's half (its
+   centre at least one ball radius, 11 mm, past the halfway line). The
+   alternative is that the whole ball crosses the line at some moment,
+   wherever it ends.
+4. **If it does not.** Possession passes to the other team from the
+   board as it is, like a missed flick. The alternative is a retake.
+5. **Afterwards.** The kick-off flick counts as the taker's first touch;
+   play then goes on as normal (the taker or a teammate may play the
+   next flick, and the defender gets its block-flick response window).
+6. **The AI.** For the kick-off the AI only considers flicks by the
+   taker that end with the ball wholly in the opponent's half and keep
+   possession, checked by simulation like any other flick.
+
+Suggested default: all six as written.
+
+**Your response: Agreed.**
+
+> **AI note (2026-12-03):** Recorded: all six as written. You confirmed
+> in the session that this matches the official FISTF Subbuteo rules
+> and that the earlier kick-off rule (ball allowed backward) was a
+> misreading. The rules' "Kick-off and restarts" now states the new
+> routine, and "Implementation status" lists it as decided but not yet
+> built. Building it is the next code change, before 5.4, once you
+> approve.
+
+### Q56 — The 2-2's other forward at the kick-off (follow-up to Q55)
+
+Two of the agreed Q55 details clash in the 2-2. Detail 2 moves the
+forward that is not taking the kick-off to `Y = 0.50`. But its line is
+at `X = 0.45`, only 60 mm from the centre spot, so it would stand inside
+the centre circle, and detail 1 says only the taker may be inside the
+circle. (The line defence is not affected: its line is at `X = 0.25`.)
+
+Built for now: that forward goes to `Y = 0.50` and is then moved
+straight back toward its own goal until it is just outside the circle,
+2 mm clear: about `X = 0.39`, 131 mm from the centre spot, directly
+behind the taker. Any other piece of the kicking team that would land
+in the circle is treated the same way.
+
+- **A.** Keep this.
+- **B.** Leave that forward where it was (`Y = 0.33` or `0.67`, at
+  `X = 0.45`, outside the circle), so only the line defence closes its
+  gap.
+- **C.** Something else.
+
+Suggested default: **A**.
+
+**Your response: Agree default option A.**
+
+> **AI note (2026-12-03):** Recorded: A, as built. A kicking piece other
+> than the taker that would stand inside the centre circle moves
+> straight back toward its own goal to 2 mm outside it. Written into the
+> rules' "Kick-off and restarts" at your request the same day.
 
 ## Player traits (later stage)
 
@@ -1240,7 +1584,11 @@ the code. "Equal players today" says what both AI players do until then.
 - Preferred formation (Q19, Q23), how far up the pitch the defending pieces
   sit, and pressing as against sitting back. More a style choice than a
   0 to 100 rating; it may fit G4 presets better.
-- Equal players today: 2-2 for both teams.
+- Each player choosing its own formation from the established list
+  (Q54: "later development will allow players to pick their
+  formations"); no free placement.
+- Equal players today: the 4-0 line defence for both teams (Q54; 2-2
+  until 2026-12-03).
 
 **Keep / change / remove: TBD**
 

@@ -6,7 +6,7 @@ match uses, running physics until everything stops, and reporting what really
 happened. Nothing here changes the world it is given.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from math import sqrt
 
@@ -25,6 +25,7 @@ from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_fouls import FoulTracker
 from sim_physics import (
     ATTACK_TOWARD_DECREASING_X,
+    BALL_RADIUS_MM,
     MAX_FLICK_SPEED_MM_S,
     PIECE_FRICTION_MM_S2,
     PITCH_LENGTH_MM,
@@ -178,6 +179,26 @@ class FlickOutcome:
             and not self.opponent_contact
             and self.possession_kept
         )
+
+
+def ball_wholly_in_opponent_half(ball_position: Vector2, team: str) -> bool:
+    """Return whether the whole ball is in the half a team attacks.
+
+    Used for the kick-off (rules, "Kick-off and restarts"): the ball's centre
+    must be at least one ball radius past the halfway line, toward the
+    attacked goal.
+
+    Args:
+        ball_position: The ball's normalized position.
+        team: The attacking team.
+
+    Returns:
+        bool: ``True`` if no part of the ball is on or behind the line.
+    """
+    margin = BALL_RADIUS_MM / PITCH_LENGTH_MM
+    if attack_direction(team) == ATTACK_TOWARD_DECREASING_X:
+        return ball_position.x <= 0.5 - margin
+    return ball_position.x >= 0.5 + margin
 
 
 def _in_shooting_area(ball_position: Vector2, team: str) -> bool:
@@ -827,6 +848,7 @@ def plan_verified_team_flick(
     visited_ball_positions: Sequence[Vector2] = (),
     bank_only_when_no_direct: bool = BANK_ONLY_WHEN_NO_DIRECT,
     anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
+    kick_off_piece_id: str | None = None,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
 
@@ -882,6 +904,10 @@ def plan_verified_team_flick(
         anticipate_defender: Whether final touches are checked against the
             defender's reply (``ANTICIPATE_DEFENDER_ON_FINAL_TOUCH``, on for
             equal players; the intelligence trait may drive it later).
+        kick_off_piece_id: For a kick-off (Q55), the designated taker. Only
+            that piece may flick, and only flicks that leave the whole ball
+            in the opponent's half (``ball_wholly_in_opponent_half``) are
+            accepted, besides the usual checks.
 
     Returns:
         VerifiedFlick | None: The best verified flick, or ``None`` if every
@@ -891,7 +917,20 @@ def plan_verified_team_flick(
         piece
         for piece in world.pieces
         if piece.team == team and piece.movable and piece.kind == "piece"
+        and (kick_off_piece_id is None or piece.body_id == kick_off_piece_id)
     ]
+
+    def accept(outcome: FlickOutcome) -> bool:
+        """Return whether a simulated flick may be used at all."""
+        return (
+            outcome.keeps_possession
+            and outcome.next_contact_available
+            and (
+                kick_off_piece_id is None
+                or ball_wholly_in_opponent_half(outcome.ball_position, team)
+            )
+        )
+
     planning_obstacles = [
         *(obstacles or []),
         *opposing_piece_circles(world.pieces, team),
@@ -922,7 +961,7 @@ def plan_verified_team_flick(
     for plan in candidates:
         outcome = simulate_plan(world, plan, touch_counts)
         tried += 1
-        if not outcome.keeps_possession or not outcome.next_contact_available:
+        if not accept(outcome):
             continue
         planned.append(
             (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
@@ -950,7 +989,7 @@ def plan_verified_team_flick(
         for plan in banks:
             outcome = simulate_plan(world, plan, touch_counts)
             tried += 1
-            if not outcome.keeps_possession or not outcome.next_contact_available:
+            if not accept(outcome):
                 continue
             planned.append(
                 (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
@@ -973,6 +1012,7 @@ def plan_verified_team_flick(
         max_sampled_candidates,
         visited_ball_positions,
         checker,
+        accept=accept,
     )
     extra = sampled[2] if sampled is not None else 0
     sampled_level = sampled[3] if sampled is not None else LEVEL_DEAD_END + 1
@@ -986,6 +1026,7 @@ def plan_verified_team_flick(
             visited_ball_positions,
             checker,
             strengths=LONG_SAMPLE_STRENGTHS,
+            accept=accept,
         )
         if long_sampled is not None:
             extra += long_sampled[2]
@@ -1263,6 +1304,7 @@ def _best_sampled_flick(
     checker: _ShotChecker | None = None,
     *,
     strengths: Sequence[float] | None = None,
+    accept: Callable[[FlickOutcome], bool] | None = None,
 ) -> tuple[FlickPlan, FlickOutcome, int, int] | None:
     """Simulate exploratory flicks and return the best.
 
@@ -1278,6 +1320,9 @@ def _best_sampled_flick(
             these strengths instead of the usual ones. Used for the long
             reach pass that runs only when nothing better than a dead end
             exists.
+        accept: Decides whether a simulated flick may be used. By default
+            it must keep possession and leave a next contact; the kick-off
+            adds its own condition.
 
     Returns:
         tuple | None: The plan, its outcome, the number of flicks simulated
@@ -1318,7 +1363,12 @@ def _best_sampled_flick(
     for plan in candidates:
         outcome = simulate_plan(world, plan, touch_counts)
         tried += 1
-        if not outcome.keeps_possession or not outcome.next_contact_available:
+        usable = (
+            accept(outcome)
+            if accept is not None
+            else outcome.keeps_possession and outcome.next_contact_available
+        )
+        if not usable:
             continue
         key = _sampled_rank_key(plan, outcome, visited_ball_positions)
         if key is None:

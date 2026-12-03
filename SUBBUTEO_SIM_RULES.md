@@ -26,6 +26,11 @@ traditional tabletop play.
 - **Duration:** Two 15-minute halves in real time. The clock runs throughout:
   while pieces and the ball move, while the AI players decide, during the
   0.10-second response window, and during pauses between flicks.
+- **Time up:** When the clock reaches the end of a half (15:00 or 30:00),
+  it stops there and no new flick or block-flick starts. Anything still
+  moving plays out until it comes to rest, as a natural finish, but nothing
+  that happens meanwhile counts: a ball that goes in is not a goal. Then it
+  is half time or full time.
 - **Turn cycle:** The attacking player flicks and physics resolves until the
   attack settles. The defending player then has a 0.10-second response window
   to move one field piece with a block-flick. If the defender does not move a
@@ -76,6 +81,7 @@ Use these terms consistently in project discussions, documentation, and code:
 | Penalty-spot distance from goal line (default render) | 90 mm |
 | Ball radius | 11 mm |
 | Player-piece base (OO scale, 1:76) | 18.5 mm diameter (9.25 mm radius) |
+| Goalkeeper footprint (width across × thickness along the pitch) | 21 × 8 mm rectangle |
 | Side-wall coefficient of restitution | 0.65 recommended |
 
 The player-piece base is described as concave/rounded, allowing sliding,
@@ -86,8 +92,9 @@ profile dimensions or spin parameters are defined.
 
 For collision calculations, model the ball and field player pieces as circles
 using their specified radii. Model the goalkeeper with a rectangular footprint,
-not a circle. Do not assume that the 8 mm rendering thickness is its collision
-thickness.
+not a circle: 21 mm wide across the pitch and 8 mm thick along the pitch
+length. The collision footprint is the same size as the rendered goalkeeper,
+so the ball hits exactly what is drawn.
 
 ### Coordinates
 
@@ -101,6 +108,9 @@ across the width from `0` to `1`.
 - The opponent's shooting area is the final 280 mm of the pitch. If `L` is
   the playing-area length in millimeters, its normalized boundary is
   `X = 1 - 280 / L`. Reverse the X direction when evaluating the other team.
+- Changing ends at half time does not change a team's reference
+  orientation: `X = 0` is always the goal that team defends in the current
+  half.
 
 Convert normalized coordinates to pixels only at the rendering boundary.
 
@@ -160,7 +170,10 @@ information over the pitch:
   and dark-green numerals. Show time as `MM:SS`; keep numeric cells
   fixed-width/tabular so changing digits do not shift the layout. The design
   preview may show a static `15:00`; in a match view, display the time from
-  match state.
+  match state. The match timer counts up through the whole match, as on a
+  football broadcast: `00:00` to `15:00` in the first half and `15:00` to
+  `30:00` in the second. It holds at `15:00` or `30:00` while play runs out
+  after time is up.
 - **Typography:** Use Barlow Black for score and timer numerals and Barlow
   Condensed Medium for team labels. Team labels should be prominent but
   subordinate to the score numerals. Use the bundled fonts in `assets/fonts/`.
@@ -195,8 +208,10 @@ or gameplay rules.
   its team's same center and border colors. In the current top-down view, use
   an 8 mm thickness along the pitch length and a 21 mm width across the pitch.
   Inset the center color by 2.5 mm on each edge where space permits, matching
-  the player-piece border. This 8 mm thickness is a deliberate visual
-  compromise over the 6 mm reference thickness. For the demo setup, center
+  the player-piece border. This 8 mm thickness was chosen over the 6 mm
+  reference thickness so the goalkeeper shows clearly on screen, and the
+  collision footprint uses the same 8 mm (see "Pitch and physical
+  specifications"). For the demo setup, center
   each goalkeeper 22 mm inward from its own goal line.
 - **Scaling:** Convert all piece dimensions from millimeters using the same
   uniform pitch scale; render in screen pixels only at the drawing boundary.
@@ -241,11 +256,16 @@ and tactical resets. Positions below are approximate X line-positions.
 
 ### Defensive line templates
 
-- **Flat defensive wall:** Figures are spaced evenly across the defensive
-  shooting line at approximately `X = 280 / L`, where `L` is the playing-area
-  length in millimeters. For 11-a-side, place 10 field
+- **Flat defensive wall (line defence):** Figures are spaced evenly across
+  the defensive shooting line at approximately `X = 280 / L`, where `L` is
+  the playing-area length in millimeters. For 11-a-side, place 10 field
   figures across `Y = 0.10–0.90`; for 6- or 5-a-side, place 5 or 4 figures
-  across approximately `Y = 0.15–0.85`.
+  across approximately `Y = 0.15–0.85`. In modern competitive table
+  football this is the standard setup, usually called the **line
+  defence** (or "the line"): a dense wall across the pitch that blocks
+  clear shooting lanes and forces the attacker to pass precisely through
+  the gaps. Used as a kick-off formation, the whole line is moved just
+  out of the shooting area (see [Kick-off and restarts](#kick-off-and-restarts)).
 - **Forward arrow (wedge):** The central figure is furthest forward at
   approximately `(0.35, 0.50)`; figures step back toward the wings, around
   `X = 0.18`, `Y = 0.10/0.90`.
@@ -268,6 +288,7 @@ The following are field-figure counts; each team also has one goalkeeper.
 | 5-a-side | 1-2-1 (diamond) | 1 defender `0.18`, 2 midfielders at (`0.33`, `Y = 0.25/0.75`), 1 forward at (`0.48`, `Y = 0.50`) |
 | 5-a-side | 2-2 (square/box) | 2 defenders `0.20`, 2 forwards `0.45` |
 | 5-a-side | 3-0-1 (park the bus) | 3 defenders `0.16`, 1 forward `0.48` |
+| 5-a-side | 4-0 (line defence) | 4 figures in one line at the shooting line, `X = 280 / L`, evenly spread across `Y = 0.15–0.85` (the flat defensive wall above) |
 
 Where a template gives no `Y` positions for a line, space that line's figures
 evenly across the pitch width: for `n` figures in a line, place figure `k`
@@ -282,10 +303,20 @@ resets.
 ### First full match
 
 The first full match is **5-a-side** (one goalkeeper and four field figures
-per team), with both teams in the **2-2 (square/box)** formation and evenly
-spaced lines: defenders at `(0.20, 0.33)` and `(0.20, 0.67)`, forwards at
-`(0.45, 0.33)` and `(0.45, 0.67)`, in each team's own reference orientation.
-This choice is for testing and will be reviewed.
+per team), with both teams in the **4-0 line defence** by default: all four
+field figures in one line at the shooting line, at `Y = 0.15`, `0.38`,
+`0.62` and `0.85`, in each team's own reference orientation. Because the
+shooting line is the edge of the shooting area, the line starts each
+kick-off at `X = 0.25`, just outside it (see
+[Kick-off and restarts](#kick-off-and-restarts)). The **2-2
+(square/box)** formation remains available: defenders at `(0.20, 0.33)`
+and `(0.20, 0.67)` (starting kick-offs at `X = 0.25`), forwards at
+`(0.45, 0.33)` and `(0.45, 0.67)`. Both teams use the same formation for
+now; letting each player choose its formation from the established list
+is a later development. This choice is for testing and will be reviewed.
+
+The **demo match** offers the same two formations, chosen before the
+match for both teams, with the line defence as the default.
 
 ## Turn-taking and possession
 
@@ -422,14 +453,64 @@ touch counters reset to zero.
 ## Kick-off and restarts
 
 - Kick-off occurs at the start of each half and after every goal.
-- Place figures in their own halves using the active formation. Defenders
-  must remain outside the center circle (radius 120 mm).
+- **Coin toss:** Before a full match, a simulated coin toss decides which
+  team kicks off the first half and which end each team attacks in the
+  first half. The toss is seeded, so a match can be replayed exactly.
+- **Second half:** The team that did not kick off the first half kicks off
+  the second half.
+- **After a goal:** The team that conceded the goal kicks off.
+- **Changing ends:** Teams change ends at half time, so each team attacks
+  the other goal in the second half.
+- **Demo match:** The demonstration match view skips the coin toss: the
+  home team kicks off the first half, attacking left to right as seen on
+  screen, as in the training demo. The second-half, after-a-goal and
+  changing-ends rules above still apply.
+- Place figures in their own halves using the active formation, chosen
+  from the established formation list (see
+  [Formations and team setup](#formations-and-team-setup)); figures are
+  not placed freely. The defending team's figures must remain outside the
+  center circle (radius 120 mm).
 - At kick-off, goalkeeper pieces may occupy their own team's scoring area
   (shooting area). All field player pieces must be outside both teams'
   scoring areas.
-- The attacking player takes the first impulse flick from the center spot.
-  The ball may be passed backward into the attacker's own half to retain
-  possession; it does not have to enter the opponent's half on the first flick.
+- **Formation spots inside the shooting area:** If a formation template
+  places a field piece inside its own team's shooting area (for example
+  the 2-2 defenders at `X = 0.20`, 240 mm from their goal line), that piece
+  is moved straight up the pitch at kick-off until its center is 20 mm
+  beyond the shooting line (300 mm from its goal line, `X = 0.25` on the
+  default pitch), keeping its `Y`. Its whole base is then clear of the
+  line. The formation templates themselves are unchanged.
+- **The kick-off flick** (official FISTF table football rules): the
+  kicking player designates one figure, which flicks the stationary ball
+  from the center spot **completely over the halfway line into the
+  opponent's half**. The ball may not be played backward on the kick-off.
+- **The kick-off taker:** the kicking team's formation figure nearest the
+  ball. It is placed directly behind the ball, on the line through the
+  center spot along the pitch length, with a 2 mm gap between its base
+  and the ball, inside the center circle. Only the kicking team's taker
+  may be inside the circle.
+- **Closing the gap:** the rest of the taker's formation line is spread
+  out again with one figure fewer, so no large gap is left. The 4-0 line
+  defence becomes a line of three at `Y = 0.15`, `0.50` and `0.85`; in the
+  2-2 the remaining forward moves to `Y = 0.50`. Any kicking figure other
+  than the taker that would then stand inside the center circle is moved
+  straight back toward its own goal until it is 2 mm outside the circle,
+  keeping its `Y` (in the 2-2 the remaining forward ends at about
+  `X = 0.39`, directly behind the taker). The defending team keeps its
+  full formation.
+- **Completely over the halfway line:** once the kick-off flick has come
+  to rest, the whole ball must be in the opponent's half: its center at
+  least one ball radius (11 mm) past the halfway line.
+- **A failed kick-off:** if the ball does not end wholly in the opponent's
+  half, possession passes to the other team from the board as it is, as
+  for a missed flick. There is no retake.
+- **After the kick-off:** the kick-off flick counts as the taker's first
+  touch. Play then continues as normal: the taker or a teammate may play
+  the next flick, and the defending player has its block-flick response
+  window.
+- **The AI on the kick-off:** the kicking player considers only flicks by
+  the taker that end with the ball wholly in the opponent's half and keep
+  possession, checked by simulation like any other flick.
 - A ball contacting a touchline rebounds without changing possession.
 - A ball contacting a goal line rebounds. Possession transfers only when
   the ball's center projects onto the goal-line spans within both the penalty
@@ -683,8 +764,10 @@ turn controller.
   changes at once.
 - **Turn controller:** Touch counts, touch resets on a pass to a teammate, goal
   detection, fouls, and possession loss when a flick misses the ball, the
-  ball contacts an opposing piece, or play settles with possession
-  transferred; then the defender's response. It can end the sequence on a
+  ball contacts an opposing piece, play settles with possession
+  transferred, or a kick-off ends with the ball not wholly in the
+  opponent's half; then the defender's response. For a kick-off it is
+  told the taker, and only that piece may play the first flick. It can end the sequence on a
   loss (training) or hand the attack to the other team (match). It records
   how long each decision took (attacker and defender separately) and
   whether it used a planner candidate or a sampled fallback.
@@ -703,19 +786,57 @@ turn controller.
   against four (about 6 flicks per goal); every failed attack ends with
   the attacker stuck. These per-attack rates are diagnostics, not match
   targets: a full match aims at a realistic 2 to 8 goals in total.
+- **Match flow (headless):** A match between two equal AI players runs
+  without a window: the first 5-a-side match's four field pieces per team
+  in the 4-0 line defence by default, or in the 2-2 (even `Y` spacing),
+  any line inside the shooting area moved out of it at kick-off as
+  described under "Kick-off and restarts"; the kick-off routine (the
+  taker nearest the ball placed 2 mm behind it, its line closing the gap,
+  any other kicking figure kept out of the center circle; the AI plays
+  the kick-off only with the taker and only with flicks that leave the
+  whole ball in the opponent's half; a real kick-off that falls short
+  loses possession); the kick-off placement checks (including only the
+  taker inside the circle); the seeded coin toss (switched off for the demo match,
+  where home kicks off attacking left to right); kick-offs at the start of
+  each half and by the conceding team after a goal; two halves; time up
+  with play running out uncounted; half time and full time. Possession
+  passes between the teams as play goes on. The engine always works with
+  the home team attacking toward increasing `X`; changing ends at half
+  time changes only which way the match is drawn, because the rules are
+  the same at both ends. With a view, the match clock follows real time.
+  Headless, it counts the time played plus a fixed allowance per decision
+  (0.2 s per attacking decision, 0.05 s per defender response), so a
+  seeded match repeats exactly on any machine. A goal is followed by a
+  2-second pause, once the ball has stopped, before the kick-off.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
+- **Match view:** A window shows a demo match between the two equal AI
+  players. Before it starts, the formation for both teams is chosen (4-0
+  line defence, the default, or 2-2) and the half length: 1, 2, 5 or 15
+  minutes (default 2); the full match keeps its 15-minute halves. There
+  is no coin toss: home kicks off attacking left to right. The view shows
+  the pieces in team colours (with a ring on the piece to play), the
+  ball, the score bug, the timer counting up through the match, the
+  period, and a message line for kick-offs, goals, time up, half time,
+  full time, possession changes and fouls. In the second half the
+  picture is turned round, as if seen from the other side of the table.
+  The match can be paused, restarted, or left for the setup screen. Its
+  clock follows real time, so the AI's thinking time counts; the picture
+  still pauses briefly while the AI decides.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
-  and the ball against two draggable defenders who block-flick). ATTACK
-  VS DEFENCE counts how attacks end (goals, blocked by a defender,
-  missed, fouls, stuck, other) and how the defender responds
-  (block-flicks, closing moves, no move, illegal), shows the response
-  window, and rings the piece that block-flicked.
+  and the ball against two draggable defenders who block-flick). Each mode
+  has a MENU button (ESC also returns to the menu). ATTACK VS DEFENCE
+  counts how attacks end (goals, blocked by a defender, missed, fouls,
+  stuck, other) and how the defender responds (block-flicks, closing
+  moves, no move, illegal), shows the response window, and rings the
+  piece that block-flicked. With the ball on, the lower frame shows the
+  active figure's touch count only.
 
 ### Not yet implemented
 
 - **Goalkeeper behavior, spin and curl, and exact time-of-contact ordering
-  within a physics sub-step.**
+  within a physics sub-step.** The goalkeeper's 21 × 8 mm collision
+  footprint is decided but not yet built.
 - **Player traits:** Both AI players are equal. Per-player traits (for
   example intelligence and risk, rated 0 to 100) are a later stage, after a
   full match works; candidate traits are logged in
@@ -725,9 +846,19 @@ turn controller.
   piece's footprint. The attacker anticipates the defender's block-flick
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
-- **Match flow:** Kick-off, halves, the real-time match clock, formations
-  (including even `Y` spacing and the first 5-a-side 2-2 match), and restarts.
-  The demo shows only an attacking sequence, with or without defenders.
+- **Full match:** Planning without pausing the picture in the match
+  view, the goalkeeper, and a harness that reports results over many
+  seeded matches. With no goalkeeper yet, every kick-off is the same
+  board and the equal AI players are deterministic, so each kick-off
+  plays the same attack and usually scores; scores are far above the 2
+  to 8 goal target.
+- **Seeded flick variation (planned):** A small random error in the aim
+  and strength of every real flick, the same for both equal players, so
+  that play varies naturally. The AI will still plan as if its flicks
+  were perfect, and its simulated checks stay exact. Each match will have
+  its own seeded generator, so a seed replays the same match. To be built
+  after the goalkeeper, before the match harness; the attack harness keeps
+  it off by default. Traits will later set its size per team.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends
   with a `no_plan` outcome if no safe flick exists, because a stuck

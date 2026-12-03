@@ -19,6 +19,7 @@ from sim_ai_verify import (
     _rank_key,
     _sampled_rank_key,
     _select,
+    ball_wholly_in_opponent_half,
     has_next_contact,
     is_exposed,
     plan_verified_team_flick,
@@ -1213,6 +1214,62 @@ class DefenderLookaheadTests(unittest.TestCase):
 
         self.assertTrue(checker.cut_off(plan))
         self.assertFalse(checker.cut_off(plan))
+
+
+class KickOffVerifyTests(unittest.TestCase):
+    """The kick-off restrictions in verified planning (Q55)."""
+
+    def test_whole_ball_must_be_past_the_halfway_line(self) -> None:
+        """The ball's centre must be one radius past the line, per direction."""
+        margin = BALL_RADIUS_MM / 1200.0
+        self.assertTrue(ball_wholly_in_opponent_half(Vector2(0.5 + margin, 0.5), HOME))
+        self.assertFalse(ball_wholly_in_opponent_half(Vector2(0.5 + margin / 2, 0.5), HOME))
+        self.assertFalse(ball_wholly_in_opponent_half(Vector2(0.45, 0.5), HOME))
+        self.assertTrue(ball_wholly_in_opponent_half(Vector2(0.5 - margin, 0.5), AWAY))
+        self.assertFalse(ball_wholly_in_opponent_half(Vector2(0.55, 0.5), AWAY))
+
+    def test_only_the_taker_flicks_and_the_ball_crosses(self) -> None:
+        """A closer teammate is ignored; the chosen flick ends in the opponent's half."""
+        gap = (BALL_RADIUS_MM + PIECE_RADIUS_MM + 2.0) / 1200.0
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.5 - gap, 0.5)),
+                _piece("home-2", HOME, Vector2(0.5, 0.5 - 0.03)),
+                _piece("home-3", HOME, Vector2(0.25, 0.85)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        verified = plan_verified_team_flick(
+            world, HOME, {}, kick_off_piece_id="home-2"
+        )
+
+        self.assertIsNotNone(verified)
+        self.assertEqual(verified.plan.flicking_piece_id, "home-2")
+        self.assertTrue(
+            ball_wholly_in_opponent_half(verified.outcome.ball_position, HOME)
+        )
+
+    def test_away_kick_off_goes_toward_decreasing_x(self) -> None:
+        """The away taker's kick-off ends wholly in the home half."""
+        gap = (BALL_RADIUS_MM + PIECE_RADIUS_MM + 2.0) / 1200.0
+        world = _world(
+            [
+                _piece("away-2", AWAY, Vector2(0.5 + gap, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.75, 0.15)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        verified = plan_verified_team_flick(
+            world, AWAY, {}, kick_off_piece_id="away-2"
+        )
+
+        self.assertIsNotNone(verified)
+        self.assertEqual(verified.plan.flicking_piece_id, "away-2")
+        self.assertTrue(
+            ball_wholly_in_opponent_half(verified.outcome.ball_position, AWAY)
+        )
 
 
 if __name__ == "__main__":

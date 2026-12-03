@@ -535,5 +535,62 @@ class TurnControllerTests(unittest.TestCase):
             TurnController(world, "neutral")
 
 
+class KickOffControllerTests(unittest.TestCase):
+    """The controller's kick-off flick (Q55)."""
+
+    def _kick_off_world(self) -> PhysicsWorld:
+        """Return a world with a home taker 2 mm behind a centre-spot ball."""
+        gap = (BALL_RADIUS_MM + PIECE_RADIUS_MM + 2.0) / 1200.0
+        return _world(
+            [
+                _piece("home-1", HOME, Vector2(0.25, 0.15)),
+                _piece("home-2", HOME, Vector2(0.5 - gap, 0.5)),
+                _piece("home-3", HOME, Vector2(0.25, 0.85)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+    def test_taker_plays_the_kick_off_once(self) -> None:
+        """The first flick is the taker's; afterwards play is normal."""
+        world = self._kick_off_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+        controller.reset(HOME, kick_off_piece_id="home-2")
+        self.assertEqual(controller.active_piece_id, "home-2")
+
+        events = controller.update(STEP_SECONDS)
+
+        flicks = [event for event in events if event.kind == "flick"]
+        self.assertEqual(flicks[0].piece_id, "home-2")
+        self.assertIsNone(controller.kick_off_piece_id)
+        self.assertEqual(controller.touch_counts["home-2"], 1)
+
+    def test_ball_left_in_own_half_loses_possession(self) -> None:
+        """If the kick-off does not end wholly in the opponent's half, the ball goes over."""
+        world = self._kick_off_world()
+        world.pieces.append(_piece("away-1", AWAY, Vector2(0.75, 0.15)))
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=0.0, hand_over_on_loss=False
+        )
+        controller.reset(HOME, kick_off_piece_id="home-2")
+        controller.update(STEP_SECONDS)
+        for _ in range(MAX_UPDATES):
+            if "home-2" in world.last_ball_contacts:
+                break
+            controller.update(STEP_SECONDS)
+        world.ball.position = Vector2(0.45, 0.3)
+        world.ball.velocity = Vector2(0.0, 0.0)
+
+        events = _run_until_finished(controller)
+
+        losses = [event for event in events if event.kind == "possession_lost"]
+        self.assertEqual(losses[0].reason, "kick_off")
+        self.assertEqual(controller.outcome.reason, "kick_off")
+
+    def test_ordinary_reset_has_no_kick_off(self) -> None:
+        """Without a taker, nothing restricts the next flick."""
+        controller = TurnController(self._kick_off_world(), HOME)
+        self.assertIsNone(controller.kick_off_piece_id)
+
+
 if __name__ == "__main__":
     unittest.main()

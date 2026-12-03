@@ -1125,13 +1125,23 @@ def _distance_message(piece_mm: float, ball_mm: float) -> str:
     return f"Piece: {piece_mm:5.0f} mm | Ball: {ball_mm:5.0f} mm"
 
 
-def _distance_to_button_rect(field: pygame.Rect) -> pygame.Rect:
-    """Calculate the top-frame bounds for the contact-strength estimate button."""
+def _sandbox_menu_rect(field: pygame.Rect) -> pygame.Rect:
+    """Calculate the top-frame bounds of SANDBOX's MENU button.
+
+    It sits at the left of the upper frame, as in the other modes, with the
+    "Distance to" button to its right. ESC also returns to the menu.
+
+    Args:
+        field: Screen rectangle of the playing area.
+
+    Returns:
+        pygame.Rect: The button rectangle.
+    """
     frame_height = round(
         FRAME_BORDER_MM * field.width / RENDER_PITCH_LENGTH_MM
     )
     ui_scale = min(1.0, field.width / 700)
-    button_width = max(84, round(110 * ui_scale))
+    button_width = max(62, round(88 * ui_scale))
     button_height = min(30, max(22, frame_height - 8))
     return pygame.Rect(
         field.left + max(4, round(8 * ui_scale)),
@@ -1141,8 +1151,41 @@ def _distance_to_button_rect(field: pygame.Rect) -> pygame.Rect:
     )
 
 
-def _draw_hint(surface: pygame.Surface, field: pygame.Rect, message: str) -> None:
-    """Render the contact-estimate button and status in the upper frame."""
+def _distance_to_button_rect(field: pygame.Rect) -> pygame.Rect:
+    """Calculate the top-frame bounds for the contact-strength estimate button.
+
+    Args:
+        field: Screen rectangle of the playing area.
+
+    Returns:
+        pygame.Rect: The button rectangle, to the right of the MENU button.
+    """
+    menu_rect = _sandbox_menu_rect(field)
+    ui_scale = min(1.0, field.width / 700)
+    button_width = max(84, round(110 * ui_scale))
+    return pygame.Rect(
+        menu_rect.right + max(3, round(6 * ui_scale)),
+        menu_rect.top,
+        button_width,
+        menu_rect.height,
+    )
+
+
+def _draw_hint(
+    surface: pygame.Surface,
+    field: pygame.Rect,
+    message: str,
+    mouse_position: tuple[int, int] = (-1, -1),
+) -> None:
+    """Render SANDBOX's upper frame: MENU, "Distance to" and the status.
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        message: Status message shown to the right of the buttons.
+        mouse_position: Cursor position, for the MENU button's hover
+            highlight (as in the other modes).
+    """
     frame_height = round(
         FRAME_BORDER_MM * field.width / RENDER_PITCH_LENGTH_MM
     )
@@ -1151,6 +1194,15 @@ def _draw_hint(surface: pygame.Surface, field: pygame.Rect, message: str) -> Non
         str(UI_FONT_PATH),
         max(12, min(15, frame_height // 2)),
     )
+    menu_rect = _sandbox_menu_rect(field)
+    pygame.draw.rect(
+        surface,
+        BUTTON_ACTIVE_GREEN if menu_rect.collidepoint(mouse_position) else BUTTON_GREEN,
+        menu_rect,
+        border_radius=menu_rect.height // 2,
+    )
+    menu_label = button_font.render("MENU", True, TEXT_COLOR)
+    surface.blit(menu_label, menu_label.get_rect(center=menu_rect.center))
     pygame.draw.rect(
         surface,
         BUTTON_GREEN,
@@ -1318,8 +1370,26 @@ def _draw_defence_counters(
         left = chip.right + gap
 
 
-def _training_touch_control_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
-    """Calculate bounds for the training touch-limit controls."""
+def _training_touch_control_rects(
+    field: pygame.Rect,
+    ball_enabled: bool = False,
+) -> dict[str, pygame.Rect]:
+    """Calculate bounds for the touch controls in the lower frame.
+
+    Without the ball (MOVEMENT's target drill) the controls are a label,
+    "-" and "+" steppers and the touch limit between them. With the ball
+    on (MOVEMENT with the ball, ATTACK VS DEFENCE) the steppers do
+    nothing, so there are none: the active figure's touch count sits
+    straight after the label.
+
+    Args:
+        field: Screen rectangle of the playing area.
+        ball_enabled: Whether the ball is on.
+
+    Returns:
+        dict[str, pygame.Rect]: ``label`` and ``value`` rectangles, plus
+            ``minus`` and ``plus`` when the ball is off.
+    """
     frame_height = round(FRAME_BORDER_MM * field.width / RENDER_PITCH_LENGTH_MM)
     ui_scale = min(1.0, field.width / 650)
     center_y = field.bottom + frame_height // 2
@@ -1331,6 +1401,16 @@ def _training_touch_control_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
     left = field.left + max(5, round(8 * ui_scale))
     top = center_y - button_height // 2
     label_rect = pygame.Rect(left, top, label_width, button_height)
+    if ball_enabled:
+        return {
+            "label": label_rect,
+            "value": pygame.Rect(
+                label_rect.right + gap,
+                top,
+                value_width,
+                button_height,
+            ),
+        }
     minus_rect = pygame.Rect(
         label_rect.right + gap,
         top,
@@ -1366,16 +1446,31 @@ def _draw_training_touch_controls(
     ball_enabled: bool,
     piece_touches_used: int,
 ) -> dict[str, pygame.Rect]:
-    """Draw the touch limit or the active figure's ball-mode touch count."""
-    rects = _training_touch_control_rects(field)
+    """Draw the touch controls and the status message in the lower frame.
+
+    Without the ball this is the touch limit with its "-" and "+"
+    steppers; with the ball on it is only the active figure's touch
+    count, because the steppers would do nothing.
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        max_touches: The touch limit for the target drill.
+        message: Status message shown to the right of the controls.
+        enabled: Whether the steppers can be used (not while a run is on).
+        ball_enabled: Whether the ball is on.
+        piece_touches_used: Touches used by the active figure.
+
+    Returns:
+        dict[str, pygame.Rect]: The drawn control rectangles by key.
+    """
+    rects = _training_touch_control_rects(field, ball_enabled)
     font = pygame.font.Font(str(UI_FONT_PATH), 14)
     button_color = BUTTON_GREEN if enabled and not ball_enabled else (58, 86, 71)
     control_labels = (
         (
             ("label", "FIGURE"),
-            ("minus", "-"),
             ("value", f"{piece_touches_used}/3"),
-            ("plus", "+"),
         )
         if ball_enabled
         else (
@@ -1391,7 +1486,7 @@ def _draw_training_touch_controls(
         rendered_label = font.render(label, True, TEXT_COLOR)
         surface.blit(rendered_label, rendered_label.get_rect(center=rect.center))
 
-    message_left = rects["plus"].right + 10
+    message_left = max(rect.right for rect in rects.values()) + 10
     message_width = max(1, field.right - 8 - message_left)
     message_font_size = 14
     message_font = pygame.font.Font(str(UI_FONT_PATH), message_font_size)
@@ -1917,7 +2012,12 @@ def main() -> None:
                     flick_rect,
                     reset_rect,
                 ) = _control_rects(field)
-                if mode == FREE_PLAY_MODE and distance_button_rect.collidepoint(event.pos):
+                if mode == FREE_PLAY_MODE and _sandbox_menu_rect(field).collidepoint(event.pos):
+                    mode = MENU_MODE
+                    dragging_slider = False
+                    dragged_object = None
+                    hint_message = "Choose a mode"
+                elif mode == FREE_PLAY_MODE and distance_button_rect.collidepoint(event.pos):
                     estimate = estimate_contact_strength(world, "ai-piece")
                     if estimate.strength_percent is None:
                         hint_message = (
@@ -2191,7 +2291,7 @@ def main() -> None:
             field = draw_pitch(screen)
             _draw_ruler(screen, field)
             _draw_world(screen, field, world, target_position)
-            _draw_hint(screen, field, hint_message)
+            _draw_hint(screen, field, hint_message, mouse_position)
             _draw_controls(screen, field, strength, aim_mode)
             _draw_coordinates(screen, field, world, ball_enabled=True)
         else:
