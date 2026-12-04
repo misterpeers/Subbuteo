@@ -1,6 +1,8 @@
 """Focused tests for the headless attacking turn controller."""
 
+import time
 import unittest
+from concurrent.futures import Executor, Future
 from unittest.mock import patch
 
 from sim_ai_brain import FlickPlan
@@ -590,6 +592,179 @@ class KickOffControllerTests(unittest.TestCase):
         """Without a taker, nothing restricts the next flick."""
         controller = TurnController(self._kick_off_world(), HOME)
         self.assertIsNone(controller.kick_off_piece_id)
+
+
+class ManualExecutor(Executor):
+    """A worker that runs submitted jobs only when the test says so."""
+
+    def __init__(self) -> None:
+        """Start with no jobs."""
+        self.jobs: list = []
+
+    def submit(self, fn, /, *args, **kwargs) -> Future:
+        """Queue a job and return its future, not yet run."""
+        future: Future = Future()
+        self.jobs.append((future, fn, args, kwargs))
+        return future
+
+    def run_all(self) -> int:
+        """Run every queued job that was not cancelled; return how many ran."""
+        ran = 0
+        while self.jobs:
+            future, fn, args, kwargs = self.jobs.pop(0)
+            if future.set_running_or_notify_cancel():
+                future.set_result(fn(*args, **kwargs))
+                ran += 1
+        return ran
+
+
+def _signature(events: list) -> list[tuple]:
+    """Reduce events to what was decided, without timing."""
+    return [
+        (
+            event.kind,
+            event.team,
+            event.piece_id,
+            event.reason,
+            event.plan,
+            event.block,
+        )
+        for event in events
+    ]
+
+
+def _board(world: PhysicsWorld) -> list[tuple]:
+    """Return every body's id and position."""
+    return [(body.body_id, body.position) for body in [*world.pieces, world.ball]]
+
+
+class BackgroundPlanningTests(unittest.TestCase):
+    """Step 5.4: planning in a worker gives the same play as in step."""
+
+    def _controller(
+        self,
+        seed: int,
+        executor: Executor | None = None,
+        *,
+        pieces: int = 3,
+        defenders: int = 2,
+        **kwargs,
+    ):
+        """Build a controller for a seeded scenario (3 v 2 by default)."""
+        setup = random_setup(seed, piece_count=pieces, defender_count=defenders)
+        return TurnController(
+            build_world(setup),
+            setup.team,
+            planning_executor=executor,
+            **kwargs,
+        )
+
+    def test_same_play_as_planning_in_step(self) -> None:
+        """Attacks, block-flicks and stuck moves match exactly, flick by flick.
+
+        3 v 2 seeds 0 and 7 score; seed 2 ends stuck with no legal move;
+        4 v 4 seed 1 ends with a stuck attacker's move.
+        """
+        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (1, 4, 4)):
+            with self.subTest(seed=seed, pieces=pieces, defenders=defenders):
+                sizes = {"pieces": pieces, "defenders": defenders}
+                in_step = self._controller(seed, **sizes)
+                expected = _run_until_finished(in_step)
+                if seed == 1:
+                    self.assertIn("stuck_move", [e.kind for e in expected])
+                executor = ManualExecutor()
+                background = self._controller(
+                    seed, executor, background_planning=True, **sizes
+                )
+                events = []
+                for _ in range(MAX_UPDATES * 2):
+                    events.extend(background.update(STEP_SECONDS))
+                    executor.run_all()
+                    if background.finished:
+                        break
+                self.assertTrue(background.finished)
+                self.assertEqual(_signature(events), _signature(expected))
+                self.assertEqual(_board(background.world), _board(in_step.world))
+                self.assertEqual(
+                    background.decision_stats.decisions,
+                    in_step.decision_stats.decisions,
+                )
+                self.assertEqual(
+                    background.block_stats.decisions,
+                    in_step.block_stats.decisions,
+                )
+
+    def test_board_waits_while_the_plan_is_made(self) -> None:
+        """Nothing moves and no flick starts until the worker has finished."""
+        executor = ManualExecutor()
+        controller = self._controller(0, executor, background_planning=True)
+        self.assertEqual(controller.update(STEP_SECONDS), [])
+        self.assertTrue(controller.planning)
+        board = _board(controller.world)
+        for _ in range(30):
+            self.assertEqual(controller.update(STEP_SECONDS), [])
+        self.assertEqual(_board(controller.world), board)
+        self.assertEqual(controller.decision_stats.decisions, 0)
+        self.assertEqual(executor.run_all(), 1)
+        events = controller.update(STEP_SECONDS)
+        self.assertEqual([event.kind for event in events], ["flick"])
+        self.assertFalse(controller.planning)
+        self.assertEqual(controller.decision_stats.decisions, 1)
+
+    def test_reset_drops_a_plan_in_progress(self) -> None:
+        """A plan still being made when play is reset is never used."""
+        executor = ManualExecutor()
+        controller = self._controller(0, executor, background_planning=True)
+        controller.update(STEP_SECONDS)
+        self.assertTrue(controller.planning)
+        dropped = executor.jobs[0][0]
+        controller.reset(AWAY)
+        self.assertFalse(controller.planning)
+        self.assertTrue(dropped.cancelled())
+        self.assertEqual(executor.run_all(), 0)
+        self.assertEqual(controller.decision_stats.decisions, 0)
+
+    def test_plan_finishing_after_reset_is_ignored(self) -> None:
+        """A plan that was already running when play was reset is ignored."""
+        executor = ManualExecutor()
+        controller = self._controller(0, executor, background_planning=True)
+        controller.update(STEP_SECONDS)
+        future, fn, args, kwargs = executor.jobs.pop(0)
+        future.set_running_or_notify_cancel()
+        controller.reset()
+        future.set_result(fn(*args, **kwargs))
+        board = _board(controller.world)
+        events = controller.update(STEP_SECONDS)
+        self.assertEqual(events, [])
+        self.assertEqual(_board(controller.world), board)
+        self.assertEqual(controller.decision_stats.decisions, 0)
+        self.assertTrue(controller.planning)
+
+    def test_real_worker_thread_and_close(self) -> None:
+        """With its own thread the controller finishes the attack, then closes."""
+        controller = self._controller(0, background_planning=True)
+        in_step = self._controller(0)
+        expected = _run_until_finished(in_step)
+        events = []
+        deadline = time.perf_counter() + 60.0
+        while not controller.finished and time.perf_counter() < deadline:
+            events.extend(controller.update(STEP_SECONDS))
+            if controller.planning:
+                time.sleep(0.001)
+        self.assertTrue(controller.finished)
+        self.assertEqual(_signature(events), _signature(expected))
+        controller.close()
+        controller.close()
+        self.assertFalse(controller.planning)
+
+    def test_in_step_is_the_default(self) -> None:
+        """Without the setting, nothing is handed to a worker."""
+        executor = ManualExecutor()
+        controller = self._controller(0, executor)
+        controller.update(STEP_SECONDS)
+        self.assertFalse(controller.planning)
+        self.assertEqual(executor.jobs, [])
+        self.assertEqual(controller.decision_stats.decisions, 1)
 
 
 if __name__ == "__main__":

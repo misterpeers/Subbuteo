@@ -14,6 +14,10 @@ GOAL_DEPTH_MM = 60.0
 PENALTY_AREA_WIDTH_MM = 390.0
 GOAL_AREA_WIDTH_MM = 240.0
 SHOOTING_AREA_DEPTH_MM = 280.0
+GOALKEEPER_WIDTH_MM = 21.0
+GOALKEEPER_DEPTH_MM = 8.0
+GOALKEEPER_LINE_OFFSET_MM = 22.0
+GOALKEEPER_MASS = 30.0
 WALL_RESTITUTION = 0.65
 PIECE_RESTITUTION = 0.6
 NET_RESTITUTION = 0.3
@@ -114,7 +118,14 @@ class Vector2:
 
 @dataclass
 class Body:
-    """A circular physical body whose position is normalized to the pitch."""
+    """A physical body whose position is normalized to the pitch.
+
+    Most bodies are circles of ``radius_mm``. A goalkeeper is an axis-aligned
+    rectangle: ``half_length_mm`` (along the pitch length, X) and
+    ``half_width_mm`` (across it, Y) give its half-extents, and
+    ``radius_mm`` is then its bounding radius, used only for quick
+    rejection and the field boundaries.
+    """
 
     body_id: str
     position: Vector2
@@ -125,6 +136,13 @@ class Body:
     movable: bool = True
     kind: str = "piece"
     friction_mm_s2: float = PIECE_FRICTION_MM_S2
+    half_length_mm: float | None = None
+    half_width_mm: float | None = None
+
+    @property
+    def is_rectangle(self) -> bool:
+        """Return whether the body is a rectangle (a goalkeeper)."""
+        return self.half_length_mm is not None
 
     @property
     def position_mm(self) -> Vector2:
@@ -133,6 +151,110 @@ class Body:
             self.position.x * PITCH_LENGTH_MM,
             self.position.y * PITCH_WIDTH_MM,
         )
+
+
+def goalkeeper_body(team: str, y: float = 0.5) -> Body:
+    """Create a team's goalkeeper in front of the goal it defends.
+
+    In the engine frame home defends ``X = 0`` and away ``X = 1``. The
+    keeper is a 21 x 8 mm rectangle (Q11) on its rod, centred
+    ``GOALKEEPER_LINE_OFFSET_MM`` (22 mm) out from its goal line. It cannot
+    be flicked or pushed (``movable=False``); it moves only by sliding on
+    its rod (``sim_ai_defence``).
+
+    Args:
+        team: ``HOME`` or ``AWAY``.
+        y: Normalized position across the pitch; the goal centre by default.
+
+    Returns:
+        Body: The goalkeeper, with id ``"<team>-goalkeeper"``.
+
+    Raises:
+        ValueError: If the team is unknown.
+    """
+    offset = GOALKEEPER_LINE_OFFSET_MM / PITCH_LENGTH_MM
+    if team == HOME:
+        x = offset
+    elif team == AWAY:
+        x = 1.0 - offset
+    else:
+        raise ValueError(f"Unknown team: {team}")
+    half_length = GOALKEEPER_DEPTH_MM / 2.0
+    half_width = GOALKEEPER_WIDTH_MM / 2.0
+    return Body(
+        body_id=f"{team}-goalkeeper",
+        position=Vector2(x, y),
+        radius_mm=hypot(half_length, half_width),
+        mass=GOALKEEPER_MASS,
+        team=team,
+        movable=False,
+        kind="goalkeeper",
+        half_length_mm=half_length,
+        half_width_mm=half_width,
+    )
+
+
+def _rectangle_contact(
+    rectangle: Body,
+    circle: Body,
+) -> tuple[float, float, float] | None:
+    """Return how a circle overlaps a rectangle, if it does.
+
+    The nearest point of the rectangle to the circle's centre gives the
+    contact normal, so a face rebounds straight back and a corner
+    diagonally. A centre inside the rectangle is pushed out through the
+    nearest face.
+
+    Args:
+        rectangle: A rectangular body.
+        circle: A circular body.
+
+    Returns:
+        tuple[float, float, float] | None: The unit normal pointing from
+        the rectangle toward the circle (x, y) and the overlap in mm, or
+        ``None`` if they do not overlap.
+    """
+    half_x = rectangle.half_length_mm or 0.0
+    half_y = rectangle.half_width_mm or 0.0
+    radius = circle.radius_mm
+    offset_x = (circle.position.x - rectangle.position.x) * PITCH_LENGTH_MM
+    if offset_x >= half_x + radius or -offset_x >= half_x + radius:
+        return None
+    offset_y = (circle.position.y - rectangle.position.y) * PITCH_WIDTH_MM
+    if offset_y >= half_y + radius or -offset_y >= half_y + radius:
+        return None
+    nearest_x = max(-half_x, min(half_x, offset_x))
+    nearest_y = max(-half_y, min(half_y, offset_y))
+    gap_x = offset_x - nearest_x
+    gap_y = offset_y - nearest_y
+    distance = hypot(gap_x, gap_y)
+    if distance > 0.0:
+        if distance >= radius:
+            return None
+        return gap_x / distance, gap_y / distance, radius - distance
+    inside_x = half_x - abs(offset_x)
+    inside_y = half_y - abs(offset_y)
+    if inside_x <= inside_y:
+        return (1.0 if offset_x >= 0.0 else -1.0), 0.0, inside_x + radius
+    return 0.0, (1.0 if offset_y >= 0.0 else -1.0), inside_y + radius
+
+
+def bodies_overlap(first: Body, second: Body) -> bool:
+    """Return whether two bodies overlap, whatever their shapes.
+
+    Args:
+        first: One body.
+        second: The other body.
+
+    Returns:
+        bool: ``True`` if they overlap. Two rectangles never do (there are
+        only the two goalkeepers, at opposite ends).
+    """
+    if first.is_rectangle:
+        return not second.is_rectangle and _rectangle_contact(first, second) is not None
+    if second.is_rectangle:
+        return _rectangle_contact(second, first) is not None
+    return _circles_overlap(first, second)
 
 
 def _circles_overlap(first: Body, second: Body) -> bool:
@@ -298,28 +420,7 @@ class PhysicsWorld:
                 )
             )
 
-        pieces.extend(
-            (
-                Body(
-                    body_id="home-goalkeeper",
-                    position=Vector2(22.0 / PITCH_LENGTH_MM, 0.5),
-                    radius_mm=10.5,
-                    mass=30.0,
-                    team=HOME,
-                    movable=False,
-                    kind="goalkeeper",
-                ),
-                Body(
-                    body_id="away-goalkeeper",
-                    position=Vector2(1.0 - 22.0 / PITCH_LENGTH_MM, 0.5),
-                    radius_mm=10.5,
-                    mass=30.0,
-                    team=AWAY,
-                    movable=False,
-                    kind="goalkeeper",
-                ),
-            )
-        )
+        pieces.extend((goalkeeper_body(HOME), goalkeeper_body(AWAY)))
         ball = Body(
             body_id="ball",
             position=Vector2(0.5, 0.5),
@@ -532,7 +633,7 @@ class PhysicsWorld:
                             time_s, first.body_id, second.body_id, "piece"
                         )
                     )
-            if _circles_overlap(first, ball):
+            if bodies_overlap(first, ball):
                 self.last_ball_contacts.add(first.body_id)
                 step_contacts.append(
                     ContactEvent(time_s, first.body_id, ball.body_id, "ball")
@@ -595,6 +696,8 @@ class PhysicsWorld:
         Returns:
             bool: Whether the two bodies were overlapping.
         """
+        if first.is_rectangle or second.is_rectangle:
+            return PhysicsWorld._resolve_rectangle_collision(first, second)
         minimum_distance = first.radius_mm + second.radius_mm
         first_x = first.position.x * PITCH_LENGTH_MM
         second_x = second.position.x * PITCH_LENGTH_MM
@@ -646,6 +749,62 @@ class PhysicsWorld:
 
         restitution = PIECE_RESTITUTION
         impulse = -(1.0 + restitution) * speed_along_normal / inverse_total
+        impulse_vector = normal * impulse
+        if first.movable:
+            first.velocity = first.velocity + impulse_vector * inverse_first
+        if second.movable:
+            second.velocity = second.velocity - impulse_vector * inverse_second
+        return True
+
+    @staticmethod
+    def _resolve_rectangle_collision(first: Body, second: Body) -> bool:
+        """Separate a circle from a rectangle and apply a restitution impulse.
+
+        Uses the same mass split and ``PIECE_RESTITUTION`` as two circles.
+        The goalkeeper is not movable, so the circle takes all of it.
+
+        Args:
+            first: One body.
+            second: The other body; exactly one of the two is a rectangle
+                (two rectangles never touch).
+
+        Returns:
+            bool: Whether the two bodies were overlapping.
+        """
+        if first.is_rectangle and second.is_rectangle:
+            return False
+        if first.is_rectangle:
+            contact = _rectangle_contact(first, second)
+            if contact is None:
+                return False
+            # Normal from the rectangle (first) toward the circle (second);
+            # the circle path below wants it from second toward first.
+            normal = Vector2(-contact[0], -contact[1])
+        else:
+            contact = _rectangle_contact(second, first)
+            if contact is None:
+                return False
+            normal = Vector2(contact[0], contact[1])
+        overlap = contact[2]
+        inverse_first = 1.0 / first.mass if first.movable else 0.0
+        inverse_second = 1.0 / second.mass if second.movable else 0.0
+        inverse_total = inverse_first + inverse_second
+        if inverse_total == 0:
+            return True
+        first_shift = normal * (overlap * inverse_first / inverse_total)
+        second_shift = normal * (overlap * inverse_second / inverse_total)
+        first.position = Vector2(
+            first.position.x + first_shift.x / PITCH_LENGTH_MM,
+            first.position.y + first_shift.y / PITCH_WIDTH_MM,
+        )
+        second.position = Vector2(
+            second.position.x - second_shift.x / PITCH_LENGTH_MM,
+            second.position.y - second_shift.y / PITCH_WIDTH_MM,
+        )
+        speed_along_normal = (first.velocity - second.velocity).dot(normal)
+        if speed_along_normal >= 0:
+            return True
+        impulse = -(1.0 + PIECE_RESTITUTION) * speed_along_normal / inverse_total
         impulse_vector = normal * impulse
         if first.movable:
             first.velocity = first.velocity + impulse_vector * inverse_first

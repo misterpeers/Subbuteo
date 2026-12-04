@@ -15,12 +15,18 @@ from sim_ai_brain import (
     Obstacle,
     bank_pass_candidates,
     block_flick_cap,
+    opposing_goalkeeper_obstacles,
     opposing_piece_circles,
     plan_team_flick_candidates,
     progress_steps,
     sample_flick_candidates,
 )
-from sim_ai_defence import play_block_flick, plan_defender_block
+from sim_ai_defence import (
+    apply_goalkeeper_move,
+    plan_defender_block,
+    plan_goalkeeper_move,
+    play_block_flick,
+)
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_fouls import FoulTracker
 from sim_physics import (
@@ -232,6 +238,13 @@ def _path_is_blocked(
     start_x, start_y = _to_mm(piece.position)
     other_x, other_y = _to_mm(other.position)
     end_x, end_y = contact_point
+    if other.is_rectangle:
+        return _segment_box_distance_mm(
+            (start_x, start_y),
+            (end_x, end_y),
+            (other_x, other_y),
+            (other.half_length_mm or 0.0, other.half_width_mm or 0.0),
+        ) < piece.radius_mm
     delta_x, delta_y = end_x - start_x, end_y - start_y
     length_squared = delta_x * delta_x + delta_y * delta_y
     if length_squared == 0.0:
@@ -252,6 +265,90 @@ def _path_is_blocked(
     nearest_y = start_y + fraction * delta_y
     distance = sqrt((other_x - nearest_x) ** 2 + (other_y - nearest_y) ** 2)
     return distance < piece.radius_mm + other.radius_mm
+
+
+def _point_segment_distance_mm(
+    point: tuple[float, float],
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> float:
+    """Return the distance from a point to a segment, in millimetres."""
+    delta_x, delta_y = end[0] - start[0], end[1] - start[1]
+    length_squared = delta_x * delta_x + delta_y * delta_y
+    fraction = 0.0
+    if length_squared > 0.0:
+        fraction = max(
+            0.0,
+            min(
+                1.0,
+                (
+                    (point[0] - start[0]) * delta_x
+                    + (point[1] - start[1]) * delta_y
+                )
+                / length_squared,
+            ),
+        )
+    return sqrt(
+        (point[0] - start[0] - fraction * delta_x) ** 2
+        + (point[1] - start[1] - fraction * delta_y) ** 2
+    )
+
+
+def _segment_box_distance_mm(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    centre: tuple[float, float],
+    half: tuple[float, float],
+) -> float:
+    """Return the distance between a segment and an axis-aligned box.
+
+    Zero if the segment enters the box; otherwise the smaller of the
+    endpoints' distances to the box and the box corners' distances to the
+    segment, which is exact for a segment and a convex box.
+
+    Args:
+        start: Segment start (mm).
+        end: Segment end (mm).
+        centre: Box centre (mm).
+        half: Box half-extents along X and Y (mm).
+
+    Returns:
+        float: The distance in millimetres.
+    """
+    low = (centre[0] - half[0], centre[1] - half[1])
+    high = (centre[0] + half[0], centre[1] + half[1])
+    entry, leave = 0.0, 1.0
+    for axis in (0, 1):
+        delta = end[axis] - start[axis]
+        if delta == 0.0:
+            if not low[axis] <= start[axis] <= high[axis]:
+                entry, leave = 1.0, 0.0
+                break
+            continue
+        near = (low[axis] - start[axis]) / delta
+        far = (high[axis] - start[axis]) / delta
+        if near > far:
+            near, far = far, near
+        entry, leave = max(entry, near), min(leave, far)
+    if entry <= leave:
+        return 0.0
+
+    def to_box(point: tuple[float, float]) -> float:
+        gap_x = max(low[0] - point[0], 0.0, point[0] - high[0])
+        gap_y = max(low[1] - point[1], 0.0, point[1] - high[1])
+        return sqrt(gap_x * gap_x + gap_y * gap_y)
+
+    corners = (
+        (low[0], low[1]),
+        (low[0], high[1]),
+        (high[0], low[1]),
+        (high[0], high[1]),
+    )
+    return min(
+        to_box(start),
+        to_box(end),
+        *(_point_segment_distance_mm(corner, start, end) for corner in corners),
+    )
 
 
 def _within_flick_range(piece: Body, ball: Body) -> bool:
@@ -874,7 +971,9 @@ def plan_verified_team_flick(
     simulated, weakest first, and they are ranked like any other pass. There
     are no bank shots (Q31).
     The planner sees the opposing team's field pieces as circles
-    (``opposing_piece_circles``, step 3.5), so it does not propose flicks
+    (``opposing_piece_circles``, step 3.5) and its goalkeeper as a
+    rectangle (``opposing_goalkeeper_obstacles``, step 5.5), so it does
+    not propose flicks
     through them; simulation still has the final say.
     Exploratory flicks can find forward, sideways or backward moves the
     planner does not propose. If nothing better than a dead end exists, the
@@ -934,6 +1033,7 @@ def plan_verified_team_flick(
     planning_obstacles = [
         *(obstacles or []),
         *opposing_piece_circles(world.pieces, team),
+        *opposing_goalkeeper_obstacles(world.pieces, team),
     ]
     candidates = plan_team_flick_candidates(
         [
@@ -1105,8 +1205,9 @@ class _ShotChecker:
 
         Returns:
             bool: ``True`` if, after the flick and the defender's legal
-                block-flick (or closing move), no attacking piece with
-                touches left has a clear, in-range path to the ball.
+                block-flick (or closing move) and its goalkeeper's slide, no
+                attacking piece with touches left has a clear, in-range path
+                to the ball.
                 ``False`` when the check is off, its budget is spent, the
                 defence has no field pieces or no legal move, or its move
                 would be illegal (and so undone).
@@ -1140,6 +1241,9 @@ class _ShotChecker:
         self.simulated += block.simulations
         if not play_block_flick(trial, block, self._team):
             return False
+        keeper_move = plan_goalkeeper_move(trial, defending_team)
+        if keeper_move is not None:
+            apply_goalkeeper_move(trial, keeper_move)
         next_ids = [
             body.body_id
             for body in trial.pieces

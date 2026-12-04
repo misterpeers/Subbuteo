@@ -12,17 +12,36 @@ defending team has field pieces, the defender gets its response window and
 makes one block-flick, which is resolved to rest and checked; then the next
 attacking flick follows. A stuck attacker (no flick survives) makes a
 block-flick style move instead and loses possession.
+
+Goalkeeper (step 5.5): after the defender's response settles (a
+block-flick, an undone one, or no move), the defending goalkeeper slides
+along its rod (``plan_goalkeeper_move``) at ``GOALKEEPER_SPEED_MM_S``; the
+next attacking flick waits for it. A ball touching the opposing goalkeeper
+is a save: possession is lost with reason ``save``.
+
+Background planning (step 5.4): with ``background_planning`` set, each
+decision (the attacking flick, with the stuck attacker's move if needed, and
+the defender's block-flick) is planned on a copy of the settled board in a
+worker thread, so a view keeps drawing while the AI thinks. The board does
+not move meanwhile, and the planners are deterministic, so the plan is the
+one the controller would have made in step; only the time it takes differs.
+``reset`` drops a plan that is still being made. Headless runs keep the
+default, planning in step, so seeded results stay exact.
 """
 
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from time import perf_counter
-from typing import Literal
+from typing import Callable, Literal
 
 from sim_ai_brain import FlickPlan, Obstacle, plan_team_flick
 from sim_ai_defence import (
+    GOALKEEPER_SPEED_MM_S,
     BlockPlan,
+    GoalkeeperMove,
     apply_block_flick,
     plan_defender_block,
+    plan_goalkeeper_move,
     plan_stuck_attacker_move,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
@@ -58,6 +77,7 @@ TurnEventKind = Literal[
     "block_illegal",
     "block_none",
     "stuck_move",
+    "goalkeeper_move",
 ]
 PossessionLossReason = Literal[
     "missed_flick",
@@ -68,6 +88,7 @@ PossessionLossReason = Literal[
     "smashing",
     "stuck",
     "kick_off",
+    "save",
 ]
 
 
@@ -93,6 +114,11 @@ class TurnEvent:
             ball in the opponent's half (rules, "Kick-off and restarts").
         block: The block-flick, for ``block_flick`` and ``stuck_move``
             events.
+        goalkeeper: The goalkeeper's slide, for ``goalkeeper_move`` events
+            (team: the defending team).
+
+    ``possession_lost`` with reason ``save`` means the ball touched the
+    opposing goalkeeper first among the opponents.
     """
 
     kind: TurnEventKind
@@ -101,6 +127,7 @@ class TurnEvent:
     plan: FlickPlan | None = None
     reason: PossessionLossReason | None = None
     block: BlockPlan | None = None
+    goalkeeper: GoalkeeperMove | None = None
 
 
 @dataclass
@@ -121,6 +148,110 @@ class _BlockInProgress:
     protected_ids: set[str]
     stuck_move: bool = False
     illegal: bool = False
+
+
+@dataclass(frozen=True)
+class _AttackDecision:
+    """The result of planning an attacking flick.
+
+    Attributes:
+        plan: The flick to play, or ``None`` if no usable flick exists.
+        source: ``"planned"``, ``"sampled"`` or ``"none"``, for the stats.
+        stuck_move: When no flick exists and the defence is active, the stuck
+            attacker's block-flick style move (``None`` if it has none).
+        stuck_planned: Whether ``stuck_move`` was planned with the decision
+            (background planning); otherwise the controller plans it itself.
+    """
+
+    plan: FlickPlan | None
+    source: str
+    stuck_move: BlockPlan | None = None
+    stuck_planned: bool = False
+
+
+def _decide_attack(
+    world: PhysicsWorld,
+    team: str,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle],
+    ball_stops: list[Vector2],
+    kick_off_piece_id: str | None,
+    verify_flicks: bool,
+    plan_stuck_move: bool,
+) -> _AttackDecision:
+    """Plan an attacking flick on a settled board.
+
+    Runs in step or on the background worker; it reads ``world`` and its
+    arguments and changes nothing the controller owns.
+
+    Args:
+        world: The settled board (a copy when planning in the background).
+        team: The attacking team.
+        touch_counts: Touches used by each piece.
+        obstacles: Areas the planner should avoid.
+        ball_stops: Where the ball stood before each flick of the attack,
+            including now (the loop guard).
+        kick_off_piece_id: The kick-off taker if this is the kick-off.
+        verify_flicks: Whether to simulate candidates first.
+        plan_stuck_move: Whether to plan the stuck attacker's move too when
+            no flick exists.
+
+    Returns:
+        _AttackDecision: The flick, its source, and the stuck move if planned.
+    """
+    source = "planned"
+    if verify_flicks:
+        verified = plan_verified_team_flick(
+            world,
+            team,
+            touch_counts,
+            obstacles,
+            visited_ball_positions=ball_stops,
+            kick_off_piece_id=kick_off_piece_id,
+        )
+        plan = verified.plan if verified is not None else None
+        if verified is not None:
+            source = verified.source
+    else:
+        plan = plan_team_flick(
+            [
+                (
+                    piece.body_id,
+                    piece.position,
+                    touch_counts.get(piece.body_id, 0),
+                )
+                for piece in world.pieces
+                if piece.team == team
+                and piece.movable
+                and piece.kind == "piece"
+                and (kick_off_piece_id is None or piece.body_id == kick_off_piece_id)
+            ],
+            world.ball.position,
+            obstacles,
+            attack_direction=attack_direction(team),
+        )
+    if plan is not None and plan.flicking_piece_id is not None:
+        return _AttackDecision(plan, source)
+    if not plan_stuck_move:
+        return _AttackDecision(plan, source)
+    move = plan_stuck_attacker_move(world, team, opposing_team(team))
+    return _AttackDecision(plan, source, move, stuck_planned=True)
+
+
+@dataclass
+class _PlanningJob:
+    """A decision being planned in the background.
+
+    Attributes:
+        future: The worker's result.
+        started: ``perf_counter`` time when the job was handed over.
+        finish: Called with the result and the time taken, on the
+            controller's own thread, once the result is ready.
+    """
+
+    future: Future
+    started: float
+    finish: Callable[[object, float, list["TurnEvent"]], None]
 
 
 @dataclass
@@ -188,6 +319,8 @@ class TurnController:
         hand_over_on_loss: bool = False,
         verify_flicks: bool = True,
         defender_responds: bool = True,
+        background_planning: bool = False,
+        planning_executor: Executor | None = None,
     ) -> None:
         """Create a controller and start an attack for the given team.
 
@@ -209,6 +342,13 @@ class TurnController:
                 pieces block-flick and a stuck attacker makes its move. When
                 ``False``, opposing pieces stay where they are (the harness's
                 static blockers) and a stuck attack ends with ``no_plan``.
+            background_planning: When ``True``, decisions are planned on a
+                copy of the board in a worker thread and ``update`` returns
+                while they run (step 5.4, for a view). When ``False`` (the
+                default, and the harness), they are planned in step.
+            planning_executor: The worker to use for background planning.
+                ``None`` creates a single-thread pool owned by the
+                controller (shut down by ``close``). Tests pass their own.
 
         Raises:
             ValueError: If a delay is negative or the team is unknown.
@@ -216,6 +356,14 @@ class TurnController:
         if flick_delay_seconds < 0.0 or response_window_seconds < 0.0:
             raise ValueError("Delays must not be negative.")
         attack_direction(attacking_team)
+        self.background_planning = background_planning
+        self._owns_executor = background_planning and planning_executor is None
+        self._executor: Executor | None = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="planner")
+            if self._owns_executor
+            else planning_executor
+        )
+        self._planning: _PlanningJob | None = None
         self.world = world
         self.flick_delay_seconds = flick_delay_seconds
         self.response_window_seconds = response_window_seconds
@@ -224,6 +372,7 @@ class TurnController:
         self.defender_responds = defender_responds
         self.decision_stats = DecisionStats()
         self.block_stats = DecisionStats()
+        self.saves: dict[str, int] = {}
         self.attacking_team = attacking_team
         self.reset(attacking_team)
 
@@ -260,6 +409,41 @@ class TurnController:
         """
         return self._block.plan.piece_id if self._block is not None else None
 
+    @property
+    def goalkeeper_moving(self) -> bool:
+        """Return whether the defending goalkeeper is sliding on its rod."""
+        return self._keeper_slide is not None
+
+    @property
+    def planning(self) -> bool:
+        """Return whether a decision is being planned in the background.
+
+        Returns:
+            bool: ``True`` from handing a decision to the worker until its
+            result has been used (or dropped by ``reset``).
+        """
+        return self._planning is not None
+
+    def close(self) -> None:
+        """Drop any background plan and shut down a worker this controller owns.
+
+        Safe to call more than once. A plan already running finishes in its
+        thread and is ignored.
+
+        Side effects:
+            Shuts down the controller's own thread pool without waiting.
+        """
+        self._drop_planning()
+        if self._owns_executor and self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
+
+    def _drop_planning(self) -> None:
+        """Forget a background plan; cancel it if it has not started."""
+        if self._planning is not None:
+            self._planning.future.cancel()
+            self._planning = None
+
     def attacking_pieces(self) -> list[Body]:
         """Return the flickable field pieces of the attacking team."""
         return [
@@ -293,7 +477,8 @@ class TurnController:
     ) -> None:
         """Clear all sequence state and give possession to a team.
 
-        Piece and ball positions are left as they are.
+        Piece and ball positions are left as they are. A decision still
+        being planned in the background is dropped and never played.
 
         Args:
             attacking_team: The team to attack; defaults to the current one.
@@ -309,6 +494,7 @@ class TurnController:
         if attacking_team is not None:
             attack_direction(attacking_team)
             self.attacking_team = attacking_team
+        self._drop_planning()
         self.outcome: TurnEvent | None = None
         self.flicks_taken = 0
         self.touch_counts: dict[str, int] = {
@@ -333,6 +519,9 @@ class TurnController:
         self._fouls: FoulTracker | None = None
         self._block: _BlockInProgress | None = None
         self._block_due = False
+        self._keeper_due = False
+        self._keeper_slide: tuple[GoalkeeperMove, float] | None = None
+        self._first_opponent_id: str | None = None
         self.ball_stops: list[Vector2] = []
 
     def update(
@@ -354,6 +543,7 @@ class TurnController:
             return events
 
         self.world.step(elapsed_seconds)
+        self._advance_keeper(elapsed_seconds)
         if self._fouls is not None:
             self._fouls.observe(self.world)
         block = self._block
@@ -394,7 +584,12 @@ class TurnController:
             elif not self._pending_contacted:
                 self._lose_possession("missed_flick", events)
             elif self._opponent_contact:
-                self._lose_possession("opponent_contact", events)
+                saver = self._first_opponent_id
+                if saver is not None and self._body(saver).kind == "goalkeeper":
+                    self.saves[saver] = self.saves.get(saver, 0) + 1
+                    self._lose_possession("save", events)
+                else:
+                    self._lose_possession("opponent_contact", events)
             elif self.world.possession != self.attacking_team:
                 self._lose_possession("possession_transfer", events)
             elif self._kick_off_in_flight and not ball_wholly_in_opponent_half(
@@ -425,6 +620,18 @@ class TurnController:
                 self._delay_remaining = self.response_window_seconds
             return events
 
+        if self._keeper_due:
+            self._keeper_due = False
+            self._start_keeper_move(events)
+
+        job = self._planning
+        if job is not None:
+            if not job.future.done():
+                return events
+            self._planning = None
+            job.finish(job.future.result(), perf_counter() - job.started, events)
+            return events
+
         if self._delay_remaining > 0.0:
             self._delay_remaining = max(
                 0.0,
@@ -432,6 +639,9 @@ class TurnController:
             )
             if self._delay_remaining > 0.0:
                 return events
+
+        if self._keeper_slide is not None:
+            return events
 
         if self._block_due:
             self._block_due = False
@@ -451,6 +661,14 @@ class TurnController:
             events: The update's event list, extended in place.
         """
         defending_team = opposing_team(self.attacking_team)
+        if self._start_planning(
+            self._finish_block_planning,
+            plan_defender_block,
+            defending_team,
+            self.attacking_team,
+            self.active_piece_id,
+        ):
+            return
         started = perf_counter()
         plan = plan_defender_block(
             self.world,
@@ -458,12 +676,56 @@ class TurnController:
             self.attacking_team,
             self.active_piece_id,
         )
+        self._finish_block_planning(plan, perf_counter() - started, events)
+
+    def _start_planning(
+        self,
+        finish: Callable[[object, float, list[TurnEvent]], None],
+        planner: Callable[..., object],
+        *args: object,
+    ) -> bool:
+        """Hand a decision to the background worker, if planning there.
+
+        Args:
+            finish: Called with the result, the time taken and the update's
+                event list once the result is ready.
+            planner: The planning function; it gets a copy of the board
+                first, then ``args``.
+            *args: The planner's other arguments (copied by the caller where
+                they could change).
+
+        Returns:
+            bool: ``True`` if the job was handed over; ``False`` if the
+            caller should plan in step.
+        """
+        if not self.background_planning or self._executor is None:
+            return False
+        future = self._executor.submit(planner, self.world.clone(), *args)
+        self._planning = _PlanningJob(future, perf_counter(), finish)
+        return True
+
+    def _finish_block_planning(
+        self,
+        result: object,
+        duration_seconds: float,
+        events: list[TurnEvent],
+    ) -> None:
+        """Record the defender's decision and apply its block-flick.
+
+        Args:
+            result: The ``BlockPlan``, or ``None`` if no legal move exists.
+            duration_seconds: How long the decision took.
+            events: The update's event list, extended in place.
+        """
+        plan = result if isinstance(result, BlockPlan) else None
+        defending_team = opposing_team(self.attacking_team)
         self.block_stats.record(
-            perf_counter() - started,
+            duration_seconds,
             "planned" if plan is not None else "none",
         )
         if plan is None:
             self._delay_remaining = self.flick_delay_seconds
+            self._keeper_due = True
             events.append(TurnEvent("block_none", defending_team))
             return
         self._start_block(plan, defending_team, self.attacking_team, events)
@@ -527,6 +789,7 @@ class TurnController:
             self.world.restore(block.snapshot, include_bodies=False)
             self._lose_possession("stuck", events)
             return
+        self._keeper_due = True
         if block.illegal:
             self.world.restore(block.snapshot)
             for piece in self.attacking_pieces():
@@ -557,6 +820,20 @@ class TurnController:
         move = plan_stuck_attacker_move(
             self.world, self.attacking_team, opponent
         )
+        self._apply_stuck_move(move, events)
+
+    def _apply_stuck_move(
+        self,
+        move: BlockPlan | None,
+        events: list[TurnEvent],
+    ) -> None:
+        """Start a stuck attacker's planned move, or lose the ball at once.
+
+        Args:
+            move: The planned move, or ``None`` if no legal move exists.
+            events: The update's event list, extended in place.
+        """
+        opponent = opposing_team(self.attacking_team)
         if move is None:
             self._delay_remaining = self.flick_delay_seconds
             self._lose_possession("stuck", events)
@@ -565,12 +842,59 @@ class TurnController:
             move, self.attacking_team, opponent, events, stuck_move=True
         )
 
+    def _start_keeper_move(self, events: list[TurnEvent]) -> None:
+        """Plan the defending goalkeeper's slide and start it (Q57, Q58).
+
+        Args:
+            events: The update's event list, extended in place.
+        """
+        defending_team = opposing_team(self.attacking_team)
+        move = plan_goalkeeper_move(self.world, defending_team)
+        if move is None:
+            return
+        self._keeper_slide = (move, 0.0)
+        events.append(
+            TurnEvent(
+                "goalkeeper_move",
+                defending_team,
+                piece_id=move.piece_id,
+                goalkeeper=move,
+            )
+        )
+
+    def _advance_keeper(self, elapsed_seconds: float) -> None:
+        """Slide the goalkeeper along its planned path for one update.
+
+        The path was checked clear when planned and nothing else moves
+        meanwhile, so it is placed directly, not stepped by the physics.
+
+        Args:
+            elapsed_seconds: Time passed in this update.
+        """
+        slide = self._keeper_slide
+        if slide is None:
+            return
+        move, travelled = slide
+        travelled += GOALKEEPER_SPEED_MM_S * elapsed_seconds
+        self._body(move.piece_id).position = move.position_after(travelled)
+        self._keeper_slide = (
+            None if travelled >= move.distance_mm else (move, travelled)
+        )
+
     def _track_contacts(self) -> None:
         """Record this frame's ball contacts against the pending flick."""
         contacts = self.world.last_ball_contacts
         pending_id = self._pending_piece_id
         if pending_id is None:
             return
+        if self._first_opponent_id is None:
+            for contact in self.world.contact_log:
+                if contact.kind != "ball":
+                    continue
+                body = self._body(contact.first_id)
+                if body.team is not None and body.team != self.attacking_team:
+                    self._first_opponent_id = body.body_id
+                    break
 
         if pending_id in contacts:
             self._pending_contacted = True
@@ -637,51 +961,72 @@ class TurnController:
         obstacles: list[Obstacle],
         events: list[TurnEvent],
     ) -> None:
-        """Plan and apply the next flick, or end the sequence if none exists."""
+        """Plan and apply the next flick, or end the sequence if none exists.
+
+        In background planning the decision (with the stuck attacker's move,
+        if it needs one) is handed to the worker and applied by
+        ``_finish_attack_planning`` once ready.
+        """
         kick_off_piece_id = self.kick_off_piece_id
         self.kick_off_piece_id = None
-        attackers = [
-            piece
-            for piece in self.attacking_pieces()
-            if kick_off_piece_id is None or piece.body_id == kick_off_piece_id
-        ]
-        started = perf_counter()
-        source = "planned"
         self.ball_stops.append(self.world.ball.position)
-        if self.verify_flicks:
-            verified = plan_verified_team_flick(
-                self.world,
-                self.attacking_team,
-                self.touch_counts,
-                obstacles,
-                visited_ball_positions=self.ball_stops,
-                kick_off_piece_id=kick_off_piece_id,
+        args = (
+            self.attacking_team,
+            dict(self.touch_counts),
+            list(obstacles),
+            list(self.ball_stops),
+            kick_off_piece_id,
+            self.verify_flicks,
+        )
+
+        def finish(
+            result: object,
+            duration_seconds: float,
+            finish_events: list[TurnEvent],
+        ) -> None:
+            assert isinstance(result, _AttackDecision)
+            self._finish_attack_planning(
+                result, duration_seconds, kick_off_piece_id, finish_events
             )
-            plan = verified.plan if verified is not None else None
-            if verified is not None:
-                source = verified.source
-        else:
-            plan = plan_team_flick(
-                [
-                    (
-                        piece.body_id,
-                        piece.position,
-                        self.touch_counts.get(piece.body_id, 0),
-                    )
-                    for piece in attackers
-                ],
-                self.world.ball.position,
-                obstacles,
-                attack_direction=attack_direction(self.attacking_team),
-            )
+
+        if self._start_planning(
+            finish, _decide_attack, *args, self._defence_active()
+        ):
+            return
+        started = perf_counter()
+        decision = _decide_attack(self.world, *args, False)
+        self._finish_attack_planning(
+            decision, perf_counter() - started, kick_off_piece_id, events
+        )
+
+    def _finish_attack_planning(
+        self,
+        decision: _AttackDecision,
+        duration_seconds: float,
+        kick_off_piece_id: str | None,
+        events: list[TurnEvent],
+    ) -> None:
+        """Record the attacking decision and launch its flick.
+
+        Args:
+            decision: The planned flick, or none (with the stuck move when it
+                was planned in the background).
+            duration_seconds: How long the decision took.
+            kick_off_piece_id: The kick-off taker if this is the kick-off.
+            events: The update's event list, extended in place.
+        """
+        plan = decision.plan
         usable = plan is not None and plan.flicking_piece_id is not None
         self.decision_stats.record(
-            perf_counter() - started,
-            source if usable else "none",
+            duration_seconds,
+            decision.source if usable else "none",
         )
         if plan is None or plan.flicking_piece_id is None:
             if self._defence_active():
-                self._make_stuck_move(events)
+                if decision.stuck_planned:
+                    self._apply_stuck_move(decision.stuck_move, events)
+                else:
+                    self._make_stuck_move(events)
                 return
             self.outcome = TurnEvent("no_plan", self.attacking_team)
             events.append(self.outcome)
@@ -719,6 +1064,7 @@ class TurnController:
             self.touch_counts.get(piece.body_id, 0) + 1
         )
         self._opponent_contact = False
+        self._first_opponent_id = None
         self._pending_piece_id = piece.body_id
         self._pending_contacted = (
             distance_between_mm(piece.position, self.world.ball.position)

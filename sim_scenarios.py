@@ -8,7 +8,7 @@ reproduced exactly from its seed.
 
 import argparse
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil
 from random import Random
 
@@ -25,6 +25,7 @@ from sim_physics import (
     PhysicsWorld,
     Vector2,
     attack_direction,
+    goalkeeper_body,
     opposing_team,
 )
 from sim_turns import TurnController
@@ -58,6 +59,9 @@ class ScenarioSetup:
             defend: after every attacking flick that keeps possession the
             defending player block-flicks one of them. When any are present,
             blockers respond too, as they are opposing field pieces.
+        goalkeeper: Whether the defending team has its goalkeeper in front
+            of the attacked goal (step 5.5). It slides only when defenders
+            respond; otherwise it stands in the middle of its goal.
     """
 
     team: str
@@ -66,6 +70,7 @@ class ScenarioSetup:
     obstacles: tuple[Obstacle, ...] = ()
     blocker_positions: tuple[Vector2, ...] = ()
     defender_positions: tuple[Vector2, ...] = ()
+    goalkeeper: bool = False
 
 
 @dataclass(frozen=True)
@@ -255,7 +260,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
 
     Returns:
         PhysicsWorld: A world with the team's pieces, any opposing blockers
-            and a ball.
+            and defenders, the opposing goalkeeper if asked for, and a ball.
     """
     opponent = opposing_team(setup.team)
     blockers = [
@@ -299,7 +304,8 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
         kind="ball",
         friction_mm_s2=BALL_FRICTION_MM_S2,
     )
-    return PhysicsWorld(pieces + blockers + defenders, ball)
+    keepers = [goalkeeper_body(opponent)] if setup.goalkeeper else []
+    return PhysicsWorld(pieces + blockers + defenders + keepers, ball)
 
 
 def run_scenario(
@@ -507,6 +513,7 @@ def run_batch(
     verify_flicks: bool = True,
     blocker_count: int = 0,
     defender_count: int = 0,
+    goalkeeper: bool = False,
 ) -> BatchSummary:
     """Run many seeded random scenarios and collect their results.
 
@@ -519,6 +526,8 @@ def run_batch(
         verify_flicks: Whether flicks are simulated before use.
         blocker_count: Static opposing pieces per scenario (testing only).
         defender_count: Defending pieces that block-flick, per scenario.
+        goalkeeper: Whether the defending team has its goalkeeper. The
+            random positions do not change, so seeds stay comparable.
 
     Returns:
         BatchSummary: Per-seed results and outcome counts.
@@ -526,14 +535,17 @@ def run_batch(
     summary = BatchSummary()
     for offset in range(count):
         scenario_seed = seed + offset
+        setup = random_setup(
+            scenario_seed,
+            team,
+            piece_count,
+            blocker_count,
+            defender_count,
+        )
+        if goalkeeper:
+            setup = replace(setup, goalkeeper=True)
         result = run_scenario(
-            random_setup(
-                scenario_seed,
-                team,
-                piece_count,
-                blocker_count,
-                defender_count,
-            ),
+            setup,
             max_flicks=max_flicks,
             verify_flicks=verify_flicks,
         )
@@ -627,6 +639,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Defending pieces that block-flick, on the 2-2 formation spots.",
     )
     parser.add_argument(
+        "--goalkeeper",
+        action="store_true",
+        help="Give the defending team its goalkeeper (step 5.5).",
+    )
+    parser.add_argument(
         "--no-verify",
         action="store_true",
         help="Use the planner's first choice without simulating it first.",
@@ -641,6 +658,7 @@ def main(argv: list[str] | None = None) -> None:
         verify_flicks=not arguments.no_verify,
         blocker_count=arguments.blockers,
         defender_count=arguments.defenders,
+        goalkeeper=arguments.goalkeeper,
     )
     print(format_summary(summary))
 

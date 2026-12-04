@@ -12,7 +12,10 @@ screens:
   with the timer counting up through the match (Q51), and a message line.
   MENU returns to setup, PAUSE stops and restarts the match, RESTART plays
   the same length again. SPACE pauses; ESC returns to setup (and quits from
-  setup).
+  setup). At half time the match holds with a HALF TIME panel until
+  CONTINUE (or SPACE or ENTER) starts the second half. At full time a
+  FULL TIME panel offers REMATCH (or ENTER: the same settings again) and
+  MENU (back to setup).
 
 Ends: the engine always has home attacking toward increasing X. When the
 match says home attacks the left-hand goal (the second half), the view turns
@@ -20,11 +23,13 @@ the picture round by half a turn, as if the camera had moved to the other
 side, so each team's pieces and goal swap sides on screen.
 
 Time: the match clock follows real time (Q18), so the AI's thinking time
-counts. The simulated step per frame is capped at ``MAX_FRAME_SECONDS``, so
-a slow decision pauses the picture instead of making pieces jump; removing
-that pause is step 5.4.
+counts. The AI plans in a background thread (step 5.4), so the picture keeps
+drawing while it thinks; the board is at rest then. The simulated step per
+frame is still capped at ``MAX_FRAME_SECONDS``, so a late frame for any
+other reason slows the picture instead of making pieces jump.
 """
 
+import sys
 from pathlib import Path
 
 import pygame
@@ -44,6 +49,10 @@ from sim_scorebug import draw_match_timer, draw_scorebug
 WINDOW_SIZE = (1280, 900)
 MIN_WINDOW_SIZE = (640, 480)
 MAX_FRAME_SECONDS = 1.0 / 30.0
+# Python lets one thread run at a time; a shorter switch interval than the
+# 5 ms default gives the drawing loop its turn sooner while the AI plans in
+# the background (measured: frames while planning about 28 ms, not 42 ms).
+THREAD_SWITCH_INTERVAL_SECONDS = 0.001
 
 HALF_LENGTH_CHOICES_MINUTES = (1, 2, 5, 15)
 DEFAULT_HALF_LENGTH_MINUTES = 2
@@ -60,6 +69,7 @@ TEAM_COLORS = {
 }
 PIECE_DIAMETER_MM = 21.0
 PIECE_INNER_DIAMETER_MM = 16.0
+PIECE_BORDER_MM = 2.5
 BALL_RADIUS_MM = 11.0
 PIECE_OUTLINE = (24, 35, 29)
 BALL_COLOR = (248, 248, 240)
@@ -86,6 +96,7 @@ LOSS_MESSAGES = {
     "teammate_contact": "Foul by {team} (teammate first) - {other} to play",
     "smashing": "Foul by {team} (smashing) - {other} to play",
     "stuck": "{team} cannot reach the ball - {other} to play",
+    "save": "Save by the {other} goalkeeper - {other} to play",
     "kick_off": "{team} kick-off does not cross the halfway line - {other} to play",
 }
 
@@ -151,7 +162,7 @@ def event_message(event: MatchEvent, match: Match) -> str | None:
     if event.kind == "time_up":
         return "Time up - play runs out"
     if event.kind == "half_time":
-        return f"Half time: {score_line(match)} - teams change ends"
+        return f"Half time: {score_line(match)}"
     if event.kind == "full_time":
         return f"Full time: {score_line(match)}"
     if event.kind == "hand_over":
@@ -170,7 +181,9 @@ def event_message(event: MatchEvent, match: Match) -> str | None:
 
 
 def half_label(match: Match) -> str:
-    """Return the period shown at the top right: 1ST HALF, 2ND HALF or FULL TIME.
+    """Return the period shown at the top right.
+
+    1ST HALF, HALF TIME (during the break), 2ND HALF or FULL TIME.
 
     Args:
         match: The match.
@@ -180,6 +193,8 @@ def half_label(match: Match) -> str:
     """
     if match.finished:
         return "FULL TIME"
+    if match.at_half_time:
+        return "HALF TIME"
     return "1ST HALF" if match.half == 1 else "2ND HALF"
 
 
@@ -251,6 +266,125 @@ def match_button_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
         )
         for index, key in enumerate(("menu", "pause", "restart"))
     }
+
+
+def _panel_rect(field: pygame.Rect) -> pygame.Rect:
+    """Return the break panel's rectangle, centred on the pitch."""
+    width = min(field.width - 20, max(260, field.width * 2 // 5))
+    height = min(field.height - 20, max(170, field.height * 2 // 5))
+    panel = pygame.Rect(0, 0, width, height)
+    panel.center = field.center
+    return panel
+
+
+def _panel_buttons(
+    panel: pygame.Rect,
+    keys: tuple[str, ...],
+) -> dict[str, pygame.Rect]:
+    """Lay out a row of equal buttons near the bottom of a panel.
+
+    Args:
+        panel: The panel rectangle.
+        keys: Button names, left to right.
+
+    Returns:
+        dict[str, pygame.Rect]: One rectangle per key.
+    """
+    gap = 16
+    count = len(keys)
+    button_width = min(220, (panel.width - 40 - (count - 1) * gap) // count)
+    button_height = max(32, min(48, panel.height // 5))
+    row_width = count * button_width + (count - 1) * gap
+    left = panel.centerx - row_width // 2
+    top = panel.bottom - max(12, panel.height // 10) - button_height
+    return {
+        key: pygame.Rect(
+            left + index * (button_width + gap), top, button_width, button_height
+        )
+        for index, key in enumerate(keys)
+    }
+
+
+def half_time_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
+    """Return the half-time panel and its CONTINUE button, centred on the pitch.
+
+    Args:
+        field: Screen rectangle of the playing area.
+
+    Returns:
+        dict[str, pygame.Rect]: ``"panel"`` and ``"continue"``.
+    """
+    panel = _panel_rect(field)
+    return {"panel": panel, **_panel_buttons(panel, ("continue",))}
+
+
+def full_time_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
+    """Return the full-time panel and its REMATCH and MENU buttons.
+
+    Args:
+        field: Screen rectangle of the playing area.
+
+    Returns:
+        dict[str, pygame.Rect]: ``"panel"``, ``"rematch"`` and
+            ``"full_time_menu"`` (named apart from the lower frame's MENU).
+    """
+    panel = _panel_rect(field)
+    return {"panel": panel, **_panel_buttons(panel, ("rematch", "full_time_menu"))}
+
+
+PANEL_BUTTON_LABELS = {
+    "continue": "CONTINUE",
+    "rematch": "REMATCH",
+    "full_time_menu": "MENU",
+}
+
+
+def _draw_break_panel(
+    surface: pygame.Surface,
+    match: Match,
+    rects: dict[str, pygame.Rect],
+    title_text: str,
+    mouse_position: tuple[int, int],
+) -> None:
+    """Draw a panel over the pitch: title, score and its buttons.
+
+    Used for the half-time break (CONTINUE) and full time (REMATCH, MENU).
+
+    Args:
+        surface: The surface to draw on.
+        match: The match, for the score.
+        rects: ``"panel"`` and the button rectangles, from
+            ``half_time_rects`` or ``full_time_rects``.
+        title_text: HALF TIME or FULL TIME.
+        mouse_position: Cursor position, for the button highlight.
+    """
+    panel = rects["panel"]
+    shade = pygame.Surface(panel.size, pygame.SRCALPHA)
+    pygame.draw.rect(
+        shade, (*BACKGROUND, 225), shade.get_rect(), border_radius=14
+    )
+    surface.blit(shade, panel.topleft)
+    title_size = max(22, min(48, panel.height // 5))
+    title = pygame.font.Font(str(TITLE_FONT_PATH), title_size).render(
+        title_text, True, TEXT_COLOR
+    )
+    title_rect = title.get_rect(
+        midtop=(panel.centerx, panel.top + max(10, panel.height // 12))
+    )
+    surface.blit(title, title_rect)
+    font = _ui_font(max(14, min(22, panel.height // 9)))
+    text = font.render(score_line(match), True, TEXT_COLOR)
+    surface.blit(text, text.get_rect(midtop=(panel.centerx, title_rect.bottom + 6)))
+    for key, rect in rects.items():
+        if key == "panel":
+            continue
+        _draw_button(
+            surface,
+            rect,
+            PANEL_BUTTON_LABELS[key],
+            mouse_position,
+            font_size=max(16, min(24, rect.height // 2)),
+        )
 
 
 def _ui_font(size: int) -> pygame.font.Font:
@@ -412,6 +546,9 @@ def _draw_piece(
     scale = field.width / PITCH_LENGTH_MM
     center = _screen_point(field, piece.position, home_attacks_right)
     fill, border = TEAM_COLORS.get(piece.team or "", TEAM_COLORS[HOME])
+    if piece.is_rectangle:
+        _draw_goalkeeper(surface, piece, center, scale, fill, border)
+        return
     outer = max(2, round(PIECE_DIAMETER_MM * scale / 2))
     inner = max(1, round(PIECE_INNER_DIAMETER_MM * scale / 2))
     if active:
@@ -421,6 +558,40 @@ def _draw_piece(
         )
     pygame.draw.circle(surface, border, center, outer)
     pygame.draw.circle(surface, fill, center, inner)
+
+
+def _draw_goalkeeper(
+    surface: pygame.Surface,
+    piece: Body,
+    center: tuple[int, int],
+    scale: float,
+    fill: tuple[int, int, int],
+    border: tuple[int, int, int],
+) -> None:
+    """Draw a goalkeeper as a two-colour rectangle (rendering standard).
+
+    It is ``2 * half_length_mm`` (8 mm) along the pitch and
+    ``2 * half_width_mm`` (21 mm) across it, the same as its collision
+    footprint, with the centre colour inset by 2.5 mm where space permits.
+    Turning the picture half a turn leaves a centred rectangle unchanged.
+
+    Args:
+        surface: The surface to draw on.
+        piece: The goalkeeper.
+        center: Its screen position.
+        scale: Pixels per millimetre.
+        fill: Team centre colour.
+        border: Team border colour.
+    """
+    depth = max(3, round(2.0 * (piece.half_length_mm or 0.0) * scale))
+    width = max(3, round(2.0 * (piece.half_width_mm or 0.0) * scale))
+    rect = pygame.Rect(0, 0, depth, width)
+    rect.center = center
+    pygame.draw.rect(surface, border, rect)
+    inset = max(1, round(PIECE_BORDER_MM * scale))
+    inner = rect.inflate(-2 * inset, -2 * inset)
+    if inner.width > 0 and inner.height > 0:
+        pygame.draw.rect(surface, fill, inner)
 
 
 def _draw_ball(
@@ -458,7 +629,9 @@ def draw_match(
         mouse_position: Cursor position, for hover highlights.
 
     Returns:
-        dict[str, pygame.Rect]: The button rectangles.
+        dict[str, pygame.Rect]: The button rectangles, with ``"continue"``
+            during the half-time break and ``"rematch"`` and
+            ``"full_time_menu"`` at full time.
     """
     field = draw_pitch(surface)
     right = match.home_attacks_right
@@ -499,7 +672,7 @@ def draw_match(
     labels = {"menu": "MENU", "pause": "RESUME" if paused else "PAUSE", "restart": "RESTART"}
     for key, rect in rects.items():
         _draw_button(surface, rect, labels[key], mouse_position, font_size=13)
-    paused = paused and not match.finished
+    paused = paused and not match.finished and not match.at_half_time
     shown = f"Paused - {message}" if paused and message else ("Paused" if paused else message)
     message_left = rects["restart"].right + 10
     message_right = field.right - 8
@@ -515,11 +688,24 @@ def draw_match(
             center=((message_left + message_right) // 2, rects["menu"].centery)
         ),
     )
+    panel_rects = None
+    if match.at_half_time:
+        panel_rects, title_text = half_time_rects(field), "HALF TIME"
+    elif match.finished:
+        panel_rects, title_text = full_time_rects(field), "FULL TIME"
+    if panel_rects is not None:
+        _draw_break_panel(surface, match, panel_rects, title_text, mouse_position)
+        rects.update(
+            {key: rect for key, rect in panel_rects.items() if key != "panel"}
+        )
     return rects
 
 
 def _new_match(half_minutes: int, formation_key: str) -> Match:
     """Create the demo match: no coin toss, the chosen formation and halves.
+
+    The match holds at half time for the break, and the AI plans in a
+    background thread (step 5.4); close it with ``Match.close`` when done.
 
     Args:
         half_minutes: Length of each half in minutes.
@@ -534,15 +720,43 @@ def _new_match(half_minutes: int, formation_key: str) -> Match:
         half_seconds=half_minutes * 60.0,
         home_formation=formation,
         away_formation=formation,
+        half_time_break=True,
+        background_planning=True,
     )
+
+
+def _continue_after_break(match: Match) -> str | None:
+    """Start the second half after the half-time break.
+
+    Args:
+        match: A match at half time.
+
+    Returns:
+        str | None: The message for the second-half kick-off.
+    """
+    message = None
+    for match_event in match.start_second_half():
+        text = event_message(match_event, match)
+        if text is not None:
+            message = text
+    return message
+
+
+def _close(match: Match | None) -> None:
+    """Close a match that is being left, if there is one."""
+    if match is not None:
+        match.close()
 
 
 def main() -> None:
     """Run the match view until the window is closed.
 
     Side effects:
-        Opens a Pygame window and runs its event loop.
+        Opens a Pygame window and runs its event loop. Shortens Python's
+        thread switch interval while it runs (restored on exit).
     """
+    previous_switch_interval = sys.getswitchinterval()
+    sys.setswitchinterval(THREAD_SWITCH_INTERVAL_SECONDS)
     pygame.init()
     screen = pygame.display.set_mode(WINDOW_SIZE, pygame.RESIZABLE)
     pygame.display.set_caption("Subbuteo Simulator - Match Demo")
@@ -574,6 +788,26 @@ def main() -> None:
                     running = False
                 else:
                     screen_mode = SETUP_SCREEN
+                    _close(match)
+                    match = None
+            elif (
+                event.type == pygame.KEYDOWN
+                and event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER)
+                and screen_mode == MATCH_SCREEN
+                and match is not None
+                and match.at_half_time
+            ):
+                message = _continue_after_break(match) or message
+            elif (
+                event.type == pygame.KEYDOWN
+                and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER)
+                and screen_mode == MATCH_SCREEN
+                and match is not None
+                and match.finished
+            ):
+                _close(match)
+                match = _new_match(half_minutes, formation_key)
+                message, paused = "", False
             elif (
                 event.type == pygame.KEYDOWN
                 and event.key == pygame.K_SPACE
@@ -590,6 +824,7 @@ def main() -> None:
                         if rects[f"half-{minutes}"].collidepoint(event.pos):
                             half_minutes = minutes
                     if rects["start"].collidepoint(event.pos):
+                        _close(match)
                         match = _new_match(half_minutes, formation_key)
                         message, paused = "", False
                         screen_mode = MATCH_SCREEN
@@ -597,13 +832,34 @@ def main() -> None:
                 else:
                     field = draw_pitch(screen)
                     rects = match_button_rects(field)
-                    if rects["menu"].collidepoint(event.pos):
+                    at_break = match is not None and match.at_half_time
+                    at_full_time = match is not None and match.finished
+                    full_time = full_time_rects(field)
+                    if rects["menu"].collidepoint(event.pos) or (
+                        at_full_time
+                        and full_time["full_time_menu"].collidepoint(event.pos)
+                    ):
                         screen_mode = SETUP_SCREEN
+                        _close(match)
+                        match = None
                     elif rects["pause"].collidepoint(event.pos):
-                        paused = not paused
-                    elif rects["restart"].collidepoint(event.pos):
+                        if not at_break:
+                            paused = not paused
+                    elif rects["restart"].collidepoint(event.pos) or (
+                        at_full_time
+                        and full_time["rematch"].collidepoint(event.pos)
+                    ):
+                        _close(match)
                         match = _new_match(half_minutes, formation_key)
                         message, paused = "", False
+                    elif (
+                        at_break
+                        and match is not None
+                        and half_time_rects(field)["continue"].collidepoint(
+                            event.pos
+                        )
+                    ):
+                        message = _continue_after_break(match) or message
 
         if screen_mode == MATCH_SCREEN and match is not None:
             if not paused and not match.finished:
@@ -619,7 +875,9 @@ def main() -> None:
             draw_setup(screen, half_minutes, mouse_position, formation_key)
         pygame.display.flip()
 
+    _close(match)
     pygame.quit()
+    sys.setswitchinterval(previous_switch_interval)
 
 
 if __name__ == "__main__":

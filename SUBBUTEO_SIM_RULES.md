@@ -537,14 +537,35 @@ touch counters reset to zero.
 ## Goalkeeper
 
 - The goalkeeper is controlled on a rod and operates behind or within the
-  goal area.
-- Any ball collision with the goalkeeper counts as a save/touch. The
-  goalkeeper may make up to three consecutive saves/touches before another
-  field player piece must play the ball. Contact between the ball and any
-  field player piece resets the goalkeeper's touch count.
-- The goalkeeper must not extend past the goal-area line.
-- Goalkeeper behavior is not currently incorporated in the simulator; these
-  rules are the target behavior for a future implementation.
+  goal area. Its footprint is the 21 × 8 mm rectangle under "Pitch and
+  physical specifications". It is never flicked and never pushed by
+  another body.
+- **Saves:** Any ball collision with the goalkeeper counts as a save and a
+  touch, and the defending player takes possession (see "Turn-taking and
+  possession"). After a save the new attacking player plays on with its
+  field pieces from where the ball stopped.
+- **The goalkeeper never plays the ball.** It does not flick; there is no
+  passing out from the goalkeeper. Its saves are still counted as touches,
+  and contact between the ball and any other piece resets the count. With
+  no goalkeeper flicks, the three-touch limit has nothing to limit, and
+  there is no rule for a fourth consecutive save; the count is kept for
+  the record.
+- **How it moves:** It slides sideways only, along its rod, with its
+  center 22 mm from its goal line, and its whole 21 mm width inside the
+  240 mm goal-area width (its center at most 109.5 mm either side of the
+  goal center). It never goes past the goal-area line. It slides at a
+  fixed speed of about 300 mm/s and must not touch the ball or any piece
+  while it slides; if something is in the way it stops short.
+- **When it moves:** In every defender response window, the defending
+  player positions its goalkeeper as well as making its one field
+  block-flick. When the ball is within 380 mm of the goal line (the same
+  test as for blocking the shot line), the goalkeeper moves onto the line
+  that splits the angle between the ball's lines to the two posts (the
+  angle bisector), so that it covers the near post when the ball is close
+  in and wide. The posts are taken 49 mm either side of the goal center,
+  the span the ball's center can pass through. A ball no deeper than the
+  goalkeeper is matched across. Otherwise it returns to the middle of its
+  goal. This is to be reviewed in testing.
 
 ## AI objectives and decision priorities
 
@@ -672,7 +693,9 @@ turn controller.
 
 ### Implemented
 
-- **Physics:** Headless circle physics for pieces and the ball, wall and net
+- **Physics:** Headless circle physics for pieces and the ball, the
+  goalkeeper as an immovable 21 × 8 mm rectangle (circle-against-rectangle
+  collisions, with a corner hit rebounding diagonally), wall and net
   rebounds, goal-line possession transfers, shooting-area goal eligibility
   (judged from the ball center when the flick begins), and own goals.
   The collision checks skip pairs of pieces that are clearly too far apart
@@ -693,7 +716,7 @@ turn controller.
   then progress up to 100 mm, then strength). The "exposed" test uses the
   block-flick strength cap. The planner sees every opposing field piece as a
   circle of its real size, so it does not propose shots, passes or advances
-  through them (goalkeepers are not yet included). Shots are aimed at several points across the
+  through them, and the opposing goalkeeper as its rectangle. Shots are aimed at several points across the
   goal mouth (the center and points 20 mm and 38 mm to either side, keeping
   the ball inside the posts), and simulation picks one that scores.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
@@ -755,8 +778,12 @@ turn controller.
   first, then pass lanes) moves toward its nearest blocking spots as far
   as its cap allows, simulated first, and only if it ends at least 10 mm
   nearer the route. Only if no closing move exists either does the
-  defender not move. The response window is not enforced on planning
-  time.
+  defender not move. After the field response (or no move), the
+  goalkeeper slides to its position as described under "Goalkeeper"
+  (angle bisector near goal, middle otherwise), checked first so it
+  touches nothing; the next attacking flick waits until it has stopped.
+  The attacker's lookahead on a final touch plays the goalkeeper's move
+  too. The response window is not enforced on planning time.
 - **Stuck attacker move:** When no flick can legally keep the ball and the
   opponent has field pieces, the attacker moves one piece across the
   opponent's nearest route to the ball under the same cap and legality
@@ -766,7 +793,9 @@ turn controller.
   detection, fouls, and possession loss when a flick misses the ball, the
   ball contacts an opposing piece, play settles with possession
   transferred, or a kick-off ends with the ball not wholly in the
-  opponent's half; then the defender's response. For a kick-off it is
+  opponent's half; a ball touching the opposing goalkeeper first is
+  ruled a save, and each goalkeeper's saves are counted; then the
+  defender's response. For a kick-off it is
   told the taker, and only that piece may play the first flick. It can end the sequence on a
   loss (training) or hand the attack to the other team (match). It records
   how long each decision took (attacker and defender separately) and
@@ -784,11 +813,17 @@ turn controller.
   that block-flick (and close in): 95% goals with three attackers
   against two defenders, 98% with four against two, and 90% with four
   against four (about 6 flicks per goal); every failed attack ends with
-  the attacker stuck. These per-attack rates are diagnostics, not match
+  the attacker stuck. An option adds the opposing goalkeeper (off by
+  default): 98% with three pieces and 100% with four (it stays central,
+  as with no defenders there is no response window), and 63% with four
+  against four defenders and the goalkeeper; there are no saves, because
+  the attacker's perfect aim always goes round it, and the failures are
+  attacks left stuck. These per-attack rates are diagnostics, not match
   targets: a full match aims at a realistic 2 to 8 goals in total.
 - **Match flow (headless):** A match between two equal AI players runs
-  without a window: the first 5-a-side match's four field pieces per team
-  in the 4-0 line defence by default, or in the 2-2 (even `Y` spacing),
+  without a window: the first 5-a-side match's goalkeeper and four field
+  pieces per team (the goalkeepers back in the middle of their goals,
+  22 mm out, at every kick-off), the field pieces in the 4-0 line defence by default, or in the 2-2 (even `Y` spacing),
   any line inside the shooting area moved out of it at kick-off as
   described under "Kick-off and restarts"; the kick-off routine (the
   taker nearest the ball placed 2 mm behind it, its line closing the gap,
@@ -815,13 +850,19 @@ turn controller.
   minutes (default 2); the full match keeps its 15-minute halves. There
   is no coin toss: home kicks off attacking left to right. The view shows
   the pieces in team colours (with a ring on the piece to play), the
+  goalkeepers as rectangles in the same colours, the
   ball, the score bug, the timer counting up through the match, the
   period, and a message line for kick-offs, goals, time up, half time,
-  full time, possession changes and fouls. In the second half the
+  full time, possession changes (including saves) and fouls. In the second half the
   picture is turned round, as if seen from the other side of the table.
-  The match can be paused, restarted, or left for the setup screen. Its
-  clock follows real time, so the AI's thinking time counts; the picture
-  still pauses briefly while the AI decides.
+  The match can be paused, restarted, or left for the setup screen. At
+  half time it stops with a HALF TIME panel showing the score; CONTINUE
+  starts the second half. At full time a FULL TIME panel shows the score
+  with REMATCH (the same settings again) and MENU (back to the setup
+  screen). Its clock follows real time, so the AI's
+  thinking time counts. The AI plans in the background, so the picture
+  keeps going while it decides; nothing moves on the board meanwhile,
+  and the choices are the same as when planning without a view.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode
@@ -834,9 +875,8 @@ turn controller.
 
 ### Not yet implemented
 
-- **Goalkeeper behavior, spin and curl, and exact time-of-contact ordering
-  within a physics sub-step.** The goalkeeper's 21 × 8 mm collision
-  footprint is decided but not yet built.
+- **Spin and curl, and exact time-of-contact ordering within a physics
+  sub-step.**
 - **Player traits:** Both AI players are equal. Per-player traits (for
   example intelligence and risk, rated 0 to 100) are a later stage, after a
   full match works; candidate traits are logged in
@@ -846,18 +886,19 @@ turn controller.
   piece's footprint. The attacker anticipates the defender's block-flick
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
-- **Full match:** Planning without pausing the picture in the match
-  view, the goalkeeper, and a harness that reports results over many
-  seeded matches. With no goalkeeper yet, every kick-off is the same
-  board and the equal AI players are deterministic, so each kick-off
-  plays the same attack and usually scores; scores are far above the 2
-  to 8 goal target.
+- **Full match:** A harness that reports results over many seeded
+  matches. Every kick-off is the same board and the equal AI players are
+  deterministic, so each kick-off tends to play the same attack. With the
+  goalkeeper, short demo matches score less (1-1 with 1-minute halves,
+  2-2 with 2-minute halves, against 2-2 and 5-5 without it), but the
+  goalkeeper makes no saves: with perfect aim the attacker always shoots
+  round it. Seeded flick variation is expected to change that.
 - **Seeded flick variation (planned):** A small random error in the aim
   and strength of every real flick, the same for both equal players, so
   that play varies naturally. The AI will still plan as if its flicks
   were perfect, and its simulated checks stay exact. Each match will have
   its own seeded generator, so a seed replays the same match. To be built
-  after the goalkeeper, before the match harness; the attack harness keeps
+  next, before the match harness; the attack harness keeps
   it off by default. Traits will later set its size per team.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends

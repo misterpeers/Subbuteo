@@ -122,7 +122,11 @@ class FormationTests(unittest.TestCase):
         world = build_match_world(FORMATION_LINE_DEFENCE, FORMATION_LINE_DEFENCE)
         self.assertEqual(kick_off_violations(world, HOME), [])
         self.assertEqual(kick_off_violations(world, AWAY), [])
-        xs = {round(piece.position.x, 6) for piece in world.pieces if piece.team == HOME}
+        xs = {
+            round(piece.position.x, 6)
+            for piece in world.pieces
+            if piece.team == HOME and piece.kind == "piece"
+        }
         self.assertEqual(xs, {0.25})
         match = Match(
             use_coin_toss=False,
@@ -161,16 +165,18 @@ class KickOffRuleTests(unittest.TestCase):
     """The kick-off placement check."""
 
     def test_match_world_is_a_legal_kick_off_for_either_team(self) -> None:
-        """Both teams' 2-2 kick-off positions pass every check."""
+        """Both teams' kick-off positions, with goalkeepers, pass every check."""
         world = build_match_world()
-        self.assertEqual(len(world.pieces), 8)
+        self.assertEqual(len(world.pieces), 10)
         self.assertEqual(
             sorted(piece.body_id for piece in world.pieces),
             sorted(
                 [f"home-{n}" for n in range(1, 5)]
                 + [f"away-{n}" for n in range(1, 5)]
+                + ["home-goalkeeper", "away-goalkeeper"]
             ),
         )
+        self.assertEqual(len(build_match_world(goalkeepers=False).pieces), 8)
         self.assertEqual(world.ball.position, Vector2(0.5, 0.5))
         self.assertEqual(kick_off_violations(world, HOME), [])
         self.assertEqual(kick_off_violations(world, AWAY), [])
@@ -319,20 +325,21 @@ class MatchFlowTests(unittest.TestCase):
         match = Match(use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
-        self.assertEqual(goal.team, HOME)
-        self.assertEqual((match.home_score, match.away_score), (1, 0))
+        conceding = AWAY if goal.team == HOME else HOME
+        score = (1, 0) if goal.team == HOME else (0, 1)
+        self.assertEqual((match.home_score, match.away_score), score)
         self.assertEqual(match.phase, "goal")
         self.assertEqual(len(match.goals), 1)
         self.assertFalse(match.goals[0].own_goal)
 
         events = _run_until(match, "kick_off")
         kick_off = next(event for event in events if event.kind == "kick_off")
-        self.assertEqual(kick_off.team, AWAY)
+        self.assertEqual(kick_off.team, conceding)
         self.assertEqual(match.phase, "play")
-        self.assertEqual(match.attacking_team, AWAY)
-        self.assertEqual(kick_off_violations(match.world, AWAY), [])
+        self.assertEqual(match.attacking_team, conceding)
+        self.assertEqual(kick_off_violations(match.world, conceding), [])
         self.assertIsNone(match.world.ball_in_net)
-        self.assertEqual((match.home_score, match.away_score), (1, 0))
+        self.assertEqual((match.home_score, match.away_score), score)
 
     def test_half_time_changes_ends_and_kicker(self) -> None:
         """At half time the ends change and the other team kicks off."""
@@ -352,6 +359,51 @@ class MatchFlowTests(unittest.TestCase):
         self.assertLess(match.clock_seconds, 1.0)
         self.assertEqual(match.home_attacks_right, not first_half_right)
         self.assertEqual(kick_off_violations(match.world, HOME), [])
+
+    def test_half_time_break_holds_until_continued(self) -> None:
+        """With the break on, the match waits at half time for the view."""
+        match = Match(use_coin_toss=False, half_seconds=3.0, half_time_break=True)
+        _run_until(match, "half_time")
+        self.assertTrue(match.at_half_time)
+        self.assertEqual(match.half, 1)
+        self.assertEqual(match.match_clock_seconds, 3.0)
+        board = [body.position for body in [*match.world.pieces, match.world.ball]]
+        right = match.home_attacks_right
+        for _ in range(120):
+            self.assertEqual(match.update(STEP, wall_seconds=STEP), [])
+        self.assertEqual(
+            [body.position for body in [*match.world.pieces, match.world.ball]],
+            board,
+        )
+        self.assertEqual(match.match_clock_seconds, 3.0)
+        events = match.start_second_half()
+        self.assertEqual([event.kind for event in events], ["kick_off"])
+        self.assertEqual(events[0].team, AWAY)
+        self.assertEqual(events[0].half, 2)
+        self.assertFalse(match.at_half_time)
+        self.assertEqual(match.half, 2)
+        self.assertEqual(match.home_attacks_right, not right)
+        self.assertEqual(kick_off_violations(match.world, AWAY), [])
+        with self.assertRaises(RuntimeError):
+            match.start_second_half()
+
+    def test_break_off_goes_straight_on(self) -> None:
+        """Headless (the default) there is no break."""
+        match = Match(use_coin_toss=False, half_seconds=3.0)
+        self.assertFalse(match.half_time_break)
+        _run_until(match, "half_time")
+        self.assertFalse(match.at_half_time)
+        self.assertEqual(match.half, 2)
+
+    def test_background_planning_is_passed_on_and_closed(self) -> None:
+        """The match's setting reaches the controller; close is repeatable."""
+        self.assertFalse(Match().controller.background_planning)
+        match = Match(background_planning=True)
+        self.assertTrue(match.controller.background_planning)
+        match.update(STEP, wall_seconds=STEP)
+        match.close()
+        match.close()
+        self.assertFalse(match.controller.planning)
 
     def test_full_time_ends_the_match(self) -> None:
         """After the second half the match is finished and stays still."""
@@ -423,7 +475,8 @@ class MatchFlowTests(unittest.TestCase):
         for piece in match.world.pieces:
             piece.velocity = Vector2(0.0, 0.0)
         world = match.world
-        world.ball.position = Vector2(0.95, 0.5)
+        # 35 mm off centre: past the goalkeeper, inside the post.
+        world.ball.position = Vector2(0.95, 0.5 + 35.0 / 800.0)
         world.ball.velocity = Vector2(600.0, 0.0)
         world.last_flick_team = HOME
         world._shot_start_x = 0.95

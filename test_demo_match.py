@@ -15,7 +15,11 @@ from demo_match import (
     HALF_LENGTH_CHOICES_MINUTES,
     event_message,
     formation_for,
+    full_time_rects,
+    _new_match,
+    draw_match,
     half_label,
+    half_time_rects,
     match_button_rects,
     setup_button_rects,
     view_position,
@@ -88,9 +92,9 @@ class EventMessageTests(unittest.TestCase):
             event_message(MatchEvent("time_up", None, 1, 60.0), self.match),
             "Time up - play runs out",
         )
-        self.assertIn(
-            "teams change ends",
+        self.assertEqual(
             event_message(MatchEvent("half_time", None, 1, 60.0), self.match),
+            "Half time: Home 0 - 0 Away",
         )
         self.assertEqual(
             event_message(MatchEvent("full_time", None, 2, 60.0), self.match),
@@ -141,6 +145,9 @@ class EventMessageTests(unittest.TestCase):
     def test_half_label(self) -> None:
         """The period label follows the half and full time."""
         self.assertEqual(half_label(self.match), "1ST HALF")
+        self.match.phase = "half_time"
+        self.assertEqual(half_label(self.match), "HALF TIME")
+        self.match.phase = "play"
         self.match.half = 2
         self.assertEqual(half_label(self.match), "2ND HALF")
         self.match.phase = "full_time"
@@ -186,6 +193,53 @@ class LayoutTests(unittest.TestCase):
                 self.assertGreater(rect.top, field.bottom)
             self.assertLess(rects["menu"].right, rects["pause"].left)
             self.assertLess(rects["pause"].right, rects["restart"].left)
+
+
+class HalfTimeAndPlanningTests(unittest.TestCase):
+    """The half-time break panel and the demo match's settings."""
+
+    def test_demo_match_breaks_at_half_time_and_plans_in_background(self) -> None:
+        """The demo match holds at half time and plans in a worker thread."""
+        match = _new_match(1, DEFAULT_FORMATION_KEY)
+        try:
+            self.assertTrue(match.half_time_break)
+            self.assertTrue(match.controller.background_planning)
+            self.assertEqual(match.half_seconds, 60.0)
+        finally:
+            match.close()
+
+    def test_panel_and_continue_sit_on_the_pitch(self) -> None:
+        """The panel is inside the pitch and CONTINUE inside the panel."""
+        for field in (pygame.Rect(54, 79, 1172, 781), pygame.Rect(40, 60, 560, 373)):
+            rects = half_time_rects(field)
+            self.assertTrue(field.contains(rects["panel"]))
+            self.assertTrue(rects["panel"].contains(rects["continue"]))
+
+    def test_full_time_panel_buttons_side_by_side(self) -> None:
+        """REMATCH and MENU sit inside the full-time panel, apart, level."""
+        for field in (pygame.Rect(54, 79, 1172, 781), pygame.Rect(40, 60, 560, 373)):
+            rects = full_time_rects(field)
+            self.assertEqual(list(rects), ["panel", "rematch", "full_time_menu"])
+            self.assertTrue(field.contains(rects["panel"]))
+            for key in ("rematch", "full_time_menu"):
+                self.assertTrue(rects["panel"].contains(rects[key]))
+            self.assertLess(rects["rematch"].right, rects["full_time_menu"].left)
+            self.assertEqual(rects["rematch"].top, rects["full_time_menu"].top)
+
+    def test_panel_buttons_drawn_only_at_breaks(self) -> None:
+        """CONTINUE only at half time; REMATCH and MENU only at full time."""
+        pygame.font.init()
+        surface = pygame.Surface((1280, 900))
+        match = Match(use_coin_toss=False, half_seconds=60.0)
+        panel_keys = {"continue", "rematch", "full_time_menu"}
+        rects = draw_match(surface, match, "", False, (0, 0))
+        self.assertFalse(panel_keys & set(rects))
+        match.phase = "half_time"
+        rects = draw_match(surface, match, "", True, (0, 0))
+        self.assertEqual(panel_keys & set(rects), {"continue"})
+        match.phase = "full_time"
+        rects = draw_match(surface, match, "", False, (0, 0))
+        self.assertEqual(panel_keys & set(rects), {"rematch", "full_time_menu"})
 
 
 if __name__ == "__main__":

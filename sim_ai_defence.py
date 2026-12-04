@@ -31,7 +31,7 @@ A stuck attacker's move (``plan_stuck_attacker_move``) uses steps 1 to 3
 only.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import hypot
 from typing import Literal
 
@@ -39,6 +39,10 @@ from sim_ai_brain import block_flick_cap, waypoint_flick_strength
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_physics import (
     BALL_RADIUS_MM,
+    GOAL_AREA_WIDTH_MM,
+    GOAL_WIDTH_MM,
+    GOALKEEPER_LINE_OFFSET_MM,
+    GOALKEEPER_WIDTH_MM,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -47,9 +51,16 @@ from sim_physics import (
     PhysicsWorld,
     Vector2,
     attack_direction,
+    bodies_overlap,
 )
 
 SHOT_LINE_MARGIN_MM = 100.0
+GOALKEEPER_SPEED_MM_S = 300.0
+GOALKEEPER_RANGE_MM = GOAL_AREA_WIDTH_MM / 2.0 - GOALKEEPER_WIDTH_MM / 2.0
+GOALKEEPER_PATH_STEP_MM = 1.0
+GOALKEEPER_POST_HALF_MM = GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM
+GOALKEEPER_CLEARANCE_MM = 0.5
+MIN_GOALKEEPER_MOVE_MM = 0.5
 BLOCK_SPOT_SPACING_MM = 25.0
 MAX_SPOTS_PER_PIECE = 4
 BLOCK_ROUTE_CLEARANCE_MM = PIECE_RADIUS_MM + BALL_RADIUS_MM
@@ -728,3 +739,198 @@ def apply_block_flick(world: PhysicsWorld, plan: BlockPlan) -> bool:
         bool: Whether the physics engine applied the flick.
     """
     return flick_toward_target(world, plan.piece_id, plan.spot, plan.strength)
+
+
+@dataclass(frozen=True)
+class GoalkeeperMove:
+    """A goalkeeper's slide along its rod (Q57, Q58).
+
+    Attributes:
+        piece_id: The goalkeeper.
+        start: Where it starts (normalized).
+        end: Where it stops (normalized): its target, or short of it if
+            something is in the way.
+        distance_mm: Length of the slide.
+    """
+
+    piece_id: str
+    start: Vector2
+    end: Vector2
+    distance_mm: float
+
+    def position_after(self, travelled_mm: float) -> Vector2:
+        """Return the keeper's position after sliding some distance.
+
+        Args:
+            travelled_mm: Distance slid so far.
+
+        Returns:
+            Vector2: A point on the slide, ``end`` once it is complete.
+        """
+        if travelled_mm >= self.distance_mm or self.distance_mm <= 0.0:
+            return self.end
+        fraction = travelled_mm / self.distance_mm
+        return Vector2(
+            self.start.x + (self.end.x - self.start.x) * fraction,
+            self.start.y + (self.end.y - self.start.y) * fraction,
+        )
+
+
+def goalkeeper_of(world: PhysicsWorld, team: str) -> Body | None:
+    """Return a team's goalkeeper, or ``None`` if it has none.
+
+    Args:
+        world: The world.
+        team: ``HOME`` or ``AWAY``.
+
+    Returns:
+        Body | None: The goalkeeper body.
+    """
+    return next(
+        (
+            body
+            for body in world.pieces
+            if body.kind == "goalkeeper" and body.team == team
+        ),
+        None,
+    )
+
+
+def goalkeeper_target_y(ball_position: Vector2, defending_team: str) -> float:
+    """Return where across the pitch the goalkeeper should stand (Q57 A, Q58).
+
+    When the ball is within the shooting depth plus the margin of the
+    defended goal line (380 mm, as for the shot-line block), the keeper
+    goes onto the line that splits the angle between the ball-to-near-post
+    and ball-to-far-post lines (Q60 A), at its own depth (22 mm from the
+    goal line). The posts are taken ``GOALKEEPER_POST_HALF_MM`` (49 mm)
+    from the goal centre, the span the ball's centre can pass through.
+    Close in and wide this covers the near post; straight on it is the
+    middle. A ball no deeper than the keeper is matched across. Otherwise
+    the keeper returns to the middle. Its centre stays within
+    ``GOALKEEPER_RANGE_MM`` (109.5 mm) of the goal centre, so its whole
+    width stays inside the goal-area width.
+
+    Args:
+        ball_position: The ball's normalized position.
+        defending_team: The team whose goalkeeper it is.
+
+    Returns:
+        float: The normalized Y to slide to.
+    """
+    if not ball_near_shooting_area(ball_position, defending_team):
+        return 0.5
+    ball_x_mm, ball_y_mm = _to_mm(ball_position)
+    depth_mm = (
+        ball_x_mm
+        if attack_direction(defending_team) > 0
+        else PITCH_LENGTH_MM - ball_x_mm
+    )
+    centre_y_mm = PITCH_WIDTH_MM / 2.0
+    if depth_mm <= GOALKEEPER_LINE_OFFSET_MM:
+        target_mm = ball_y_mm
+    else:
+        offset_mm = ball_y_mm - centre_y_mm
+        direction_x = 0.0
+        direction_y = 0.0
+        for post_mm in (GOALKEEPER_POST_HALF_MM, -GOALKEEPER_POST_HALF_MM):
+            to_post_y = post_mm - offset_mm
+            length = hypot(depth_mm, to_post_y)
+            direction_x -= depth_mm / length
+            direction_y += to_post_y / length
+        travel = (depth_mm - GOALKEEPER_LINE_OFFSET_MM) / -direction_x
+        target_mm = centre_y_mm + offset_mm + direction_y * travel
+    target_mm = max(
+        centre_y_mm - GOALKEEPER_RANGE_MM,
+        min(centre_y_mm + GOALKEEPER_RANGE_MM, target_mm),
+    )
+    return target_mm / PITCH_WIDTH_MM
+
+
+def _goalkeeper_clear(world: PhysicsWorld, keeper: Body, y: float) -> bool:
+    """Return whether the keeper at a Y would keep clear of every body.
+
+    Args:
+        world: The world.
+        keeper: The goalkeeper.
+        y: The normalized Y to test.
+
+    Returns:
+        bool: ``True`` if, grown by ``GOALKEEPER_CLEARANCE_MM`` on every
+        side, it touches neither the ball nor any other piece.
+    """
+    assert keeper.half_length_mm is not None and keeper.half_width_mm is not None
+    trial = replace(
+        keeper,
+        position=Vector2(keeper.position.x, y),
+        half_length_mm=keeper.half_length_mm + GOALKEEPER_CLEARANCE_MM,
+        half_width_mm=keeper.half_width_mm + GOALKEEPER_CLEARANCE_MM,
+    )
+    return not any(
+        bodies_overlap(trial, body)
+        for body in (*world.pieces, world.ball)
+        if body.body_id != keeper.body_id
+    )
+
+
+def plan_goalkeeper_move(
+    world: PhysicsWorld,
+    defending_team: str,
+) -> GoalkeeperMove | None:
+    """Plan the defending goalkeeper's slide for the response window.
+
+    The keeper slides sideways only (Q58) toward ``goalkeeper_target_y``.
+    Its path is checked every ``GOALKEEPER_PATH_STEP_MM`` (1 mm), and it
+    stops at the last clear point if the ball or a piece is in the way, so
+    it never touches anything.
+
+    Args:
+        world: The settled world; it is not modified.
+        defending_team: The team whose goalkeeper moves.
+
+    Returns:
+        GoalkeeperMove | None: The slide, or ``None`` if the team has no
+        goalkeeper or it would move less than ``MIN_GOALKEEPER_MOVE_MM``.
+    """
+    keeper = goalkeeper_of(world, defending_team)
+    if keeper is None or not keeper.is_rectangle:
+        return None
+    start_mm = keeper.position.y * PITCH_WIDTH_MM
+    target_mm = goalkeeper_target_y(world.ball.position, defending_team) * PITCH_WIDTH_MM
+    span = target_mm - start_mm
+    if abs(span) < MIN_GOALKEEPER_MOVE_MM:
+        return None
+    direction = 1.0 if span > 0.0 else -1.0
+    reached_mm = start_mm
+    travelled = 0.0
+    while travelled < abs(span):
+        travelled = min(abs(span), travelled + GOALKEEPER_PATH_STEP_MM)
+        candidate_mm = start_mm + direction * travelled
+        if not _goalkeeper_clear(world, keeper, candidate_mm / PITCH_WIDTH_MM):
+            break
+        reached_mm = candidate_mm
+    distance = abs(reached_mm - start_mm)
+    if distance < MIN_GOALKEEPER_MOVE_MM:
+        return None
+    return GoalkeeperMove(
+        keeper.body_id,
+        keeper.position,
+        Vector2(keeper.position.x, reached_mm / PITCH_WIDTH_MM),
+        distance,
+    )
+
+
+def apply_goalkeeper_move(world: PhysicsWorld, move: GoalkeeperMove) -> None:
+    """Put the goalkeeper at the end of its slide at once.
+
+    Used by the attacker's lookahead (Q44), which needs only the result; the
+    turn controller slides it at ``GOALKEEPER_SPEED_MM_S`` instead.
+
+    Args:
+        world: The world to change.
+        move: The planned slide.
+    """
+    for body in world.pieces:
+        if body.body_id == move.piece_id:
+            body.position = move.end
+            return

@@ -193,8 +193,8 @@ def opposing_piece_circles(
 ) -> list[CircleObstacle]:
     """Return the opposing team's field pieces as circles for the planner.
 
-    Goalkeepers are left out until their collision shape is decided (Q11),
-    and so are dummies and pieces without a team.
+    Goalkeepers are rectangles and come from ``opposing_goalkeeper_obstacles``;
+    dummies and pieces without a team are left out.
 
     Args:
         pieces: Every piece in the world.
@@ -210,6 +210,39 @@ def opposing_piece_circles(
         and piece.team != team
         and piece.movable
         and piece.kind == "piece"
+    ]
+
+
+def opposing_goalkeeper_obstacles(
+    pieces: list[Body],
+    team: str,
+) -> list[Obstacle]:
+    """Return the opposing goalkeeper as a rectangle for the planner (5.5).
+
+    The rectangle is the keeper's own 21 x 8 mm footprint with no padding;
+    the planner adds its usual clearance when it checks a path.
+
+    Args:
+        pieces: Every piece in the world.
+        team: The planning team.
+
+    Returns:
+        list[Obstacle]: One rectangle per opposing goalkeeper (normally one).
+    """
+    return [
+        Obstacle(
+            piece.position,
+            Vector2(
+                2.0 * piece.half_length_mm / PITCH_LENGTH_MM,
+                2.0 * (piece.half_width_mm or 0.0) / PITCH_WIDTH_MM,
+            ),
+            padding=0.0,
+        )
+        for piece in pieces
+        if piece.kind == "goalkeeper"
+        and piece.team is not None
+        and piece.team != team
+        and piece.half_length_mm is not None
     ]
 
 

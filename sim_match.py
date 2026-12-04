@@ -33,8 +33,22 @@ finish. Nothing that happens while it plays out counts: a ball that goes in
 is not a goal. Once everything has stopped, it is half time (then the
 second-half kick-off) or full time.
 
-The goalkeeper is not modelled yet (step 5.5); the match has field pieces
-only.
+**Half-time break.** With ``half_time_break`` set (the match view), the match
+holds in the ``half_time`` phase once the first half has run out: the clock
+stays at the end of the half and the board as it was, until
+``start_second_half`` changes ends and kicks off. Headless matches go
+straight on, as before.
+
+**Background planning (step 5.4).** With ``background_planning`` set (the
+match view), the turn controller plans on a worker thread so the picture
+keeps moving while the AI thinks; call ``close`` when the match is dropped.
+Headless matches plan in step and stay exact.
+
+**Goalkeepers (step 5.5).** Each team has a goalkeeper on its rod
+(``sim_physics.goalkeeper_body``), centred in front of its goal at every
+kick-off. The turn controller slides the defending keeper after each
+block-flick (``sim_ai_defence.plan_goalkeeper_move``). ``goalkeepers=False``
+builds a match without them, for comparisons.
 """
 
 from dataclasses import dataclass
@@ -55,6 +69,7 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    goalkeeper_body,
     opposing_team,
 )
 from sim_turns import DEFAULT_FLICK_DELAY_SECONDS, TurnController, TurnEvent
@@ -70,7 +85,7 @@ CENTRE_CIRCLE_RADIUS_MM = 120.0
 PIECE_MASS = 22.0
 BALL_MASS = 2.7
 
-MatchPhase = Literal["play", "goal", "time_up", "full_time"]
+MatchPhase = Literal["play", "goal", "time_up", "half_time", "full_time"]
 MatchEventKind = Literal[
     "kick_off",
     "goal",
@@ -472,16 +487,19 @@ def kick_off_taker_id(formation: Formation, team: str) -> str:
 def build_match_world(
     home_formation: Formation = FORMATION_LINE_DEFENCE,
     away_formation: Formation = FORMATION_LINE_DEFENCE,
+    *,
+    goalkeepers: bool = True,
 ) -> PhysicsWorld:
     """Create a world with both teams in kick-off positions and the ball.
 
     Args:
         home_formation: The home team's formation.
         away_formation: The away team's formation.
+        goalkeepers: Whether each team has its goalkeeper (step 5.5).
 
     Returns:
-        PhysicsWorld: Field pieces for both teams (no goalkeepers yet) and a
-            stationary ball on the centre spot.
+        PhysicsWorld: Field pieces for both teams, then the two goalkeepers
+            (if any), and a stationary ball on the centre spot.
     """
     pieces = [
         Body(
@@ -495,6 +513,8 @@ def build_match_world(
         for team, formation in ((HOME, home_formation), (AWAY, away_formation))
         for body_id, position in kick_off_positions(formation, team).items()
     ]
+    if goalkeepers:
+        pieces.extend((goalkeeper_body(HOME), goalkeeper_body(AWAY)))
     ball = Body(
         body_id="ball",
         position=Vector2(0.5, 0.5),
@@ -592,6 +612,9 @@ class Match:
         goal_restart_seconds: float = GOAL_RESTART_SECONDS,
         attack_decision_seconds: float = ATTACK_DECISION_SECONDS,
         defence_decision_seconds: float = DEFENCE_DECISION_SECONDS,
+        half_time_break: bool = False,
+        background_planning: bool = False,
+        goalkeepers: bool = True,
     ) -> None:
         """Set up both teams and kick off the first half.
 
@@ -610,6 +633,13 @@ class Match:
                 decision (Q46).
             defence_decision_seconds: Headless clock allowance per defender
                 response (Q46).
+            half_time_break: When ``True``, hold at half time until
+                ``start_second_half`` is called (the match view). When
+                ``False`` (headless), the second half starts at once.
+            background_planning: When ``True``, the AI plans in a worker
+                thread (step 5.4; for a view, with ``wall_seconds``). Call
+                ``close`` when the match is no longer needed.
+            goalkeepers: Whether each team has its goalkeeper (step 5.5).
 
         Raises:
             ValueError: If a duration is not positive (half length) or is
@@ -629,16 +659,20 @@ class Match:
         self.goal_restart_seconds = goal_restart_seconds
         self.attack_decision_seconds = attack_decision_seconds
         self.defence_decision_seconds = defence_decision_seconds
+        self.half_time_break = half_time_break
         self.toss = (
             coin_toss(seed) if use_coin_toss else CoinToss(HOME, True)
         )
         self.formations = {HOME: home_formation, AWAY: away_formation}
-        self.world = build_match_world(home_formation, away_formation)
+        self.world = build_match_world(
+            home_formation, away_formation, goalkeepers=goalkeepers
+        )
         self.controller = TurnController(
             self.world,
             self.toss.kick_off_team,
             flick_delay_seconds=flick_delay_seconds,
             hand_over_on_loss=True,
+            background_planning=background_planning,
         )
         self.half = 1
         self.clock_seconds = 0.0
@@ -659,6 +693,36 @@ class Match:
     def finished(self) -> bool:
         """Return whether full time has been reached."""
         return self.phase == "full_time"
+
+    @property
+    def at_half_time(self) -> bool:
+        """Return whether the match is holding for the half-time break."""
+        return self.phase == "half_time"
+
+    def close(self) -> None:
+        """Stop background planning and release its worker thread.
+
+        Safe to call more than once, and harmless for a headless match.
+
+        Side effects:
+            Shuts down the turn controller's worker, if it has one.
+        """
+        self.controller.close()
+
+    def start_second_half(self) -> list[MatchEvent]:
+        """End the half-time break: change ends and kick off the second half.
+
+        Returns:
+            list[MatchEvent]: The second half's ``kick_off`` event.
+
+        Raises:
+            RuntimeError: If the match is not at half time.
+        """
+        if self.phase != "half_time":
+            raise RuntimeError("The match is not at half time.")
+        events: list[MatchEvent] = []
+        self._begin_second_half(events)
+        return events
 
     @property
     def home_score(self) -> int:
@@ -733,7 +797,7 @@ class Match:
         """
         events = self._pending_events
         self._pending_events = []
-        if self.finished:
+        if self.finished or self.phase == "half_time":
             return events
         if self.phase == "time_up":
             self._play_out(elapsed_seconds, events)
@@ -826,7 +890,8 @@ class Match:
     def _kick_off(self, team: str) -> None:
         """Place both teams and the ball for a kick-off by a team.
 
-        Every piece goes to its kick-off spot and stops: the kicking team's
+        Every piece goes to its kick-off spot and stops (each goalkeeper to
+        the centre of its goal): the kicking team's
         taker behind the ball and its line closing the gap
         (``kicking_spots``), the other team in its formation. The ball goes
         to the centre spot, and the controller gives the team possession
@@ -846,6 +911,8 @@ class Match:
             position = positions.get(piece.body_id)
             if position is not None:
                 piece.position = position
+            elif piece.kind == "goalkeeper" and piece.team is not None:
+                piece.position = goalkeeper_body(piece.team).position
             piece.velocity = Vector2(0.0, 0.0)
         self.world.reset_ball()
         self.controller.reset(
@@ -894,7 +961,8 @@ class Match:
 
         At half time the teams change ends (on screen only; see the module
         notes) and the team that did not kick off the first half kicks off
-        the second.
+        the second, at once or, with ``half_time_break``, when
+        ``start_second_half`` is called.
 
         Args:
             events: The update's event list, extended in place.
@@ -902,16 +970,27 @@ class Match:
         self._scores_at_time_up = None
         if self.half == 1:
             events.append(self._event("half_time", None))
-            self.half = 2
-            self.clock_seconds = 0.0
-            self.home_attacks_right = not self.home_attacks_right
-            self.phase = "play"
-            self._kick_off(opposing_team(self.toss.kick_off_team))
-            events.extend(self._pending_events)
-            self._pending_events = []
+            if self.half_time_break:
+                self.phase = "half_time"
+                return
+            self._begin_second_half(events)
             return
         self.phase = "full_time"
         events.append(self._event("full_time", None))
+
+    def _begin_second_half(self, events: list[MatchEvent]) -> None:
+        """Change ends and kick off the second half.
+
+        Args:
+            events: The event list to extend with the ``kick_off`` event.
+        """
+        self.half = 2
+        self.clock_seconds = 0.0
+        self.home_attacks_right = not self.home_attacks_right
+        self.phase = "play"
+        self._kick_off(opposing_team(self.toss.kick_off_team))
+        events.extend(self._pending_events)
+        self._pending_events = []
 
     def _world_is_settled(self) -> bool:
         """Return whether the ball and every movable piece have stopped."""

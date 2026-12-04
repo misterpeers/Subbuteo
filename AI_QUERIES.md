@@ -80,11 +80,14 @@ you. The last column says what is waiting on each one.
 | Q54 | Full match formation: line defence or 2-2 | Answered: A and C, line defence default now, team choice later | Nothing |
 | Q55 | The kick-off routine (designated taker, ball into the opponent's half) | Answered: all six defaults (official FISTF rules); built 2026-12-03 | Nothing |
 | Q56 | The 2-2's other forward at the kick-off (would be inside the circle) | Answered: A, moved straight back to just outside the circle | Nothing |
+| Q57 | When the goalkeeper moves | Answered: A, with every response, as well as the field block-flick; to review | Nothing (used in step 5.5) |
+| Q58 | How the goalkeeper moves, and how far | Answered: defaults (sideways at 22 mm, ±109.5 mm, slides about 300 mm/s touching nothing) | Nothing (used in step 5.5) |
+| Q59 | Does the goalkeeper ever play the ball on? | Answered: defaults (never flicks; saves counted, no fourth-save rule); dummy keeper noted for later | Nothing (used in step 5.5) |
+| Q60 | Goalkeeper position: goal centre line or angle bisector | Answered: A, angle bisector; built 2026-12-04 | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-No questions are open apart from the traits log.
-The traits log (T1 to T13, G1 to G4) waits for the traits stage, after
-the full match.
+No questions are open apart from the traits log. The traits log (T1 to T13, G1 to G4) waits for the traits stage,
+after the full match.
 
 ## Questions
 
@@ -1440,6 +1443,137 @@ Suggested default: **A**.
 > than the taker that would stand inside the centre circle moves
 > straight back toward its own goal to 2 mm outside it. Written into the
 > rules' "Kick-off and restarts" at your request the same day.
+
+### Q57 — When does the goalkeeper move? (step 5.5)
+
+Already decided: the goalkeeper is a 21 × 8 mm rectangle on a rod
+(Q1, Q11), any ball contact is a save and gives the defending team the
+ball (Q4, Q5), and it must not go past the goal-area line. Not decided:
+**when** the defending player moves it. Today it stands still in the
+middle of its goal, 22 mm out from the goal line.
+
+- **A. With every response.** In each 0.10 s response window the
+  defending player positions the goalkeeper **as well as** making its
+  one field block-flick. When the ball is in or near the shooting area
+  (within 380 mm of the goal line, the same test as for blocking the
+  shot line, Q38), the keeper moves onto the line from the ball to the
+  centre of the goal; otherwise it goes back to the middle.
+- **B. Instead of a field piece.** One move per response window: either
+  a field block-flick or the goalkeeper, whichever the defender judges
+  more useful.
+- **C. Tracking the ball.** The keeper follows the ball's position all
+  the time, even while a shot is moving, like a quick reaction.
+
+Suggested default: **A**. It keeps the field block-flick rules as they
+are, gives the keeper a sensible position before every shot, and is
+fair because the ball is at rest when it moves. C is the strongest
+goalkeeping and least like a turn-based game; B weakens the outfield
+defending. How well the keeper reads the play can later become a trait
+(T11).
+
+**Your response: Go with 'A' and we can review and adjust as needed.**
+
+> **AI note (2026-12-04):** Recorded: A. In every response window the
+> defending player positions its goalkeeper as well as making its field
+> block-flick: onto the line from the ball to the goal centre when the
+> ball is within 380 mm of the goal line, otherwise back to the middle.
+> To review in testing.
+
+### Q58 — How does the goalkeeper move, and how far? (step 5.5)
+
+The keeper is on a rod, so it slides rather than being flicked.
+
+1. **Direction.** Suggested default: **sideways only**, across the goal,
+   with its centre kept 22 mm from the goal line (as drawn today). The
+   alternative is to let it also come forward, up to the goal-area line
+   (its front face at most 60 mm from the goal line), to narrow the
+   angle.
+2. **Range across the goal.** Suggested default: anywhere with its
+   whole 21 mm width inside the goal-area width (240 mm), so its centre
+   moves up to 109.5 mm either side of the goal centre. The goal mouth
+   is 120 mm wide, so it can cover beyond the posts.
+3. **The move itself.** Suggested default: it slides smoothly to its new
+   spot at a fixed speed (for example 300 mm/s, so a full move takes
+   well under a second), shown in the match view, and it **must not
+   touch the ball or any piece** while it slides. If something is in
+   the way it stops short. The alternative is to place it instantly.
+
+**Your response: Agree with the defaults.**
+
+> **AI note (2026-12-04):** Recorded: the keeper slides sideways only,
+> its centre 22 mm from the goal line, with its whole width inside the
+> 240 mm goal-area width (centre up to 109.5 mm either side of the goal
+> centre), at a fixed speed of about 300 mm/s, shown in the match view.
+> It must not touch the ball or any piece while it slides; if something
+> is in the way it stops short.
+
+### Q59 — Does the goalkeeper ever play the ball on? (step 5.5)
+
+In this simulation a ball touching the goalkeeper is a save and the
+defending team takes over (Q5). Q4 also gives the keeper a touch count
+of up to three saves in a row, which only matters if the keeper can
+play the ball itself.
+
+1. **Playing the ball.** Suggested default: **no**. The keeper never
+   flicks; after a save the new attacking team plays on with its field
+   pieces from where the ball stopped. (Passing the ball out from the
+   keeper could be added later.)
+2. **The three-touch count.** With the keeper never flicking, the count
+   still runs (saves are counted, reset when the ball touches any other
+   piece) but has nothing to limit. Suggested default: keep counting it
+   for the record and match statistics, with no penalty for a fourth
+   save in a row. The alternative is a rule for a fourth consecutive
+   save (for example possession goes back to the attacker).
+
+**Your response: Agree with the defaults. Note that in real Subbuteo players have a dummy goalkeeper piece off the pitch to the side of the goal that can be used to flick the ball as the goalkeeper (as a rod cannot flick it). This is usually from goal kicks though I believe. **
+
+> **AI note (2026-12-04):** Recorded: the goalkeeper never flicks the
+> ball; after a save the new attacking team plays on with its field
+> pieces from where the ball stopped. Saves are counted (reset when the
+> ball touches any other piece) with no rule for a fourth save in a
+> row. Your note on the dummy goalkeeper (a separate figure used to
+> flick the ball as the goalkeeper, usually from goal kicks) is logged
+> as a possible later addition. This simulation has no goal kicks
+> today: a ball hitting the goal line inside the goal-area span simply
+> passes possession over (rules, "Boundaries and ball-out behavior"),
+> so it would come with any change to restarts.
+
+### Q60 — Should the goalkeeper cover the near post more? (follow-up to Q57)
+
+From your window check on 2026-12-04: with the ball close in and wide,
+the keeper stays near the middle and leaves the near post open. Q57
+puts it on the line from the ball to the **centre** of the goal. The
+usual goalkeeping rule is the line that **splits the angle** between the
+ball-to-near-post and ball-to-far-post lines (the angle bisector), which
+pulls the keeper toward the near post when the ball is close and wide.
+
+Measured on the part of the goal a ball can go in through (posts less
+the ball radius), keeper 22 mm from the goal line:
+
+| Ball (mm out, mm across) | Centre line: covered, open near / far | Bisector: covered, open near / far |
+|---|---|---|
+| 63, 61 (your screenshot) | 37 of 49 deg, 11.2 / 1.4 | 43 of 49 deg, 0 / 6.3 |
+| 100, 80 | 22 of 35 deg, 9.3 / 3.6 | 24 of 35 deg, 4.4 / 6.6 |
+| 250, 150 | 8.8 of 16.5 deg, 4.4 / 3.3 | 8.9 of 16.5 deg, 3.7 / 3.9 |
+
+Straight on, the two rules are the same. Options:
+
+- **A.** Use the angle bisector (everything else in Q57 and Q58 unchanged:
+  sideways only, 22 mm out, +-109.5 mm, within 380 mm of the goal line).
+- **B.** Keep the goal-centre line.
+- **C.** Other (for example a fixed lean toward the near post).
+
+Suggested default: **A**. With perfect aim the attacker still shoots
+round the keeper, so this shows mostly once flick variation (5.6) is in.
+
+**Your response (given in the session on 2026-12-04):** A.
+
+> **AI note (2026-12-04):** Recorded and built: near goal the keeper
+> stands on the line that splits the angle between the ball's lines to
+> the two posts (taken 49 mm either side of the goal centre, the span the
+> ball's centre can pass through), at 22 mm from the goal line. The rest
+> of Q57 and Q58 is unchanged. The rules' "Goalkeeper" section should say
+> this when you ask.
 
 ## Player traits (later stage)
 
