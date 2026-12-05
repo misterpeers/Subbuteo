@@ -13,6 +13,7 @@ from demo_match import (
     DEFAULT_HALF_LENGTH_MINUTES,
     FORMATION_CHOICES,
     HALF_LENGTH_CHOICES_MINUTES,
+    MAX_MATCH_SEED,
     event_message,
     formation_for,
     full_time_rects,
@@ -21,6 +22,8 @@ from demo_match import (
     half_label,
     half_time_rects,
     match_button_rects,
+    new_match_seed,
+    seed_label,
     setup_button_rects,
     view_position,
 )
@@ -193,6 +196,26 @@ class LayoutTests(unittest.TestCase):
                 self.assertGreater(rect.top, field.bottom)
             self.assertLess(rects["menu"].right, rects["pause"].left)
             self.assertLess(rects["pause"].right, rects["restart"].left)
+
+
+class MatchSeedTests(unittest.TestCase):
+    """Each match in the view has its own seed, shown on screen (Q63)."""
+
+    def test_new_seeds_are_in_range_and_vary(self) -> None:
+        """Seeds come from 1 to the maximum and are not all the same."""
+        seeds = {new_match_seed() for _ in range(20)}
+        self.assertTrue(all(1 <= seed <= MAX_MATCH_SEED for seed in seeds))
+        self.assertGreater(len(seeds), 1)
+
+    def test_match_uses_the_seed_and_shows_it(self) -> None:
+        """A given seed is used; the label names it."""
+        match = _new_match(1, DEFAULT_FORMATION_KEY, seed=48213)
+        try:
+            self.assertEqual(match.seed, 48213)
+            self.assertIsNotNone(match.flick_variation)
+            self.assertEqual(seed_label(match), "Seed 48213")
+        finally:
+            match.close()
 
 
 class HalfTimeAndPlanningTests(unittest.TestCase):

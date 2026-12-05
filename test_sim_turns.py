@@ -405,7 +405,8 @@ class TurnControllerTests(unittest.TestCase):
         world.pieces[1].position = Vector2(0.66, 0.43)
         controller = TurnController(world, HOME, flick_delay_seconds=0.0)
 
-        with patch("sim_turns.plan_verified_team_flick", return_value=None):
+        with patch("sim_turns.plan_verified_team_flick", return_value=None), \
+                patch("sim_turns.plan_last_resort_flick", return_value=None):
             events = _run_until_finished(controller)
 
         kinds = [event.kind for event in events]
@@ -419,11 +420,37 @@ class TurnControllerTests(unittest.TestCase):
         controller = TurnController(world, HOME, flick_delay_seconds=0.0)
 
         with patch("sim_turns.plan_verified_team_flick", return_value=None), \
+                patch("sim_turns.plan_last_resort_flick", return_value=None), \
                 patch("sim_turns.plan_stuck_attacker_move", return_value=None):
             events = _run_until_finished(controller)
 
         self.assertEqual([event.kind for event in events], ["possession_lost"])
         self.assertEqual(controller.outcome.reason, "stuck")
+
+    def test_no_safe_flick_plays_a_last_resort_flick(self) -> None:
+        """Q65: with no flick that keeps the ball, one that touches it is played."""
+        world = self._defended_world()
+        controller = TurnController(world, HOME, flick_delay_seconds=0.0)
+
+        with patch("sim_turns.plan_verified_team_flick", return_value=None):
+            events = controller.update(STEP_SECONDS)
+
+        self.assertEqual(events[0].kind, "flick")
+        self.assertEqual(controller.decision_stats.last_resort, 1)
+        self.assertNotIn("stuck_move", [event.kind for event in events])
+
+    def test_without_a_defence_there_is_no_last_resort(self) -> None:
+        """With no responding defence the attack still ends ``no_plan``."""
+        world = self._defended_world()
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=0.0, defender_responds=False
+        )
+
+        with patch("sim_turns.plan_verified_team_flick", return_value=None):
+            events = _run_until_finished(controller)
+
+        self.assertEqual([event.kind for event in events], ["no_plan"])
+        self.assertEqual(controller.decision_stats.last_resort, 0)
 
     def test_hand_over_gives_the_attack_to_the_opposing_team(self) -> None:
         """With hand-over enabled, a lost ball starts the other team's attack."""

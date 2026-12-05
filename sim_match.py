@@ -49,6 +49,12 @@ Headless matches plan in step and stay exact.
 kick-off. The turn controller slides the defending keeper after each
 block-flick (``sim_ai_defence.plan_goalkeeper_move``). ``goalkeepers=False``
 builds a match without them, for comparisons.
+
+**Flick variation (step 5.6, Q52, Q61 to Q63).** Every real flick gets a
+small random error (``sim_variation.EQUAL_PLAYER_VARIATION`` for both equal
+players by default), drawn from the match's own generator,
+``Random(f"flicks:{seed}")``, so the same seed replays the same match
+headless. ``flick_variation=None`` plays every flick exactly as planned.
 """
 
 from dataclasses import dataclass
@@ -73,6 +79,7 @@ from sim_physics import (
     opposing_team,
 )
 from sim_turns import DEFAULT_FLICK_DELAY_SECONDS, TurnController, TurnEvent
+from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 
 HALF_SECONDS = 15.0 * 60.0
 DEFAULT_STEP_SECONDS = 1.0 / 60.0
@@ -615,11 +622,12 @@ class Match:
         half_time_break: bool = False,
         background_planning: bool = False,
         goalkeepers: bool = True,
+        flick_variation: FlickVariation | None = EQUAL_PLAYER_VARIATION,
     ) -> None:
         """Set up both teams and kick off the first half.
 
         Args:
-            seed: Seeds the coin toss.
+            seed: Seeds the coin toss and the flick variation.
             use_coin_toss: ``True`` for a full match (Q48: a toss decides the
                 first kick-off and ends); ``False`` for the demo match, where
                 home kicks off attacking the right-hand goal.
@@ -640,6 +648,8 @@ class Match:
                 thread (step 5.4; for a view, with ``wall_seconds``). Call
                 ``close`` when the match is no longer needed.
             goalkeepers: Whether each team has its goalkeeper (step 5.5).
+            flick_variation: The random error on every real flick (step
+                5.6); ``None`` plays every flick exactly as planned.
 
         Raises:
             ValueError: If a duration is not positive (half length) or is
@@ -673,7 +683,10 @@ class Match:
             flick_delay_seconds=flick_delay_seconds,
             hand_over_on_loss=True,
             background_planning=background_planning,
+            flick_variation=flick_variation,
+            flick_rng=Random(f"flicks:{seed}"),
         )
+        self.flick_variation = flick_variation
         self.half = 1
         self.clock_seconds = 0.0
         self.home_attacks_right = self.toss.home_attacks_right

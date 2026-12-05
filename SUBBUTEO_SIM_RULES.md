@@ -371,6 +371,15 @@ match for both teams, with the line defence as the default.
   clear, legal next contact. This is the standard fallback. Riskier styles of
   play that accept a flick likely to lose possession may be added later as a
   per-team setting; they are not the default.
+- **Last-resort flick:** If no flick keeps possession, but some flick can
+  still legally touch the ball (no foul and no own goal), the attacker
+  plays the most useful of them rather than a stuck move: a shot on goal
+  first, even one the goalkeeper may save; otherwise a flick that happens
+  to keep the ball; otherwise the one that leaves the ball nearest the
+  opponent's goal. Possession then changes in the normal way, for example
+  when the ball touches a defending piece. This also ends a deadlock in
+  which the ball rests boxed in by pieces of both teams and every flick
+  would drive it into an opponent.
 - **Stuck attacker:** If the attacking player has no flick that can legally
   touch the ball, it does not give up. It makes a block-flick style move with
   one field piece instead, placed to obstruct the opponent's next move. The
@@ -449,6 +458,30 @@ position reset, or touch-count reset is awarded.
 An illegal defensive block-flick is handled differently: it is invalidated,
 possession remains with the attacking player, and all attacking field-piece
 touch counters reset to zero.
+
+### Flick accuracy
+
+A real player's flick is never perfect, so every real flick is carried out
+with a small random error:
+
+- The aim turns by up to **1 degree** either way, and the strength changes
+  by up to **3%** either way. Most errors are much smaller: the error is
+  bell-shaped, with a typical size of about half the limit, and never
+  goes past the limit.
+- It applies to attacking flicks (the kick-off included), defensive
+  block-flicks and closing moves, and a stuck attacker's move. A
+  block-flick's strength never exceeds its cap. The goalkeeper's slide is
+  exact (it is on a rod, not flicked).
+- The AI players plan as if their flicks were perfect; only the real flick
+  on the pitch varies. An error can therefore turn a planned flick into a
+  miss, a foul, a save, a ball over the goal line, an illegal block-flick
+  or a kick-off that falls short, each ruled in the normal way.
+- Both equal AI players have the same error. Later, player traits may set
+  its size per team.
+- Each match has its own seeded random generator, so the same seed replays
+  the same match.
+
+The figures are provisional, to tune in testing.
 
 ## Kick-off and restarts
 
@@ -613,8 +646,12 @@ Apply these priorities in order; a higher priority overrides a lower one.
    useful forward zone.
 4. **Step back:** If no safe forward or sideways move exists, make a
    deliberate step back that leaves a clear, legal next contact.
-5. **Stuck:** If no flick can legally touch the ball, make a block-flick style
-   move to obstruct the opponent; possession then changes (see
+5. **Last resort:** If no flick keeps possession, play the most useful
+   flick that still touches the ball legally: a shot first, then the ball
+   left nearest the opponent's goal (see
+   [Attacking flicks](#attacking-flicks)).
+6. **Stuck:** If no flick can legally touch the ball, make a block-flick
+   style move to obstruct the opponent; possession then changes (see
    [Attacking flicks](#attacking-flicks)).
 
 ### Defender
@@ -784,11 +821,27 @@ turn controller.
   touches nothing; the next attacking flick waits until it has stopped.
   The attacker's lookahead on a final touch plays the goalkeeper's move
   too. The response window is not enforced on planning time.
-- **Stuck attacker move:** When no flick can legally keep the ball and the
-  opponent has field pieces, the attacker moves one piece across the
-  opponent's nearest route to the ball under the same cap and legality
-  rules, and possession then changes. If no such move exists, possession
-  changes at once.
+- **Last-resort flick and stuck attacker move:** When no flick can keep
+  the ball and the opponent has field pieces that respond, the attacker
+  plays a last-resort flick: the planner's shots (planned without the
+  goalkeeper as an obstacle) and exploratory flicks (chosen without the
+  opposing pieces and goalkeeper as obstacles, so a ball pinned against
+  them can still be played, and including near-grazing contacts up to
+  18 mm off the ball's center, which reach a ball wedged behind the
+  goalkeeper) are simulated, up to 48, and the best one that touches
+  the ball with no foul and no own goal
+  is played (a goal, then a shot, then a flick that keeps the ball, then
+  the ball left nearest the opponent's goal). Only if none exists does
+  the attacker move one piece across the opponent's nearest route to the
+  ball under the same cap and legality rules, and possession then
+  changes. If no such move exists either, possession changes at once.
+- **Flick accuracy:** Built as described under "Flick accuracy": a
+  bell-shaped error, at most 1 degree of aim and 3% of strength, drawn
+  from a seeded generator for each real flick as it is applied (so
+  planning in the background does not change the draws), with
+  block-flicks kept within their cap. The match turns it on by default
+  with a generator seeded from the match seed; the scenario harness and
+  the AI tester keep exact flicks unless asked.
 - **Turn controller:** Touch counts, touch resets on a pass to a teammate, goal
   detection, fouls, and possession loss when a flick misses the ball, the
   ball contacts an opposing piece, play settles with possession
@@ -799,7 +852,8 @@ turn controller.
   told the taker, and only that piece may play the first flick. It can end the sequence on a
   loss (training) or hand the attack to the other team (match). It records
   how long each decision took (attacker and defender separately) and
-  whether it used a planner candidate or a sampled fallback.
+  whether it used a planner candidate, a sampled fallback or a
+  last-resort flick.
 - **Scenario harness:** Seeded random attacking scenarios run headlessly to
   report goal rate, flicks per goal, outcome counts, decision statistics and
   reproducible failing seeds. Reference result, 100 seeds with three pieces:
@@ -810,16 +864,21 @@ turn controller.
   of them the goal rate stays at 100% (5.6 flicks per goal with three
   pieces, 5.8 with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 95% goals with three attackers
-  against two defenders, 98% with four against two, and 90% with four
-  against four (about 6 flicks per goal); every failed attack ends with
-  the attacker stuck. An option adds the opposing goalkeeper (off by
-  default): 98% with three pieces and 100% with four (it stays central,
-  as with no defenders there is no response window), and 63% with four
-  against four defenders and the goalkeeper; there are no saves, because
-  the attacker's perfect aim always goes round it, and the failures are
-  attacks left stuck. These per-attack rates are diagnostics, not match
-  targets: a full match aims at a realistic 2 to 8 goals in total.
+  that block-flick (and close in): 98% goals with three attackers
+  against two defenders, 99% with four against two, and 93% with four
+  against four (about 6 to 7 flicks per goal); most failed attacks end
+  with the attacker stuck, a few with a last-resort flick into a
+  defender. An option adds the opposing goalkeeper (off by default): 98%
+  with three pieces and 100% with four (it stays central, as with no
+  defenders there is no response window), and 66% with four against
+  four defenders and the goalkeeper (6.5 flicks per goal), with 19
+  attacks ending in a save, all from last-resort flicks, and 11 stuck.
+  With perfect aim the attacker never chooses a shot it expects to be
+  saved while a better flick exists. The harness runs with exact flicks
+  unless asked for flick accuracy (`--variation`). These per-attack
+  rates are diagnostics, not match targets. As a guide, a realistic
+  full match has about 2 to 8 goals in total; this is not a requirement,
+  and the game is not restricted to keep scores in that range.
 - **Match flow (headless):** A match between two equal AI players runs
   without a window: the first 5-a-side match's goalkeeper and four field
   pieces per team (the goalkeepers back in the middle of their goals,
@@ -841,7 +900,9 @@ turn controller.
   the same at both ends. With a view, the match clock follows real time.
   Headless, it counts the time played plus a fixed allowance per decision
   (0.2 s per attacking decision, 0.05 s per defender response), so a
-  seeded match repeats exactly on any machine. A goal is followed by a
+  seeded match repeats exactly on any machine. Every real flick has its
+  seeded error (see "Flick accuracy"), so different seeds give different
+  matches. A goal is followed by a
   2-second pause, once the ball has stopped, before the kick-off.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
 - **Match view:** A window shows a demo match between the two equal AI
@@ -862,7 +923,10 @@ turn controller.
   screen). Its clock follows real time, so the AI's
   thinking time counts. The AI plans in the background, so the picture
   keeps going while it decides; nothing moves on the board meanwhile,
-  and the choices are the same as when planning without a view.
+  and the choices are the same as when planning without a view. Every
+  new match (START, RESTART or REMATCH) has a new seed, shown in the
+  lower frame; with the real-time clock the same seed gives the same
+  flicks but not exactly the same match.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode
@@ -887,19 +951,15 @@ turn controller.
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
 - **Full match:** A harness that reports results over many seeded
-  matches. Every kick-off is the same board and the equal AI players are
-  deterministic, so each kick-off tends to play the same attack. With the
-  goalkeeper, short demo matches score less (1-1 with 1-minute halves,
-  2-2 with 2-minute halves, against 2-2 and 5-5 without it), but the
-  goalkeeper makes no saves: with perfect aim the attacker always shoots
-  round it. Seeded flick variation is expected to change that.
-- **Seeded flick variation (planned):** A small random error in the aim
-  and strength of every real flick, the same for both equal players, so
-  that play varies naturally. The AI will still plan as if its flicks
-  were perfect, and its simulated checks stay exact. Each match will have
-  its own seeded generator, so a seed replays the same match. To be built
-  next, before the match harness; the attack harness keeps
-  it off by default. Traits will later set its size per team.
+  matches. Every kick-off is the same board, but each real flick has its
+  seeded error, so matches differ from seed to seed. In ten seeded demo
+  matches with 2-minute halves (4 minutes in all) there were 40 goals
+  (from 2 to 8 in each match), 33 saves, a few fouls and missed
+  flicks, no short kick-off, no illegal block-flick, and 0 to 5 stuck
+  attacks a match.
+  Scaled to 30 minutes that is far above the 2 to 8 goals a realistic
+  match usually has (a guide, not a requirement), so tuning for more
+  realistic play is still to come.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends
   with a `no_plan` outcome if no safe flick exists, because a stuck

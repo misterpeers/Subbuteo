@@ -1610,6 +1610,7 @@ def sample_flick_candidates(
     piece_position: Vector2,
     ball_position: Vector2,
     obstacles: list[PlanObstacle] | None = None,
+    offsets_mm: tuple[float, ...] = SAMPLE_CONTACT_OFFSETS_MM,
 ) -> list[FlickPlan]:
     """Generate exploratory flicks from one piece toward the ball.
 
@@ -1624,6 +1625,9 @@ def sample_flick_candidates(
         piece_position: Normalized piece position.
         ball_position: Normalized ball position.
         obstacles: Areas the piece's path to the ball must avoid.
+        offsets_mm: Sideways offsets of the aim point from the ball's
+            center, in millimeters. An offset below the piece and ball radii
+            added (20.25 mm) still touches the ball.
 
     Returns:
         list[FlickPlan]: Candidates ordered from weakest to strongest, or an
@@ -1666,7 +1670,7 @@ def sample_flick_candidates(
     sideways = Vector2(-direction.y, direction.x)
     candidates: list[FlickPlan] = []
     for strength in strengths:
-        for offset_mm in SAMPLE_CONTACT_OFFSETS_MM:
+        for offset_mm in offsets_mm:
             aim = Vector2(
                 ball_position.x + sideways.x * offset_mm / PITCH_LENGTH_MM,
                 ball_position.y + sideways.y * offset_mm / PITCH_WIDTH_MM,

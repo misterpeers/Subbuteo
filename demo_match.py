@@ -27,10 +27,16 @@ counts. The AI plans in a background thread (step 5.4), so the picture keeps
 drawing while it thinks; the board is at rest then. The simulated step per
 frame is still capped at ``MAX_FRAME_SECONDS``, so a late frame for any
 other reason slows the picture instead of making pieces jump.
+
+Seed (step 5.6, Q63): every new match (START, RESTART, REMATCH) gets a new
+seed, shown at the right of the lower frame. It seeds the flick variation,
+so play differs from match to match. With the real-time clock the same seed
+gives the same flicks but not exactly the same match.
 """
 
 import sys
 from pathlib import Path
+from random import SystemRandom
 
 import pygame
 
@@ -53,6 +59,7 @@ MAX_FRAME_SECONDS = 1.0 / 30.0
 # 5 ms default gives the drawing loop its turn sooner while the AI plans in
 # the background (measured: frames while planning about 28 ms, not 42 ms).
 THREAD_SWITCH_INTERVAL_SECONDS = 0.001
+MAX_MATCH_SEED = 99_999
 
 HALF_LENGTH_CHOICES_MINUTES = (1, 2, 5, 15)
 DEFAULT_HALF_LENGTH_MINUTES = 2
@@ -676,6 +683,12 @@ def draw_match(
     shown = f"Paused - {message}" if paused and message else ("Paused" if paused else message)
     message_left = rects["restart"].right + 10
     message_right = field.right - 8
+    seed_text = _ui_font(13).render(seed_label(match), True, TEXT_COLOR)
+    seed_rect = seed_text.get_rect(
+        midright=(field.right - 8, rects["menu"].centery)
+    )
+    surface.blit(seed_text, seed_rect)
+    message_right = seed_rect.left - 12
     size = 16
     font = _ui_font(size)
     while font.size(shown)[0] > message_right - message_left and size > 10:
@@ -701,21 +714,50 @@ def draw_match(
     return rects
 
 
-def _new_match(half_minutes: int, formation_key: str) -> Match:
+def seed_label(match: Match) -> str:
+    """Return the lower frame's seed label for a match (Q63).
+
+    Args:
+        match: The match shown.
+
+    Returns:
+        str: For example ``"Seed 48213"``.
+    """
+    return f"Seed {match.seed}"
+
+
+def new_match_seed() -> int:
+    """Pick a fresh seed for a match in the view (Q63).
+
+    Returns:
+        int: A seed from 1 to ``MAX_MATCH_SEED``, drawn from the operating
+        system's random source, so each match plays differently.
+    """
+    return SystemRandom().randint(1, MAX_MATCH_SEED)
+
+
+def _new_match(
+    half_minutes: int,
+    formation_key: str,
+    seed: int | None = None,
+) -> Match:
     """Create the demo match: no coin toss, the chosen formation and halves.
 
     The match holds at half time for the break, and the AI plans in a
     background thread (step 5.4); close it with ``Match.close`` when done.
+    Flick variation is on (the match default, Q63).
 
     Args:
         half_minutes: Length of each half in minutes.
         formation_key: The formation both teams use.
+        seed: The match seed; ``None`` picks a new one.
 
     Returns:
         Match: A match ready to kick off.
     """
     formation = formation_for(formation_key)
     return Match(
+        seed=new_match_seed() if seed is None else seed,
         use_coin_toss=False,
         half_seconds=half_minutes * 60.0,
         home_formation=formation,

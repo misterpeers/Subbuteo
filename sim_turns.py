@@ -10,7 +10,10 @@ Turn cycle (rules, "Engine state cycle"): the attacker flicks and play
 settles; fouls and possession are ruled; if the attack goes on and the
 defending team has field pieces, the defender gets its response window and
 makes one block-flick, which is resolved to rest and checked; then the next
-attacking flick follows. A stuck attacker (no flick survives) makes a
+attacking flick follows. When no flick keeps the ball but the defence is
+active, the attacker plays a last-resort flick that still touches the ball
+legally (Q65, ``plan_last_resort_flick``), and loses the ball in the normal
+way. Only a stuck attacker (no flick can touch the ball legally) makes a
 block-flick style move instead and loses possession.
 
 Goalkeeper (step 5.5): after the defender's response settles (a
@@ -27,14 +30,29 @@ not move meanwhile, and the planners are deterministic, so the plan is the
 one the controller would have made in step; only the time it takes differs.
 ``reset`` drops a plan that is still being made. Headless runs keep the
 default, planning in step, so seeded results stay exact.
+
+Flick variation (step 5.6, Q52, Q61 to Q63): with ``flick_variation`` set,
+every real flick the controller applies (attacking flicks including the
+kick-off, block-flicks, closing moves and the stuck attacker's move) gets a
+small random error drawn from ``flick_rng`` (``sim_variation``); a
+block-flick's varied strength stays within its cap. Plans and their
+simulated checks stay exact. The error is drawn on the controller's own
+thread when the flick is applied, so background planning does not change
+the sequence of draws. The default is no variation.
 """
 
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from random import Random
 from time import perf_counter
 from typing import Callable, Literal
 
-from sim_ai_brain import FlickPlan, Obstacle, plan_team_flick
+from sim_ai_brain import (
+    FlickPlan,
+    Obstacle,
+    block_flick_cap,
+    plan_team_flick,
+)
 from sim_ai_defence import (
     GOALKEEPER_SPEED_MM_S,
     BlockPlan,
@@ -49,6 +67,7 @@ from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     PASS_MOVEMENT_THRESHOLD_MM,
     ball_wholly_in_opponent_half,
+    plan_last_resort_flick,
     plan_verified_team_flick,
 )
 from sim_fouls import FoulTracker
@@ -60,6 +79,13 @@ from sim_physics import (
     WorldSnapshot,
     attack_direction,
     opposing_team,
+)
+from sim_variation import (
+    NO_ERROR,
+    FlickError,
+    FlickVariation,
+    apply_flick_error,
+    draw_flick_error,
 )
 
 DEFAULT_FLICK_DELAY_SECONDS = 1.0
@@ -116,6 +142,9 @@ class TurnEvent:
             events.
         goalkeeper: The goalkeeper's slide, for ``goalkeeper_move`` events
             (team: the defending team).
+        error: The flick error applied, for ``flick``, ``block_flick`` and
+            ``stuck_move`` events when flick variation is on; ``None``
+            otherwise.
 
     ``possession_lost`` with reason ``save`` means the ball touched the
     opposing goalkeeper first among the opponents.
@@ -128,6 +157,7 @@ class TurnEvent:
     reason: PossessionLossReason | None = None
     block: BlockPlan | None = None
     goalkeeper: GoalkeeperMove | None = None
+    error: FlickError | None = None
 
 
 @dataclass
@@ -156,7 +186,8 @@ class _AttackDecision:
 
     Attributes:
         plan: The flick to play, or ``None`` if no usable flick exists.
-        source: ``"planned"``, ``"sampled"`` or ``"none"``, for the stats.
+        source: ``"planned"``, ``"sampled"``, ``"last_resort"`` or
+            ``"none"``, for the stats.
         stuck_move: When no flick exists and the defence is active, the stuck
             attacker's block-flick style move (``None`` if it has none).
         stuck_planned: Whether ``stuck_move`` was planned with the decision
@@ -178,6 +209,7 @@ def _decide_attack(
     kick_off_piece_id: str | None,
     verify_flicks: bool,
     plan_stuck_move: bool,
+    last_resort: bool = False,
 ) -> _AttackDecision:
     """Plan an attacking flick on a settled board.
 
@@ -195,6 +227,9 @@ def _decide_attack(
         verify_flicks: Whether to simulate candidates first.
         plan_stuck_move: Whether to plan the stuck attacker's move too when
             no flick exists.
+        last_resort: Whether, when no verified flick keeps the ball, to look
+            for a last-resort flick that still touches it legally (Q65; on
+            when the defence is active).
 
     Returns:
         _AttackDecision: The flick, its source, and the stuck move if planned.
@@ -209,6 +244,14 @@ def _decide_attack(
             visited_ball_positions=ball_stops,
             kick_off_piece_id=kick_off_piece_id,
         )
+        if verified is None and last_resort:
+            verified = plan_last_resort_flick(
+                world,
+                team,
+                touch_counts,
+                obstacles,
+                kick_off_piece_id=kick_off_piece_id,
+            )
         plan = verified.plan if verified is not None else None
         if verified is not None:
             source = verified.source
@@ -263,12 +306,15 @@ class DecisionStats:
         planned: Decisions that used a geometric planner candidate.
         sampled: Decisions that fell back to a sampled flick.
         none: Decisions that found no usable flick.
+        last_resort: Decisions that played a last-resort flick (Q65): no
+            flick kept the ball, so one that touches it legally was used.
     """
 
     durations_seconds: list[float] = field(default_factory=list)
     planned: int = 0
     sampled: int = 0
     none: int = 0
+    last_resort: int = 0
 
     @property
     def decisions(self) -> int:
@@ -280,7 +326,8 @@ class DecisionStats:
 
         Args:
             duration_seconds: How long the decision took.
-            source: ``"planned"``, ``"sampled"`` or ``"none"``.
+            source: ``"planned"``, ``"sampled"``, ``"last_resort"`` or
+                ``"none"``.
 
         Raises:
             ValueError: If the source is not recognised.
@@ -291,6 +338,8 @@ class DecisionStats:
             self.sampled += 1
         elif source == "none":
             self.none += 1
+        elif source == "last_resort":
+            self.last_resort += 1
         else:
             raise ValueError(f"Unknown decision source: {source}")
         self.durations_seconds.append(duration_seconds)
@@ -321,6 +370,8 @@ class TurnController:
         defender_responds: bool = True,
         background_planning: bool = False,
         planning_executor: Executor | None = None,
+        flick_variation: FlickVariation | None = None,
+        flick_rng: Random | None = None,
     ) -> None:
         """Create a controller and start an attack for the given team.
 
@@ -349,6 +400,11 @@ class TurnController:
             planning_executor: The worker to use for background planning.
                 ``None`` creates a single-thread pool owned by the
                 controller (shut down by ``close``). Tests pass their own.
+            flick_variation: The random error on every real flick (step
+                5.6); ``None`` (the default) plays every flick exactly as
+                planned.
+            flick_rng: The seeded generator for the errors; ``None`` with
+                variation on uses ``Random(0)``. A match passes its own.
 
         Raises:
             ValueError: If a delay is negative or the team is unknown.
@@ -370,6 +426,12 @@ class TurnController:
         self.hand_over_on_loss = hand_over_on_loss
         self.verify_flicks = verify_flicks
         self.defender_responds = defender_responds
+        self.flick_variation = flick_variation
+        self.flick_rng = (
+            flick_rng
+            if flick_rng is not None or flick_variation is None
+            else Random(0)
+        )
         self.decision_stats = DecisionStats()
         self.block_stats = DecisionStats()
         self.saves: dict[str, int] = {}
@@ -758,13 +820,23 @@ class TurnController:
         self._block = _BlockInProgress(
             plan, snapshot, protected_ids, stuck_move=stuck_move
         )
-        apply_block_flick(self.world, plan)
+        piece = self._body(plan.piece_id)
+        cap = block_flick_cap(
+            distance_between_mm(piece.position, self.world.ball.position)
+        )
+        spot, strength, error = self._vary(
+            piece, plan.spot, plan.strength, max(cap, plan.strength)
+        )
+        apply_block_flick(
+            self.world, replace(plan, spot=spot, strength=strength)
+        )
         events.append(
             TurnEvent(
                 "stuck_move" if stuck_move else "block_flick",
                 moving_team,
                 piece_id=plan.piece_id,
                 block=plan,
+                error=error,
             )
         )
 
@@ -881,6 +953,40 @@ class TurnController:
             None if travelled >= move.distance_mm else (move, travelled)
         )
 
+    def _vary(
+        self,
+        piece: Body,
+        target: Vector2,
+        strength: float,
+        max_strength: float = 1.0,
+    ) -> tuple[Vector2, float, FlickError | None]:
+        """Apply the flick variation to a real flick, if it is on.
+
+        One error is drawn for every real flick, on this thread, so the
+        sequence of draws follows the sequence of flicks.
+
+        Args:
+            piece: The flicking piece.
+            target: The planned target.
+            strength: The planned strength.
+            max_strength: The highest strength allowed (a block-flick's
+                cap, Q62).
+
+        Returns:
+            tuple[Vector2, float, FlickError | None]: The target and
+            strength to play, and the error drawn (``None`` when variation
+            is off).
+        """
+        if self.flick_variation is None or self.flick_rng is None:
+            return target, strength, None
+        error = draw_flick_error(self.flick_variation, self.flick_rng)
+        if error == NO_ERROR:
+            return target, strength, error
+        varied_target, varied_strength = apply_flick_error(
+            piece.position, target, strength, error, max_strength
+        )
+        return varied_target, varied_strength, error
+
     def _track_contacts(self) -> None:
         """Record this frame's ball contacts against the pending flick."""
         contacts = self.world.last_ball_contacts
@@ -989,12 +1095,13 @@ class TurnController:
                 result, duration_seconds, kick_off_piece_id, finish_events
             )
 
+        defence_active = self._defence_active()
         if self._start_planning(
-            finish, _decide_attack, *args, self._defence_active()
+            finish, _decide_attack, *args, defence_active, defence_active
         ):
             return
         started = perf_counter()
-        decision = _decide_attack(self.world, *args, False)
+        decision = _decide_attack(self.world, *args, False, defence_active)
         self._finish_attack_planning(
             decision, perf_counter() - started, kick_off_piece_id, events
         )
@@ -1042,11 +1149,14 @@ class TurnController:
         )
         self.active_piece_id = piece.body_id
 
+        target, strength, error = self._vary(
+            piece, plan.piece_target, plan.strength
+        )
         if not flick_toward_target(
             self.world,
             piece.body_id,
-            plan.piece_target,
-            plan.strength,
+            target,
+            strength,
         ):
             self._pending_touch_reset_piece_id = None
             self.outcome = TurnEvent(
@@ -1086,5 +1196,6 @@ class TurnController:
                 self.attacking_team,
                 piece_id=piece.body_id,
                 plan=plan,
+                error=error,
             )
         )

@@ -29,6 +29,7 @@ from sim_physics import (
     opposing_team,
 )
 from sim_turns import TurnController
+from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 
 DEFAULT_STEP_SECONDS = 1.0 / 60.0
 DEFAULT_MAX_FLICKS = 30
@@ -87,6 +88,9 @@ class ScenarioResult:
         planned_decisions: Decisions that used a planner candidate.
         sampled_decisions: Decisions that fell back to a sampled flick.
         no_move_decisions: Decisions that found no usable flick.
+        last_resort_decisions: Decisions that played a last-resort flick
+            (Q65): no flick kept the ball, so one that touches it legally
+            was used.
         block_decision_seconds: Wall-clock time of each defender response.
         blocks: Legal block-flicks made by the defender that ended across
             a route (closing moves not included).
@@ -106,6 +110,7 @@ class ScenarioResult:
     planned_decisions: int = 0
     sampled_decisions: int = 0
     no_move_decisions: int = 0
+    last_resort_decisions: int = 0
     block_decision_seconds: tuple[float, ...] = ()
     blocks: int = 0
     illegal_blocks: int = 0
@@ -172,6 +177,11 @@ class BatchSummary:
     def no_move_decisions(self) -> int:
         """Return decisions that found no usable flick."""
         return sum(r.no_move_decisions for r in self.results.values())
+
+    @property
+    def last_resort_decisions(self) -> int:
+        """Return decisions that played a last-resort flick (Q65)."""
+        return sum(r.last_resort_decisions for r in self.results.values())
 
     @property
     def block_responses(self) -> int:
@@ -315,6 +325,8 @@ def run_scenario(
     max_seconds: float = DEFAULT_MAX_SECONDS,
     step_seconds: float = DEFAULT_STEP_SECONDS,
     verify_flicks: bool = True,
+    flick_variation: FlickVariation | None = None,
+    flick_rng: Random | None = None,
 ) -> ScenarioResult:
     """Play one attacking sequence to its end.
 
@@ -325,6 +337,9 @@ def run_scenario(
         step_seconds: Simulation step used for each controller update.
         verify_flicks: Whether the controller simulates each planned flick
             before using it.
+        flick_variation: The random error on every real flick (step 5.6);
+            ``None`` (the default) keeps every flick exact.
+        flick_rng: The seeded generator for the errors.
 
     Returns:
         ScenarioResult: How the sequence ended.
@@ -336,6 +351,8 @@ def run_scenario(
         flick_delay_seconds=0.0,
         verify_flicks=verify_flicks,
         defender_responds=bool(setup.defender_positions),
+        flick_variation=flick_variation,
+        flick_rng=flick_rng,
     )
     obstacles = list(setup.obstacles)
     elapsed = 0.0
@@ -355,6 +372,7 @@ def run_scenario(
             planned_decisions=stats.planned,
             sampled_decisions=stats.sampled,
             no_move_decisions=stats.none,
+            last_resort_decisions=stats.last_resort,
             block_decision_seconds=tuple(block_stats.durations_seconds),
             blocks=block_stats.planned - illegal_blocks - closing_moves,
             illegal_blocks=illegal_blocks,
@@ -514,6 +532,7 @@ def run_batch(
     blocker_count: int = 0,
     defender_count: int = 0,
     goalkeeper: bool = False,
+    flick_variation: FlickVariation | None = None,
 ) -> BatchSummary:
     """Run many seeded random scenarios and collect their results.
 
@@ -528,6 +547,9 @@ def run_batch(
         defender_count: Defending pieces that block-flick, per scenario.
         goalkeeper: Whether the defending team has its goalkeeper. The
             random positions do not change, so seeds stay comparable.
+        flick_variation: The random error on every real flick (step 5.6;
+            off by default, Q63). Each scenario draws from its own
+            generator, ``Random(f"flicks:{seed}")``.
 
     Returns:
         BatchSummary: Per-seed results and outcome counts.
@@ -548,6 +570,12 @@ def run_batch(
             setup,
             max_flicks=max_flicks,
             verify_flicks=verify_flicks,
+            flick_variation=flick_variation,
+            flick_rng=(
+                Random(f"flicks:{scenario_seed}")
+                if flick_variation is not None
+                else None
+            ),
         )
         summary.results[scenario_seed] = result
         label = (
@@ -584,6 +612,7 @@ def format_summary(summary: BatchSummary) -> str:
                 f"Decisions: {summary.decision_count} "
                 f"(planned {summary.planned_decisions}, "
                 f"sampled fallback {summary.sampled_decisions}, "
+                f"last resort {summary.last_resort_decisions}, "
                 f"no move {summary.no_move_decisions})",
                 f"Decision time ms: mean {summary.mean_decision_ms:.0f}, "
                 f"median {summary.decision_ms_percentile(50):.0f}, "
@@ -644,6 +673,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Give the defending team its goalkeeper (step 5.5).",
     )
     parser.add_argument(
+        "--variation",
+        action="store_true",
+        help="Add the equal players' seeded flick error to every real flick.",
+    )
+    parser.add_argument(
         "--no-verify",
         action="store_true",
         help="Use the planner's first choice without simulating it first.",
@@ -659,6 +693,9 @@ def main(argv: list[str] | None = None) -> None:
         blocker_count=arguments.blockers,
         defender_count=arguments.defenders,
         goalkeeper=arguments.goalkeeper,
+        flick_variation=(
+            EQUAL_PLAYER_VARIATION if arguments.variation else None
+        ),
     )
     print(format_summary(summary))
 

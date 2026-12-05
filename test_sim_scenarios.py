@@ -201,6 +201,7 @@ class ScenarioHarnessTests(unittest.TestCase):
             summary.decision_count,
             summary.planned_decisions
             + summary.sampled_decisions
+            + summary.last_resort_decisions
             + summary.no_move_decisions,
         )
         self.assertLessEqual(

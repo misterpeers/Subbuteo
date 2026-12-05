@@ -22,6 +22,7 @@ from sim_ai_verify import (
     ball_wholly_in_opponent_half,
     has_next_contact,
     is_exposed,
+    plan_last_resort_flick,
     plan_verified_team_flick,
     simulate_flick,
     simulate_plan,
@@ -35,6 +36,7 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    goalkeeper_body,
 )
 
 
@@ -1270,6 +1272,147 @@ class KickOffVerifyTests(unittest.TestCase):
         self.assertTrue(
             ball_wholly_in_opponent_half(verified.outcome.ball_position, AWAY)
         )
+
+
+def _mm(x_mm: float, y_mm: float) -> Vector2:
+    """Return a normalized point from millimetres on the 1,200 x 800 pitch."""
+    return Vector2(x_mm / 1200.0, y_mm / 800.0)
+
+
+class LastResortTests(unittest.TestCase):
+    """Q65: a flick that touches the ball legally when none keeps it."""
+
+    def _deadlock_world(self) -> PhysicsWorld:
+        """Return the boxed-in ball seen in a seed 10 match (2026-12-05)."""
+        return _world(
+            [
+                _piece("home-1", HOME, _mm(300, 120)),
+                _piece("home-2", HOME, _mm(332, 345)),
+                _piece("home-3", HOME, _mm(309, 376)),
+                _piece("home-4", HOME, _mm(300, 680)),
+                _piece("away-1", AWAY, _mm(354, 366)),
+                _piece("away-2", AWAY, _mm(465, 401)),
+                _piece("away-3", AWAY, _mm(900, 400)),
+                _piece("away-4", AWAY, _mm(339, 389)),
+                goalkeeper_body(HOME),
+                goalkeeper_body(AWAY),
+            ],
+            _mm(332, 368),
+        )
+
+    def test_deadlock_has_no_safe_flick_but_a_last_resort_for_both(self) -> None:
+        """Neither team can keep the ball, but each can still play it."""
+        world = self._deadlock_world()
+        for team in (HOME, AWAY):
+            with self.subTest(team=team):
+                world.possession = team
+                self.assertIsNone(plan_verified_team_flick(world, team, {}))
+                choice = plan_last_resort_flick(world, team, {})
+                self.assertIsNotNone(choice)
+                self.assertEqual(choice.source, "last_resort")
+                self.assertTrue(choice.outcome.is_legal_touch)
+                self.assertEqual(
+                    team,
+                    next(
+                        piece.team
+                        for piece in world.pieces
+                        if piece.body_id == choice.plan.flicking_piece_id
+                    ),
+                )
+
+    def test_ball_pinned_behind_the_keeper_can_still_be_played(self) -> None:
+        """A ball on the goal line beside the keeper still has a last resort.
+
+        From a seed 5 match (2026-12-05): with the keeper and opposing
+        pieces as planner obstacles, no exploratory contact point was left,
+        so both sides kept making stuck moves.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, _mm(268, 216)),
+                _piece("home-2", HOME, _mm(904, 300)),
+                _piece("home-3", HOME, _mm(307, 402)),
+                _piece("home-4", HOME, _mm(1174, 270)),
+                _piece("away-1", AWAY, _mm(881, 295)),
+                _piece("away-2", AWAY, _mm(330, 212)),
+                _piece("away-3", AWAY, _mm(913, 323)),
+                _piece("away-4", AWAY, _mm(330, 391)),
+                goalkeeper_body(HOME, y=396 / 800),
+                goalkeeper_body(AWAY, y=300 / 800),
+            ],
+            _mm(1192, 285),
+        )
+        world.possession = HOME
+        choice = plan_last_resort_flick(world, HOME, {})
+        self.assertIsNotNone(choice)
+        self.assertEqual(choice.plan.flicking_piece_id, "home-4")
+        self.assertTrue(choice.outcome.is_legal_touch)
+
+    def test_ball_wedged_behind_the_keeper_needs_a_grazing_contact(self) -> None:
+        """A ball between the keeper's back face and the goal line is playable.
+
+        From the same seed 5 match after the fix above: the ball rested
+        behind the keeper, and every contact point up to 14 mm off centre
+        clipped the keeper's corner first. Only the near-grazing offsets of
+        ``LAST_RESORT_CONTACT_OFFSETS_MM`` reach it.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, _mm(267.7, 216.4)),
+                _piece("home-2", HOME, _mm(904.0, 299.8)),
+                _piece("home-3", HOME, _mm(306.7, 402.0)),
+                _piece("home-4", HOME, _mm(1020.5, 289.5)),
+                _piece("away-1", AWAY, _mm(880.9, 295.0)),
+                _piece("away-2", AWAY, _mm(330.0, 212.0)),
+                _piece("away-3", AWAY, _mm(913.4, 322.8)),
+                _piece("away-4", AWAY, _mm(330.4, 391.2)),
+                goalkeeper_body(HOME, y=395.8 / 800),
+                goalkeeper_body(AWAY, y=299.8 / 800),
+            ],
+            _mm(1193.0, 293.3),
+        )
+        world.possession = HOME
+        self.assertIsNone(plan_verified_team_flick(world, HOME, {}))
+        choice = plan_last_resort_flick(world, HOME, {})
+        self.assertIsNotNone(choice)
+        self.assertTrue(choice.outcome.is_legal_touch)
+
+    def test_spent_pieces_and_the_kick_off_taker_limit_the_choice(self) -> None:
+        """Only pieces with touches left (or the kick-off taker) may flick."""
+        world = self._deadlock_world()
+        world.possession = HOME
+        spent = {f"home-{n}": 3 for n in range(1, 5)}
+        self.assertIsNone(plan_last_resort_flick(world, HOME, spent))
+        choice = plan_last_resort_flick(
+            world, HOME, {}, kick_off_piece_id="home-2"
+        )
+        if choice is not None:
+            self.assertEqual(choice.plan.flicking_piece_id, "home-2")
+
+    def test_own_goal_is_not_a_legal_touch(self) -> None:
+        """A flick into the team's own goal is flagged and never chosen."""
+        world = _world(
+            [_piece("home-1", HOME, Vector2(0.10, 0.5))],
+            Vector2(0.10 - (PIECE_RADIUS_MM + BALL_RADIUS_MM + 2.0) / 1200.0, 0.5),
+        )
+        world.possession = HOME
+        outcome = simulate_flick(world, "home-1", Vector2(0.0, 0.5), 0.6)
+        self.assertTrue(outcome.own_goal)
+        self.assertFalse(outcome.is_legal_touch)
+
+    def test_a_shot_ranks_first(self) -> None:
+        """A shot on goal is preferred, even past a keeper that may save it."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.85, 0.5)),
+                goalkeeper_body(AWAY),
+            ],
+            Vector2(0.88, 0.5),
+        )
+        world.possession = HOME
+        choice = plan_last_resort_flick(world, HOME, {})
+        self.assertIsNotNone(choice)
+        self.assertEqual(choice.plan.action, "shot")
 
 
 if __name__ == "__main__":

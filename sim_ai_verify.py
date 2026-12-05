@@ -69,6 +69,13 @@ MAX_BANK_CANDIDATES = 20
 # the intelligence trait (T1) can drive it later.
 ANTICIPATE_DEFENDER_ON_FINAL_TOUCH = True
 MAX_DEFENDER_CHECKS = 4
+# Q65: the most flicks simulated for a last-resort flick, when no flick keeps
+# the ball but some may still touch it legally.
+MAX_LAST_RESORT_CANDIDATES = 48
+# Q65: the last resort also tries near-grazing contacts, 18 mm either side
+# of the ball's center (contact needs less than 20.25 mm), so a ball wedged
+# against the goalkeeper or the goal line can be played from the side.
+LAST_RESORT_CONTACT_OFFSETS_MM = (-18.0, -14.0, -7.0, 0.0, 7.0, 14.0, 18.0)
 LEVEL_GOAL = 0
 LEVEL_ADVANCE = 1
 LEVEL_STEP_BACK = 2
@@ -151,6 +158,7 @@ class FlickOutcome:
             without scoring or reaching a teammate, so the attack can only
             go on through another piece. The chooser then checks the
             defender's reply (Q44).
+        own_goal: Whether the ball went into the team's own goal.
     """
 
     flick_applied: bool
@@ -173,6 +181,22 @@ class FlickOutcome:
     exposed: bool = False
     smashing: bool = False
     final_touch: bool = False
+    own_goal: bool = False
+
+    @property
+    def is_legal_touch(self) -> bool:
+        """Return whether the flick touched the ball without a foul or own goal.
+
+        Such a flick may still lose the ball (to an opponent, the keeper or
+        the goal line); it is what a last-resort flick needs (Q65).
+        """
+        return (
+            self.flick_applied
+            and self.ball_contacted
+            and not self.touched_piece_before_ball
+            and not self.smashing
+            and not self.own_goal
+        )
 
     @property
     def keeps_possession(self) -> bool:
@@ -715,6 +739,7 @@ def _run_flick(
     )
     opponent_contact = False
     goal = False
+    own_goal = False
     receiver_id: str | None = None
     settled = False
     for _ in range(MAX_SIMULATION_STEPS):
@@ -744,6 +769,8 @@ def _run_flick(
             goal = True
             settled = True
             break
+        if trial.last_goal is not None:
+            own_goal = True
         if _everything_stopped(trial):
             settled = True
             break
@@ -808,6 +835,7 @@ def _run_flick(
         final_touch=not goal
         and receiver_id is None
         and counts.get(piece_id, 0) + 1 >= MAX_CONSECUTIVE_TOUCHES,
+        own_goal=own_goal,
     )
     return outcome, trial
 
@@ -1142,6 +1170,128 @@ def plan_verified_team_flick(
 
 
 _Ranked = tuple[_RankKey, FlickPlan, FlickOutcome]
+
+
+def plan_last_resort_flick(
+    world: PhysicsWorld,
+    team: str,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle] | None = None,
+    *,
+    kick_off_piece_id: str | None = None,
+    max_candidates: int = MAX_LAST_RESORT_CANDIDATES,
+) -> VerifiedFlick | None:
+    """Choose a flick that touches the ball legally when none keeps it (Q65).
+
+    Used when ``plan_verified_team_flick`` finds nothing: every flick would
+    lose the ball. The rules call an attacker stuck only when no flick can
+    legally touch the ball, so the attacker plays on and gives the ball away
+    in the most useful way instead of making its stuck move. That also
+    breaks a deadlock in which the ball rests boxed in by pieces of both
+    teams and every flick drives it into an opponent.
+
+    Candidates are the planner's shots, planned **without** the opposing
+    goalkeeper as an obstacle (a shot the keeper may save is still a shot,
+    Q64 B), then exploratory flicks around the ball at the usual and at the
+    long strengths, sampled without the opposing pieces and goalkeeper as
+    obstacles (a ball pinned against them would otherwise have no contact
+    point at all) and with the wider ``LAST_RESORT_CONTACT_OFFSETS_MM``
+    (a ball wedged behind the goalkeeper can only be reached with a
+    near-grazing contact), at most ``max_candidates`` in all. A candidate is used
+    only if simulation shows it touches the ball with no foul and no own
+    goal (``FlickOutcome.is_legal_touch``). Ranking: a goal, then a planned
+    shot, then a flick that happens to keep the ball (it was only rejected
+    because no teammate could reach the ball next), then the flick that
+    leaves the ball nearest the opponent's goal line, then the lower
+    strength.
+
+    Args:
+        world: The current world; it is not modified.
+        team: The attacking team.
+        touch_counts: Consecutive touches already used by each piece.
+        obstacles: Areas the planner should avoid.
+        kick_off_piece_id: For a kick-off, the only piece that may flick.
+        max_candidates: Most flicks to simulate.
+
+    Returns:
+        VerifiedFlick | None: The chosen flick (source ``"last_resort"``),
+            or ``None`` if no flick can touch the ball legally.
+    """
+    attackers = [
+        piece
+        for piece in world.pieces
+        if piece.team == team
+        and piece.movable
+        and piece.kind == "piece"
+        and touch_counts.get(piece.body_id, 0) < MAX_CONSECUTIVE_TOUCHES
+        and (kick_off_piece_id is None or piece.body_id == kick_off_piece_id)
+    ]
+    if not attackers:
+        return None
+    circles = opposing_piece_circles(world.pieces, team)
+    shots = [
+        plan
+        for plan in plan_team_flick_candidates(
+            [
+                (
+                    piece.body_id,
+                    piece.position,
+                    touch_counts.get(piece.body_id, 0),
+                )
+                for piece in attackers
+            ],
+            world.ball.position,
+            [*(obstacles or []), *circles],
+            attack_direction=attack_direction(team),
+        )
+        if plan.action == "shot"
+    ]
+    # Exploratory flicks ignore the opposing pieces and goalkeeper as
+    # obstacles: in a jam the ball sits right against them, and the
+    # planner's clearance would rule out every contact point. Simulation
+    # rejects any flick that touches an opponent before the ball.
+    explored: list[FlickPlan] = []
+    for piece in attackers:
+        sampled = sample_flick_candidates(
+            piece.body_id,
+            piece.position,
+            world.ball.position,
+            obstacles,
+            offsets_mm=LAST_RESORT_CONTACT_OFFSETS_MM,
+        )
+        explored.extend(sampled)
+        if sampled:
+            weakest = sampled[0].strength
+            explored.extend(
+                replace(plan, strength=strength)
+                for strength in LONG_SAMPLE_STRENGTHS
+                if strength > weakest
+                for plan in sampled
+                if plan.strength == weakest
+            )
+    explored.sort(key=lambda plan: plan.strength)
+    candidates = [*shots, *explored][:max_candidates]
+
+    direction = attack_direction(team)
+    best: tuple[tuple[int, int, int, float, float], FlickPlan, FlickOutcome] | None = None
+    for plan in candidates:
+        outcome = simulate_plan(world, plan, touch_counts)
+        if not outcome.is_legal_touch:
+            continue
+        key = (
+            0 if outcome.goal else 1,
+            0 if plan.action == "shot" else 1,
+            0 if outcome.keeps_possession else 1,
+            -direction * outcome.ball_position.x,
+            plan.strength,
+        )
+        if best is None or key < best[0]:
+            best = (key, plan, outcome)
+        if outcome.goal:
+            break
+    if best is None:
+        return None
+    return VerifiedFlick(best[1], best[2], len(candidates), source="last_resort")
 
 
 class _ShotChecker:

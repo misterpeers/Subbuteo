@@ -68,7 +68,7 @@ you. The last column says what is waiting on each one.
 | Q42 | Defender that cannot reach a route: move part of the way? | Answered: B, close in; measure and report before keeping | Step 4.8 |
 | Q43 | Keep the closing move (Q42 B)? | Answered: A, keep as built | Nothing |
 | Q44 | Stuck attackers: anticipate the defender's block-flick? | Answered: A, linked to intelligence (T1); built and kept | Traits stage (T1) |
-| Q45 | Target scoring rate for a full match | Answered: realistic, 2 to 8 goals per 30-minute match | Step 5 tuning |
+| Q45 | Target scoring rate for a full match | Answered: realistic; 2 to 8 goals per 30-minute match is a guide, not a requirement (2026-12-05) | Step 5 tuning |
 | Q46 | How the match harness counts thinking time | Answered: A, fixed allowance per decision | Nothing |
 | Q47 | Keep the demo modes once a match exists | Answered: keep all three | Nothing |
 | Q48 | Kick-off conventions (who kicks off, changing ends) | Answered: coin toss in the full match, home first in the demo match; conceding team restarts; ends change at half time | Nothing |
@@ -84,10 +84,15 @@ you. The last column says what is waiting on each one.
 | Q58 | How the goalkeeper moves, and how far | Answered: defaults (sideways at 22 mm, ±109.5 mm, slides about 300 mm/s touching nothing) | Nothing (used in step 5.5) |
 | Q59 | Does the goalkeeper ever play the ball on? | Answered: defaults (never flicks; saves counted, no fourth-save rule); dummy keeper noted for later | Nothing (used in step 5.5) |
 | Q60 | Goalkeeper position: goal centre line or angle bisector | Answered: A, angle bisector; built 2026-12-04 | Nothing |
+| Q61 | Shape and size of the flick error | Answered: A, bell-shaped, ±1° and ±3% as limits | Step 5.6 part 1 |
+| Q62 | Which flicks vary (block-flicks, stuck moves, kick-off, goalkeeper) | Answered: defaults (all real flicks, capped; keeper slide and AI checks exact) | Step 5.6 part 1 |
+| Q63 | Where variation is on, and the match view's seed | Answered: defaults (on in the match and view; off in harness and AI tester; new seed shown per match) | Step 5.6 part 1 |
+| Q64 | Should the attacker shoot when simulation predicts a save? | Answered: A now; count saveable shots when stuck; B in tuning if many; C at traits | Step 5.6 tuning (part 3); traits stage |
+| Q65 | A deadlocked ball: every flick gives it away, so both sides keep making stuck moves | Answered: A, last-resort flick; built 2026-12-05 | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-No questions are open apart from the traits log. The traits log (T1 to T13, G1 to G4) waits for the traits stage,
-after the full match.
+No questions are open apart from the traits log (T1 to T13, G1 to G4),
+which waits for the traits stage, after the full match.
 
 ## Questions
 
@@ -1129,6 +1134,14 @@ higher-scoring, more entertaining simulation)?
 > This is the tuning target at match level (step 5 onward); per-attack
 > goal rates in the drill and harness are diagnostics only.
 
+> **AI note (2026-12-05, your clarification in the session):** The 2 to
+> 8 goals is a **guide** to what a realistic match looks like, not a
+> standard requirement. Do not restrict the game to reach it: no rule,
+> cap or artificial handicap is added to hold scores in that range, and
+> a match outside it is not wrong in itself. Tuning aims at realistic
+> play (sensible defending, saves, possession), and scorelines are one
+> sign of how realistic it is.
+
 ### Q46 — How should the match harness count thinking time? (step 5.2)
 
 You decided the match clock is real time, including the AI's thinking
@@ -1575,6 +1588,173 @@ round the keeper, so this shows mostly once flick variation (5.6) is in.
 > of Q57 and Q58 is unchanged. The rules' "Goalkeeper" section should say
 > this when you ask.
 
+### Q61 — Shape and size of the flick error (step 5.6 part 1)
+
+Q52 decided a small random error on every real flick, the same for both
+equal players, starting at about ±1° of aim and ±3% of strength. Two
+details are open:
+
+1. **Shape.**
+   - **A. Bell-shaped:** most flicks land very close to the plan and
+     big errors are rare, as with a real player. Drawn from a normal
+     distribution with a standard deviation of half the limit (0.5°,
+     1.5%) and cut off at the limit (±1°, ±3%).
+   - **B. Even (uniform):** any error up to the limit is equally
+     likely, so a flick is as often 1° off as perfectly aimed.
+2. **What the figures mean:** in A they are the **limits**, never
+   exceeded. For scale: 1° at 300 mm moves the ball about 5 mm
+   sideways; the keeper is 21 mm wide and the widest shot aim leaves
+   11 mm to the post. So saves may stay rare with these figures, and
+   raising them belongs to the tuning (part 3), judged by goals per
+   match (Q45).
+
+Suggested default: **A**, with ±1° and ±3% as the limits for now.
+
+**Your response: Agreed, go with 'A'.**
+
+> **AI note (2026-12-05):** Recorded: a bell-shaped error, normal with a
+> standard deviation of half the limit (0.5° aim, 1.5% strength), cut off
+> at ±1° and ±3%. Larger figures, if needed, come with the tuning (part 3).
+
+### Q62 — Which flicks vary? (step 5.6 part 1)
+
+Suggested defaults:
+
+1. **Attacking flicks:** yes (decided in Q52).
+2. **Defensive block-flicks and closing moves:** yes, they are real
+   flicks. The varied strength is never allowed above the piece's
+   block-flick cap (20% to 60%), since the cap is a rule. An error can
+   now make a block-flick touch the ball or an attacker; it is then
+   illegal and undone, with the attacking touch counts reset, as the
+   rules already say.
+3. **The stuck attacker's move:** yes, the same as a block-flick.
+4. **The kick-off flick:** yes, so a kick-off can occasionally fall
+   short of the halfway line and lose the ball, as the rules allow.
+5. **The goalkeeper's slide:** no, it stays exact (it is on a rod, not
+   flicked).
+6. **The AI's own checks:** stay exact, as decided in Q52. The AI does
+   not allow for its own error (that could come with the intelligence
+   or accuracy traits, T1 and T3).
+
+**Your response: Agreed.**
+
+> **AI note (2026-12-05):** Recorded: attacking flicks (including the
+> kick-off), block-flicks, closing moves and the stuck attacker's move all
+> vary; a block-flick's varied strength never exceeds its cap; the
+> goalkeeper's slide and the AI's own simulated checks stay exact.
+
+### Q63 — Where variation is on, and the match view's seed (step 5.6 part 1)
+
+Suggested defaults:
+
+1. **On** in the match (headless `Match`) and the match view.
+2. **Off** in the attack harness by default (Q52), with a new
+   `--variation` option to switch it on for comparison; **off** in the
+   AI tester (SANDBOX, MOVEMENT, ATTACK VS DEFENCE), which is for
+   reproducing one situation.
+3. **Match view seed:** every START and REMATCH picks a new seed, shown
+   small in the lower frame (for example "Seed 48213"), so a match you
+   liked can be noted. Note: the view's clock is real time (Q18), so
+   the same seed gives the same flicks but not exactly the same
+   match: thinking time differs, so half time can fall at a different
+   moment. Exact replays are for the headless match (Q46). Entering a
+   seed in the view is not needed now.
+
+**Your response: Agreed, nice suggestions.**
+
+> **AI note (2026-12-05):** Recorded: on in the headless match and the
+> match view; off by default in the attack harness (new `--variation`
+> option) and in the AI tester; the match view picks a new seed at every
+> START and REMATCH and shows it in the lower frame.
+
+### Q64 — Should the attacker shoot when simulation predicts a save? (step 5.6)
+
+From your question in the session on 2026-12-05. Every candidate flick
+is simulated before it is used, and a shot that hits the goalkeeper in
+simulation is a save (possession changes), so it is rejected like a
+flick into a defender. The attacker therefore only shoots where perfect
+simulation shows a goal. Once flick variation is in (Q52), saves come
+only when the error pushes the ball into the keeper, so they will be
+rare. It also means a stuck attacker, which loses the ball anyway,
+never tries a shot the keeper might save (4 v 4 with the keeper: 37 of
+100 attacks end stuck).
+
+- **A. Keep it:** shoot only when the exact simulation scores; saves
+  come only from flick error.
+- **B. Last-resort shot:** inside the shooting area, a shot that
+  simulation shows being saved ranks above a dead end and the stuck
+  move, below every other flick. Cheap; should turn some stuck attacks
+  into shots and saves.
+- **C. Chance-based shooting:** simulate each shot several times with
+  sampled flick errors, estimate its chance of scoring, and shoot when
+  the chance is good enough or beats the alternatives. Most realistic;
+  costs more planning time; fits the traits stage (T1 intelligence, T2
+  risk, T8 composure: a bold player accepts a lower chance).
+
+Suggested default: **A for 5.6 part 1**. While measuring it, count the
+stuck attacks that had a shot on goal that would be saved; if there are
+many, build **B** in the 5.6 tuning (part 3), and leave **C** for the
+traits stage.
+
+**Your response: Agreed, good plan.**
+
+> **AI note (2026-12-05):** Recorded: A for 5.6 part 1. When measuring
+> part 1, count the stuck attacks that had a shot on goal the keeper
+> would save; if there are many, build B in the tuning (part 3); C waits
+> for the traits stage.
+
+### Q65 — A deadlocked ball: both sides keep making stuck moves (step 5.6)
+
+Found while measuring flick variation (2026-12-05). In 5 of 10 seeded
+demo matches (2-minute halves) play locked up for a long stretch: the
+ball came to rest boxed in by pieces of both teams, each within a few
+millimetres of it (seed 10: ball at 332, 368 mm with home-2, home-3,
+away-1 and away-4 all touching distance). Whichever team has the ball,
+every flick that touches it drives it into an opponent, so the AI
+rejects them all and treats itself as **stuck**. Its stuck move may not
+touch the ball or an opponent, so it shuffles a piece somewhere else,
+possession changes, and the other team is boxed in the same way. Back
+to back stuck attacks: 25 of 29 (seed 3), 15 of 21 (seeds 5 and 6), 56
+of 62 (seed 8), 89 of 91 (seed 10, most of the second half). Exact
+flicks made it rarer, not impossible.
+
+The rules call an attacker stuck when **no flick can legally touch the
+ball**. Here legal flicks do exist; they only lose possession (the ball
+hitting an opponent is not a foul). The code treats "no flick keeps the
+ball" as stuck, so the rules do not say what the attacker should do.
+
+- **A. Last-resort flick.** When no flick keeps possession, but some
+  flick touches the ball legally (no foul, no own goal), play the best
+  of those instead of the stuck move: a shot on goal first (even one the
+  keeper may save: this is Q64 B), otherwise the flick that leaves the
+  ball furthest toward the opponent's goal. Possession then changes as
+  normal, but the ball moves, so the jam breaks. The stuck move stays
+  for when no flick can touch the ball at all, as the rules say.
+- **B. Break only a repeated jam.** Keep today's stuck move, but if the
+  previous attack also ended stuck, play the last-resort flick of A.
+- **C. Leave it** for the tuning (part 3).
+
+Suggested default: **A**. It follows the rules' wording (stuck only when
+no flick can touch the ball), matches the "a player always makes a
+move" principle, and covers Q64 B. The harness baselines would change
+(stuck attacks become losses of other kinds, perhaps the odd goal), so
+the figures would be re-recorded. The rules' "Stuck attacker" and
+attacker priorities would need a sentence on the last-resort flick.
+
+**Your response: Agree, option A.**
+
+> **AI note (2026-12-05):** Recorded and built. When no flick keeps the
+> ball and the opponent has field pieces to respond, the attacker plays a
+> last-resort flick: up to 48 flicks that touch the ball are simulated
+> (the planner's shots, planned without the goalkeeper in the way, and
+> exploratory flicks round the ball), and the best one with no foul and
+> no own goal is played: a goal, then a shot, then a flick that keeps
+> the ball, then the ball left nearest the opponent's goal. The stuck
+> move remains only for when no flick can touch the ball. This also
+> covers Q64 B (a shot the keeper may save). The rules ("Attacking
+> flicks", attacker priorities, "Implementation status") and
+> `MODULES.md` were updated at your request.
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -1596,7 +1776,8 @@ the code. "Equal players today" says what both AI players do until then.
   0 to 100, with the individual traits behind it.
 - **G3. Randomness:** traits that work through chance (T1 skip, T3 and T4
   errors) need random draws. Suggested: one seeded generator per match so a
-  match can be replayed exactly.
+  match can be replayed exactly. (Since 2026-12-05 each match already has
+  one for flick errors, `Random(f"flicks:{seed}")`, Q52 and Q63.)
 - **G4. Presets:** name a few ready-made team profiles (for example
   "Balanced", "Possession", "Counter-attack", "Park the bus")? Suggested:
   yes, later. "Balanced" is the style equal AI players use until then (Q29).
@@ -1647,9 +1828,12 @@ the code. "Equal players today" says what both AI players do until then.
 - A small random error in the flick's direction when it is carried out. The
   planner would still plan as if the flick were perfect, so a less accurate
   player sometimes misses the ball, hits a piece first (a foul) or sends a
-  pass wide. Code: added where the flick is applied (`flick_toward_target` in
-  `sim_ai_flick.py`), never inside the planner's simulation.
-- Equal players today: perfect aim.
+  pass wide. Code: built for equal players in 5.6 part 1
+  (`sim_variation.FlickVariation`, applied by `TurnController` to each
+  real flick, never inside the planner's simulation); a trait would set
+  `aim_limit_deg` per team.
+- Equal players today: the same bell-shaped aim error for both, at most
+  1 degree (Q61).
 
 **Keep / change / remove: TBD**
 
@@ -1657,8 +1841,9 @@ the code. "Equal players today" says what both AI players do until then.
 
 - A small random error in flick strength, separate from aim: passes run long
   or short, and close control near defenders gets harder. Same code place as
-  T3.
-- Equal players today: exact strength.
+  T3 (`strength_limit`).
+- Equal players today: the same bell-shaped strength error for both, at
+  most 3% (Q61).
 
 **Keep / change / remove: TBD**
 
@@ -1730,7 +1915,9 @@ the code. "Equal players today" says what both AI players do until then.
 
 - Once the goalkeeper exists: reaction speed along the rod, positioning
   ahead of a shot, and how it uses its three touches (Q4).
-- Equal players today: no goalkeeper behaviour yet.
+- Equal players today: the same goalkeeper for both (5.5, Q57 to Q60):
+  it slides at 300 mm/s to the angle bisector near goal, to the middle
+  otherwise, and never plays the ball.
 
 **Keep / change / remove: TBD**
 
