@@ -81,7 +81,7 @@ you. The last column says what is waiting on each one.
 | Q55 | The kick-off routine (designated taker, ball into the opponent's half) | Answered: all six defaults (official FISTF rules); built 2026-12-03 | Nothing |
 | Q56 | The 2-2's other forward at the kick-off (would be inside the circle) | Answered: A, moved straight back to just outside the circle | Nothing |
 | Q57 | When the goalkeeper moves | Answered: A, with every response, as well as the field block-flick; to review | Nothing (used in step 5.5) |
-| Q58 | How the goalkeeper moves, and how far | Answered: defaults (sideways at 22 mm, ±109.5 mm, slides about 300 mm/s touching nothing) | Nothing (used in step 5.5) |
+| Q58 | How the goalkeeper moves, and how far | Answered: defaults (sideways at 22 mm, ±109.5 mm, slides about 300 mm/s touching nothing); range now ±49.5 mm (Q66) | Nothing (used in step 5.5) |
 | Q59 | Does the goalkeeper ever play the ball on? | Answered: defaults (never flicks; saves counted, no fourth-save rule); dummy keeper noted for later | Nothing (used in step 5.5) |
 | Q60 | Goalkeeper position: goal centre line or angle bisector | Answered: A, angle bisector; built 2026-12-04 | Nothing |
 | Q61 | Shape and size of the flick error | Answered: A, bell-shaped, ±1° and ±3% as limits | Step 5.6 part 1 |
@@ -89,6 +89,10 @@ you. The last column says what is waiting on each one.
 | Q63 | Where variation is on, and the match view's seed | Answered: defaults (on in the match and view; off in harness and AI tester; new seed shown per match) | Step 5.6 part 1 |
 | Q64 | Should the attacker shoot when simulation predicts a save? | Answered: A now; count saveable shots when stuck; B in tuning if many; C at traits | Step 5.6 tuning (part 3); traits stage |
 | Q65 | A deadlocked ball: every flick gives it away, so both sides keep making stuck moves | Answered: A, last-resort flick; built 2026-12-05 | Nothing |
+| Q66 | Goalkeeper goes past the posts: how far may it slide? | Answered: A, outer edge stops at the post; built 2026-12-07 | Nothing |
+| Q67 | The match harness: command, defaults and report | Answered: all four defaults | Step 5.6 part 2 |
+| Q68 | Block-flick cap: raise it to stop the defence being bypassed? | Answered: B, 30% to 70%; built 2026-12-07 | Nothing |
+| Q69 | Stuck attacks: widen the attacker's lookahead for the defender's block? | Answered: A; built and kept 2026-12-07 | Traits stage (T1) |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 No questions are open apart from the traits log (T1 to T13, G1 to G4),
@@ -1755,6 +1759,181 @@ attacker priorities would need a sentence on the last-resort flick.
 > flicks", attacker priorities, "Implementation status") and
 > `MODULES.md` were updated at your request.
 
+### Q66 — How far may the goalkeeper slide? (from your visual inspection note)
+
+Your note in `USER_NOTES.md`: the goalkeeper sometimes goes beyond a
+post; it is on a rod, so its sideways movement should stop at the
+posts. Today (Q58) its centre may go up to **109.5 mm** either side of
+the goal centre, so that its whole 21 mm width stays inside the 240 mm
+goal area. The posts are only **60 mm** from the goal centre, so with
+the ball wide the keeper can stand up to about 60 mm outside a post.
+
+- **A. Outer edge at the post:** the keeper's centre at most 49.5 mm
+  from the goal centre, so no part of it is ever beyond a post. It can
+  still cover the whole span the ball's centre can pass through (49 mm
+  either side).
+- **B. Centre at the post:** the centre at most 60 mm out, so up to
+  half the keeper may overhang the post.
+- **C.** Other.
+
+Nothing else changes: it still slides sideways only, 22 mm from the
+goal line, at about 300 mm/s, onto the angle bisector near goal (Q60)
+and to the middle otherwise. A ball deep beside the goal is followed
+only as far as the cap.
+
+Suggested default: **A**. The rules' "Goalkeeper" section (the
+109.5 mm figure) would change; only the harness run with defenders and
+the keeper, and the match results, would change.
+
+**Your response: Agree default A.**
+
+> **AI note (2026-12-07):** Recorded and built: the keeper's centre stays
+> within 49.5 mm of the goal centre, so its outer edge stops at the
+> post. This replaces the 109.5 mm range of Q58. The rules'
+> "Goalkeeper" section and `MODULES.md` were updated at your request.
+
+### Q67 — The match harness (step 5.6 part 2)
+
+The match harness plays many seeded headless matches and reports the
+figures needed for tuning. A 4-minute match (2-minute halves) takes
+about 25 to 30 s to compute on LAPTOP, so a real 30-minute match about
+3 to 4 minutes.
+
+1. **Command and module.** Suggested: a new `sim_match_harness.py`,
+   run as `python sim_match_harness.py --count 10 --seed 0
+   --half-minutes 2`, in the style of `sim_scenarios.py`. `sim_match.py`
+   keeps only match rules.
+2. **Defaults.** Suggested: 10 matches, 2-minute halves, the full-match
+   settings (coin toss on, line defence, goalkeepers, flick variation
+   on, the fixed decision allowance of Q46). Options for the half
+   length, the formation and switching variation off. An optional
+   `--jobs N` runs matches on several processor cores at once; results
+   are identical either way, it is only faster.
+3. **Per-30-minute rates.** Suggested: report goals both as played and
+   scaled to 30 minutes, so short runs can be read against your 2 to 8
+   guide (Q45). The scaling is only a rough guide: kick-offs and
+   restarts take a larger share of a short match.
+4. **Replaying a match.** Suggested: `--seeds 3,7` runs only the named
+   matches, and `--events` prints one match's events in order (kick-
+   offs, goals, saves, fouls, possession changes, with the clock), to
+   trace a single match.
+
+Report, per match and in total: score; goals (also per 30 minutes);
+attacks; how attacks end (goal, own goal, save, blocked by a defender,
+missed flick, each foul, stuck, failed kick-off, goal-line transfer,
+time up); last-resort flicks; defender responses (blocks, closing in,
+no move, illegal); goalkeeper saves per team; attacker and defender
+decision times; run time.
+
+Suggested default: **all four as written.**
+
+**Your response: Agreed.**
+
+> **AI note (2026-12-07):** Recorded: a new `sim_match_harness.py` with
+> the four points as written. Built in step 5.6 part 2.
+
+### Q68 — Block-flick cap: raise it so defenders can get back? (step 5.6 part 3)
+
+The first tuning measurement (10 seeded matches, 2-minute halves, the
+match harness and scratch scripts) shows the defence is **bypassed**:
+only 5 of 58 shots had a defending piece between the ball and the goal.
+Near goal the defender tried to close in on the shot line 201 times but
+fully blocked it only 32 times. The pieces left behind the ball are
+near it, and the cap is smallest near the ball (20%, about 24 mm of
+slide within 100 mm), so the pieces that most need to recover can
+hardly move. Scoring is about 32 goals per 30 minutes.
+
+Trying higher caps (code unchanged; the figures patched for the test):
+
+| Cap (near / far) | Goals | Per 30 min | Blocked | Saves | Stuck | Attacker decision mean / max |
+|---|---|---|---|---|---|---|
+| 20% / 60% (now) | 43 | 32 | 12% | 13% | 8% | 159 ms / 2.2 s |
+| 30% / 70% | 20 | 15 | 16% | 14% | 21% | 253 ms / 2.9 s |
+| 40% / 80% | 18 | 13.5 | 23% | 10% | 26% | 274 ms / 4.1 s |
+
+Goals halve, but more attacks end **stuck** (no flick can legally reach
+the ball, so the attacker makes a blocking move and loses the ball),
+and the attacker thinks longer. Ten short matches are a small sample.
+
+- **A.** Keep 20% to 60%; look for other levers first.
+- **B.** Raise the cap to 30% to 70%, then trace why stuck attacks rise
+  before going further.
+- **C.** Raise it to 40% to 80%.
+- **D.** Other figures, or a different shape (for example a higher cap
+  only for pieces behind the ball, that is, not goal-side of it).
+
+Suggested default: **B**. It moves scoring most of the way toward the
+guide with the smaller rise in stuck attacks; the stuck attacks are
+then the next thing to trace. The rules' "Strength cap" figures (20%
+to 60%) would change.
+
+**Your response (given in the session on 2026-12-07):** B.
+
+> **AI note (2026-12-07):** Recorded and built: the block-flick cap is
+> now 30% of a full flick within 100 mm of the ball, rising to 70% at
+> 400 mm or more (`BLOCK_CAP_NEAR`, `BLOCK_CAP_FAR` in
+> `sim_ai_brain.py`). Next: trace why stuck attacks rise. The rules'
+> "Strength cap" bullet and the implementation status still say 20%
+> to 60%.
+
+### Q69 — Stuck attacks: should the attacker look ahead more often? (step 5.6 part 3)
+
+With the Q68 cap (30% to 70%), 10 seeded matches (2-minute halves) give
+20 goals (about 15 per 30 minutes, was 32), but 34 of 165 attacks
+(21%, was 8%) end **stuck**: no attacking piece can legally reach the
+ball, so the attacker makes a blocking move and loses it. A trace of
+all 34:
+
+- 33 came straight after an **advance** (not a pass or setup), and 29
+  straight after the defender **block-flicked across a pass lane**; 28
+  had the ball within 380 mm of the goal being attacked.
+- In none was there a clear straight path to the ball. Most often (12)
+  one piece was blocked by that defender, two teammates were more than
+  600 mm away (out of flick range) and one had used its touches.
+
+So a forward advances ahead of its support, leaving one teammate able
+to reach the ball; the defender, now strong enough, cuts that lane. In
+real play that is the defence winning the ball, but the attacker walks
+into it. The Q44 lookahead (simulate the defender's reply and check a
+teammate can still reach the ball) only runs when a flick uses up the
+piece's last touch; these were ordinary advances.
+
+- **A. Widen the lookahead:** run the same check after any flick that
+  leaves **only one** attacking piece able to reach the ball, not only
+  after a final touch. A flick that fails it ranks with the dead ends
+  (last, never forbidden), as in Q44. Fewer stuck attacks expected;
+  goals may rise a little; decisions get slower (more checks), so the
+  check budget (4 per decision) stays capped.
+- **B. Leave it:** a cut-off forward losing the ball is realistic, and
+  it is already counted; only the label "stuck" is unusual.
+- **C. Prefer support:** rank advances that keep **two** teammates
+  within reach above those that keep one (a possession-safety rule,
+  Q30), without simulating the defender. Cheaper, less exact.
+
+Suggested default: **A**, measured with the match harness before it is
+kept, like Q44. It is the same check a more intelligent player would
+use (T1). The rules' "Anticipating the block on a final touch" bullet
+would widen.
+
+**Your response: Agre default option A.**
+
+> **AI note (2026-12-07):** Recorded and built behind its own setting,
+> `ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE` in `sim_ai_verify.py` (on). Before
+> building, the stuck attacks were traced once more: of 34, 20 followed
+> a flick that was not a final touch (what A covers), 9 a final touch
+> left unchecked because the 4 checks per decision were spent, 3 a
+> checked flick that the real (varied) play undid, and 2 a decision
+> where every option was cut off. So the check budget is measured too
+> (4 and 8) before anything is kept.
+
+> **AI note (2026-12-07, measured and kept):** Over 20 matches (seeds 10
+> to 29, 2-minute halves) stuck attacks fell from 73 (23%) to 56 (18%)
+> with the same 52 goals; attacker decisions about 20 ms slower on
+> average. A budget of 8 checks made no difference, so it stays at 4.
+> You chose to keep it in the session. The rules ("Anticipating the
+> block", "Defender lookahead") and `MODULES.md` were updated at your
+> request.
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -1782,6 +1961,14 @@ the code. "Equal players today" says what both AI players do until then.
   "Balanced", "Possession", "Counter-attack", "Park the bus")? Suggested:
   yes, later. "Balanced" is the style equal AI players use until then (Q29).
 
+> **AI note (2026-12-07, your decision in the session):** Today's equal
+> AI players stand for an **average** player, not the top of each scale.
+> Traits will move a team either way from there: better (less flick
+> error, more lookahead, smart skipping, readier bank passes) or worse.
+> This replaces the earlier note under Q25 that equal players behave as
+> if intelligence were 1.0. It bears on G2: the equal player's rating
+> sits around the middle of the 0 to 100 scale.
+
 **Keep / change / remove: TBD**
 
 ### T1 — Intelligence (reading the game)
@@ -1804,6 +1991,10 @@ the code. "Equal players today" says what both AI players do until then.
   simulates the defender's block-flick before a final touch. A low
   intelligence player might skip the check or apply it only sometimes; a
   high one might check more candidates or every touch, not only the last.
+  Since Q69 the check also runs before any flick that leaves only one
+  attacking piece able to reach the ball (its own setting,
+  `ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE`), so a trait could drive the two
+  triggers separately.
 - Equal players today: intelligence 1.0 behaviour, bank shots only when no
   direct route works; from step 4.8, the final-touch defender check on
   (Q44).

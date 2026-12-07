@@ -690,14 +690,15 @@ class BackgroundPlanningTests(unittest.TestCase):
         """Attacks, block-flicks and stuck moves match exactly, flick by flick.
 
         3 v 2 seeds 0 and 7 score; seed 2 ends stuck with no legal move;
-        4 v 4 seed 1 ends with a stuck attacker's move.
+        4 v 4 seed 7 ends with a stuck attacker's move (seed 1 until the
+        Q68 cap).
         """
-        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (1, 4, 4)):
+        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (7, 4, 4)):
             with self.subTest(seed=seed, pieces=pieces, defenders=defenders):
                 sizes = {"pieces": pieces, "defenders": defenders}
                 in_step = self._controller(seed, **sizes)
                 expected = _run_until_finished(in_step)
-                if seed == 1:
+                if pieces == 4:
                     self.assertIn("stuck_move", [e.kind for e in expected])
                 executor = ManualExecutor()
                 background = self._controller(

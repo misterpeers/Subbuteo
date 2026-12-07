@@ -387,12 +387,15 @@ match for both teams, with the line defence as the default.
   contact with the ball or an opposing piece. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
-- **Anticipating the block on a final touch:** Before a flick that uses up
-  the flicking piece's touches (without scoring or reaching a teammate),
-  the attacker considers the defender's reply: if, after that flick and
-  the defender's block-flick, no teammate could legally reach the ball,
-  the flick ranks with the dead ends, last of all. It is not forbidden.
-  Equal AI players always make this check; how often or how deeply a
+- **Anticipating the block:** Before a flick that uses up the flicking
+  piece's touches (without scoring or reaching a teammate), and before
+  any flick that would leave only one attacking piece able to reach the
+  ball, the attacker considers the defender's reply: if, after that flick
+  and the defender's block-flick, no attacking piece could legally reach
+  the ball, the flick ranks with the dead ends, last of all. It is not
+  forbidden. This stops a piece advancing ahead of its support into a
+  single lane the defender can cut. Equal AI players always make this
+  check (up to four times per decision); how often or how deeply a
   player looks ahead is to be linked to the intelligence trait later.
 
 ### Defensive block-flicks
@@ -430,9 +433,11 @@ match for both teams, with the line defence as the default.
   the time the movement takes.
 - **Strength cap:** The cap depends on the piece's distance from the ball and
   grows with it, so a distant piece may flick harder to get back into play
-  while a piece near the ball may only make a small adjustment. Starting
-  values, to be tuned in testing: 20% of a full flick within 100 mm of the
-  ball, rising to 60% at 400 mm or more.
+  while a piece near the ball may only make a small adjustment. Current
+  values, still to be tuned in testing: 30% of a full flick within 100 mm
+  of the ball, rising to 70% at 400 mm or more. (They were raised from
+  20% and 60% after match testing showed that defenders left behind the
+  ball could not get back in time.)
 - **Piece choice:** The defender moves the piece closest to the ball among
   those that can reach a legal blocking position within their cap.
 
@@ -584,9 +589,11 @@ The figures are provisional, to tune in testing.
   there is no rule for a fourth consecutive save; the count is kept for
   the record.
 - **How it moves:** It slides sideways only, along its rod, with its
-  center 22 mm from its goal line, and its whole 21 mm width inside the
-  240 mm goal-area width (its center at most 109.5 mm either side of the
-  goal center). It never goes past the goal-area line. It slides at a
+  center 22 mm from its goal line. Like a figure on a rod, it stops at
+  the posts: its outer edge never goes beyond a post, so its center is
+  at most 49.5 mm either side of the goal center (the posts are 60 mm
+  out and the goalkeeper is 21 mm wide). It never goes past the
+  goal-area line. It slides at a
   fixed speed of about 300 mm/s and must not touch the ball or any piece
   while it slides; if something is in the way it stops short.
 - **When it moves:** In every defender response window, the defending
@@ -597,7 +604,7 @@ The figures are provisional, to tune in testing.
   angle bisector), so that it covers the near post when the ball is close
   in and wide. The posts are taken 49 mm either side of the goal center,
   the span the ball's center can pass through. A ball no deeper than the
-  goalkeeper is matched across. Otherwise it returns to the middle of its
+  goalkeeper is matched across, as far as the posts allow. Otherwise it returns to the middle of its
   goal. This is to be reviewed in testing.
 
 ## AI objectives and decision priorities
@@ -787,13 +794,17 @@ turn controller.
   its rank only if simulating one flick further finds a scoring shot. When
   nothing better than a dead end exists, stronger exploratory flicks are tried
   so the piece can carry the ball into the shooting area in time.
-- **Defender lookahead on a final touch:** When a candidate flick uses up
-  its piece's touches without scoring or reaching a teammate, it is
-  simulated, the defender's real block-flick (or closing move) is played
-  on the result, and if no attacking piece with touches left then has a
-  clear, in-range path to the ball, the flick ranks as a dead end. Up to
-  four such checks per decision, in rank order; one named setting
-  switches it on (it is on for equal players).
+- **Defender lookahead:** When a candidate flick uses up its piece's
+  touches without scoring or reaching a teammate, or leaves only one
+  attacking piece with a clear, in-range path to the ball, it is
+  simulated, the defender's real block-flick (or closing move) and the
+  goalkeeper's slide are played on the result, and if no attacking piece
+  with touches left (the flicking piece included, if it has any) then
+  has a clear, in-range path to the ball, the flick ranks as a dead end.
+  Up to four such checks per decision, in rank order; each of the two
+  triggers has its own named setting (both on for equal players). In
+  matches the single-route check cut stuck attacks by about a quarter
+  without changing the scoring.
 - **Fouls in play:** Illegal contact and teammate contact before the ball are
   judged from the ordered contact record, and smashing from the defending
   pieces' positions before and after the flick (5 mm, two or more pieces in
@@ -806,8 +817,8 @@ turn controller.
   uncontrolled attackers, nearest first, then the shot line. A route already
   blocked keeps its piece in place and the next route is blocked with a
   different piece. The piece closest to the ball that can reach a blocking
-  spot within its distance-based cap (20% of a full flick within 100 mm of
-  the ball, rising to 60% at 400 mm) moves. Each block-flick is simulated
+  spot within its distance-based cap (30% of a full flick within 100 mm of
+  the ball, rising to 70% at 400 mm) moves. Each block-flick is simulated
   first, so it never touches the ball or an attacking piece; the real one is
   still checked after it settles, and an illegal one is undone with every
   attacking touch count reset. If no legal block exists, the defender
@@ -861,18 +872,18 @@ turn controller.
   with verification, against 23% without it. With four pieces, as in a
   5-a-side team: 100% (5.4 flicks per goal). For testing only, the harness
   can add static opposing pieces between the ball and the goal; with two
-  of them the goal rate stays at 100% (5.6 flicks per goal with three
-  pieces, 5.8 with four), and bank passes are used in about 2% of
+  of them the goal rate stays at 100% (5.7 flicks per goal with three
+  pieces and with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 98% goals with three attackers
-  against two defenders, 99% with four against two, and 93% with four
-  against four (about 6 to 7 flicks per goal); most failed attacks end
-  with the attacker stuck, a few with a last-resort flick into a
+  that block-flick (and close in): 83% goals with three attackers
+  against two defenders, 96% with four against two, and 85% with four
+  against four (about 7.7 to 7.8 flicks per goal); most failed attacks
+  end with the attacker stuck, a few with a last-resort flick into a
   defender. An option adds the opposing goalkeeper (off by default): 98%
   with three pieces and 100% with four (it stays central, as with no
-  defenders there is no response window), and 66% with four against
-  four defenders and the goalkeeper (6.5 flicks per goal), with 19
-  attacks ending in a save, all from last-resort flicks, and 11 stuck.
+  defenders there is no response window), and 55% with four against
+  four defenders and the goalkeeper (8.4 flicks per goal), with 21
+  attacks ending in a save, all from last-resort flicks, and 15 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -904,6 +915,28 @@ turn controller.
   seeded error (see "Flick accuracy"), so different seeds give different
   matches. A goal is followed by a
   2-second pause, once the ball has stopped, before the kick-off.
+- **Match harness:** Seeded headless matches between the two equal AI
+  players, with the full-match settings (coin toss, line defence,
+  goalkeepers, flick accuracy, the fixed per-decision clock
+  allowance), run from the command line, by default ten matches with
+  2-minute halves. It reports each match and the totals: the score,
+  goals as played and scaled to 30 minutes, attacks and how each
+  ended (goal, own goal, save, blocked by a defender, missed flick,
+  each foul, stuck, failed kick-off, goal-line transfer, time up),
+  defender responses, saves by each goalkeeper, decision times and run
+  time. Chosen seeds can be replayed with their events listed, and
+  matches can run on several processor cores with the same results.
+  Every kick-off is the same board, but each real flick has its seeded
+  error, so matches differ from seed to seed. Reference result, ten
+  matches from seed 0 with 2-minute halves (4 minutes each): 18 goals
+  (0 to 4 a match, 1 of them an own goal), about 13.5 per 30 minutes;
+  133 attacks, ending stuck 17% of the time, blocked by a defender 15%,
+  time up 15%, a save 14%, a goal 14%, a goal-line transfer 11%, a
+  missed flick 11% and a foul 3%; no short kick-off and no illegal
+  block-flick. Twenty other seeds gave about 19.5 goals per 30 minutes,
+  so ten short matches are only a rough guide.
+  (With the earlier 20% to 60% block-flick cap: 43 goals, about 32 per
+  30 minutes.)
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
 - **Match view:** A window shows a demo match between the two equal AI
   players. Before it starts, the formation for both teams is chosen (4-0
@@ -950,16 +983,10 @@ turn controller.
   piece's footprint. The attacker anticipates the defender's block-flick
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
-- **Full match:** A harness that reports results over many seeded
-  matches. Every kick-off is the same board, but each real flick has its
-  seeded error, so matches differ from seed to seed. In ten seeded demo
-  matches with 2-minute halves (4 minutes in all) there were 40 goals
-  (from 2 to 8 in each match), 33 saves, a few fouls and missed
-  flicks, no short kick-off, no illegal block-flick, and 0 to 5 stuck
-  attacks a match.
-  Scaled to 30 minutes that is far above the 2 to 8 goals a realistic
-  match usually has (a guide, not a requirement), so tuning for more
-  realistic play is still to come.
+- **Tuning for realistic play:** Scoring is still far above the 2 to 8
+  goals a realistic 30-minute match usually has (a guide, not a
+  requirement; see "Match harness"), so tuning for more realistic play
+  is still to come.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends
   with a `no_plan` outcome if no safe flick exists, because a stuck

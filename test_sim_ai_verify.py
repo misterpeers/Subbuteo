@@ -912,6 +912,17 @@ class _FixedChecker:
         self.calls += 1
         return self.answer
 
+    def defender_check_due(self, outcome: FlickOutcome) -> bool:
+        """Return ``False``: this stand-in never checks the defender.
+
+        Args:
+            outcome: The flick's outcome; ignored.
+
+        Returns:
+            bool: Always ``False``.
+        """
+        return False
+
 
 # Lone forward: home-1 is just behind the ball and both teammates are more
 # than a full flick (600 mm) from it.
@@ -1173,11 +1184,16 @@ class DefenderLookaheadTests(unittest.TestCase):
         )
 
     def test_check_is_skipped_when_switched_off_or_without_defenders(self) -> None:
-        """With the setting off, or no defending pieces, nothing is cut off."""
+        """With both settings off, or no defending pieces, nothing is cut off."""
         world = _cut_off_world()
         plan = _cut_off_plan(world)
         off = _ShotChecker(
-            world, HOME, _CUT_OFF_COUNTS, None, anticipate_defender=False
+            world,
+            HOME,
+            _CUT_OFF_COUNTS,
+            None,
+            anticipate_defender=False,
+            anticipate_single_route=False,
         )
         no_defence = _world(
             [body for body in world.clone().pieces if body.team == HOME],
@@ -1216,6 +1232,105 @@ class DefenderLookaheadTests(unittest.TestCase):
 
         self.assertTrue(checker.cut_off(plan))
         self.assertFalse(checker.cut_off(plan))
+
+
+class _CountingChecker(_ShotChecker):
+    """Real checker that records which flicks it is asked to cut off."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        """Create the checker with an empty call list.
+
+        Args:
+            *args: Passed to ``_ShotChecker``.
+            **kwargs: Passed to ``_ShotChecker``.
+        """
+        super().__init__(*args, **kwargs)
+        self.checked: list[FlickPlan] = []
+
+    def cut_off(self, plan: FlickPlan) -> bool:
+        """Record the plan, then answer as the real checker does.
+
+        Args:
+            plan: The flick being checked.
+
+        Returns:
+            bool: The real checker's answer.
+        """
+        self.checked.append(plan)
+        return super().cut_off(plan)
+
+
+class SingleRouteTests(unittest.TestCase):
+    """The defender check widened to flicks that leave one route (Q69)."""
+
+    def _flick(self, teammate: Vector2) -> FlickOutcome:
+        """Return a short first-touch advance by home-1 with a teammate placed.
+
+        Args:
+            teammate: Where home-2 stands.
+
+        Returns:
+            FlickOutcome: The simulated outcome.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("home-2", HOME, teammate),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        return simulate_flick(
+            world, "home-1", Vector2(0.49, 0.5), 0.15, {"home-1": 0, "home-2": 0}
+        )
+
+    def test_single_route_flagged_when_only_one_piece_can_reach(self) -> None:
+        """With the teammate out of range, only the flicker can play next."""
+        alone = self._flick(Vector2(0.02, 0.1))
+        supported = self._flick(Vector2(0.45, 0.4))
+
+        self.assertTrue(alone.keeps_possession)
+        self.assertFalse(alone.final_touch)
+        self.assertTrue(alone.single_route)
+        self.assertFalse(supported.single_route)
+
+    def test_single_route_flick_is_checked_against_the_defender(self) -> None:
+        """The chooser asks the checker about a single-route flick, if on."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("home-2", HOME, Vector2(0.02, 0.1)),
+                _piece("away-1", AWAY, Vector2(0.75, 0.5)),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        counts = {"home-1": 0, "home-2": 0}
+        plan = FlickPlan(
+            piece_target=Vector2(0.49, 0.5),
+            ball_target=Vector2(0.53, 0.5),
+            strength=0.15,
+            flicking_piece_id="home-1",
+        )
+        outcome = simulate_plan(world, plan, counts)
+        self.assertTrue(outcome.single_route)
+        entry = (_rank_key(plan, outcome), plan, outcome)
+
+        on = _CountingChecker(world, HOME, counts, None)
+        off = _CountingChecker(
+            world, HOME, counts, None, anticipate_single_route=False
+        )
+        _select([entry], on, DEAD_END_CATEGORY)
+        _select([entry], off, DEAD_END_CATEGORY)
+
+        self.assertEqual(on.checked, [plan])
+        self.assertEqual(off.checked, [])
+
+    def test_flicker_with_touches_left_counts_as_a_route(self) -> None:
+        """The Q44 cut-off position is not cut off if the flicker can play on."""
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        counts = {"home-1": 1, "home-2": 0}
+
+        self.assertFalse(_ShotChecker(world, HOME, counts, None).cut_off(plan))
 
 
 class KickOffVerifyTests(unittest.TestCase):

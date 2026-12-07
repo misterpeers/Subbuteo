@@ -32,8 +32,8 @@ BALL_ADVANCE_MM = 30.0
 ADVANCE_DISTANCES_MM = (30.0, 60.0, 100.0)
 MAX_ADVANCE_MM = 100.0
 PROGRESS_STEP_MM = 10.0
-BLOCK_CAP_NEAR = 0.2
-BLOCK_CAP_FAR = 0.6
+BLOCK_CAP_NEAR = 0.3
+BLOCK_CAP_FAR = 0.7
 BLOCK_CAP_NEAR_MM = 100.0
 BLOCK_CAP_FAR_MM = 400.0
 BANK_STRENGTH_FACTORS = (0.9, 1.0, 1.15)
@@ -911,7 +911,8 @@ def block_flick_cap(distance_mm: float) -> float:
 
     The cap grows with the piece's distance from the ball (rules, Q22): a
     piece near the ball may only make a small adjustment, while a distant
-    piece may flick harder to get back into play. Between the near and far
+    piece may flick harder to get back into play (30% within 100 mm,
+    rising to 70% at 400 mm, Q68). Between the near and far
     distances the cap rises in a straight line.
 
     Args:

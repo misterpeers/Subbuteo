@@ -830,12 +830,12 @@ class AdvanceDistanceTests(unittest.TestCase):
         self.assertLess(distance_between_mm(ball, plan.ball_target), 31.0)
 
     def test_block_flick_cap_grows_with_distance(self) -> None:
-        """The cap is 20% near the ball, 60% far away, linear between."""
-        self.assertAlmostEqual(block_flick_cap(50.0), 0.2)
-        self.assertAlmostEqual(block_flick_cap(100.0), 0.2)
-        self.assertAlmostEqual(block_flick_cap(250.0), 0.4)
-        self.assertAlmostEqual(block_flick_cap(400.0), 0.6)
-        self.assertAlmostEqual(block_flick_cap(900.0), 0.6)
+        """The cap is 30% near the ball, 70% far away, linear between (Q68)."""
+        self.assertAlmostEqual(block_flick_cap(50.0), 0.3)
+        self.assertAlmostEqual(block_flick_cap(100.0), 0.3)
+        self.assertAlmostEqual(block_flick_cap(250.0), 0.5)
+        self.assertAlmostEqual(block_flick_cap(400.0), 0.7)
+        self.assertAlmostEqual(block_flick_cap(900.0), 0.7)
 
     def test_progress_steps_are_whole_and_capped(self) -> None:
         """Progress counts in 10 mm steps and stops counting at 100 mm."""

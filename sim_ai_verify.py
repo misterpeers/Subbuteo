@@ -68,6 +68,10 @@ MAX_BANK_CANDIDATES = 20
 # real reply and check a teammate can still reach the ball. One setting so
 # the intelligence trait (T1) can drive it later.
 ANTICIPATE_DEFENDER_ON_FINAL_TOUCH = True
+# Q69: the same check before any flick that leaves only one attacking piece
+# with a clear, in-range path to the ball, so a forward does not advance
+# ahead of its support into a single lane the defender can cut.
+ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE = True
 MAX_DEFENDER_CHECKS = 4
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
@@ -158,6 +162,10 @@ class FlickOutcome:
             without scoring or reaching a teammate, so the attack can only
             go on through another piece. The chooser then checks the
             defender's reply (Q44).
+        single_route: Whether, after the flick (no goal), exactly one
+            attacking piece that may flick next has a clear, in-range
+            straight path to the ball. The chooser then checks the
+            defender's reply too (Q69).
         own_goal: Whether the ball went into the team's own goal.
     """
 
@@ -181,6 +189,7 @@ class FlickOutcome:
     exposed: bool = False
     smashing: bool = False
     final_touch: bool = False
+    single_route: bool = False
     own_goal: bool = False
 
     @property
@@ -798,6 +807,12 @@ def _run_flick(
         for body in next_pieces
     ]
     in_area = _in_shooting_area(ball_position, team)
+    next_ids = [body.body_id for body in next_pieces]
+    routes = (
+        0
+        if goal
+        else sum(1 for body_id in next_ids if has_next_contact(trial, [body_id]))
+    )
     final_touch_alone = _is_isolated_final_touch(
         trial,
         team,
@@ -820,8 +835,7 @@ def _run_flick(
         settled=settled,
         touched_piece_before_ball=touched_piece_before_ball,
         ball_progress_mm=_ball_progress_mm(ball_start, ball_position, team),
-        next_contact_available=goal
-        or has_next_contact(trial, [body.body_id for body in next_pieces]),
+        next_contact_available=goal or routes > 0,
         forward_contact_available=goal
         or has_next_contact(
             trial,
@@ -835,6 +849,7 @@ def _run_flick(
         final_touch=not goal
         and receiver_id is None
         and counts.get(piece_id, 0) + 1 >= MAX_CONSECUTIVE_TOUCHES,
+        single_route=routes == 1,
         own_goal=own_goal,
     )
     return outcome, trial
@@ -973,6 +988,7 @@ def plan_verified_team_flick(
     visited_ball_positions: Sequence[Vector2] = (),
     bank_only_when_no_direct: bool = BANK_ONLY_WHEN_NO_DIRECT,
     anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
+    anticipate_single_route: bool = ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
     kick_off_piece_id: str | None = None,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
@@ -1012,8 +1028,10 @@ def plan_verified_team_flick(
     shot (at most ``MAX_SHOT_CHECKS`` looks per decision); otherwise it
     counts as a dead end. Likewise a flick that uses up its piece's touches
     is played out with the defender's real reply (Q44, at most
-    ``MAX_DEFENDER_CHECKS`` per decision); if no teammate can then reach
-    the ball, it counts as a dead end (ranked last, never forbidden).
+    ``MAX_DEFENDER_CHECKS`` per decision), and so is a flick that leaves
+    only one attacking piece a route to the ball (Q69); if no teammate can
+    then reach the ball, it counts as a dead end (ranked last, never
+    forbidden).
 
     Args:
         world: The current world; it is not modified.
@@ -1031,6 +1049,10 @@ def plan_verified_team_flick(
         anticipate_defender: Whether final touches are checked against the
             defender's reply (``ANTICIPATE_DEFENDER_ON_FINAL_TOUCH``, on for
             equal players; the intelligence trait may drive it later).
+        anticipate_single_route: Whether a flick that leaves only one
+            attacking piece a route to the ball gets the same check
+            (``ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE``, Q69, on for equal
+            players).
         kick_off_piece_id: For a kick-off (Q55), the designated taker. Only
             that piece may flick, and only flicks that leave the whole ball
             in the opponent's half (``ball_wholly_in_opponent_half``) are
@@ -1083,6 +1105,7 @@ def plan_verified_team_flick(
         touch_counts,
         obstacles,
         anticipate_defender=anticipate_defender,
+        anticipate_single_route=anticipate_single_route,
     )
     planned: list[_Ranked] = []
     tried = 0
@@ -1309,7 +1332,9 @@ class _ShotChecker:
     the defender's real block-flick is played on the result, and the flick is
     "cut off" if no teammate can then reach the ball. That check has its own
     budget, ``MAX_DEFENDER_CHECKS``; once it is spent, flicks are used
-    unchecked.
+    unchecked. A flick that leaves only one attacking piece a route to the
+    ball (``FlickOutcome.single_route``, Q69) gets the same check, from the
+    same budget.
 
     Attributes:
         simulated: Flicks simulated by all checks so far, for statistics.
@@ -1324,6 +1349,7 @@ class _ShotChecker:
         budget: int = MAX_SHOT_CHECKS,
         *,
         anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
+        anticipate_single_route: bool = ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
         defender_budget: int = MAX_DEFENDER_CHECKS,
     ) -> None:
         """Create a checker for one decision.
@@ -1336,6 +1362,8 @@ class _ShotChecker:
             budget: Most shot lookahead checks allowed.
             anticipate_defender: Whether final touches are checked against
                 the defender's reply (Q44).
+            anticipate_single_route: Whether flicks that leave a single
+                route to the ball are checked the same way (Q69).
             defender_budget: Most defender checks allowed.
         """
         self._world = world
@@ -1344,14 +1372,30 @@ class _ShotChecker:
         self._obstacles = obstacles
         self._budget = budget
         self._anticipate_defender = anticipate_defender
+        self._anticipate_single_route = anticipate_single_route
         self._defender_budget = defender_budget
         self.simulated = 0
+
+    def defender_check_due(self, outcome: FlickOutcome) -> bool:
+        """Return whether a flick's outcome calls for the defender check.
+
+        Args:
+            outcome: The flick's simulated outcome.
+
+        Returns:
+            bool: ``True`` for a final touch (Q44) or a flick that leaves a
+                single route to the ball (Q69), when that check is on.
+        """
+        return (outcome.final_touch and self._anticipate_defender) or (
+            outcome.single_route and self._anticipate_single_route
+        )
 
     def cut_off(self, plan: FlickPlan) -> bool:
         """Return whether the defender's reply leaves no teammate a route.
 
         Args:
-            plan: A flick whose outcome is a final touch.
+            plan: A flick whose outcome is a final touch, or leaves a single
+                route to the ball.
 
         Returns:
             bool: ``True`` if, after the flick and the defender's legal
@@ -1363,7 +1407,7 @@ class _ShotChecker:
                 would be illegal (and so undone).
         """
         if (
-            not self._anticipate_defender
+            not (self._anticipate_defender or self._anticipate_single_route)
             or self._defender_budget <= 0
             or plan.flicking_piece_id is None
         ):
@@ -1400,8 +1444,9 @@ class _ShotChecker:
             if body.team == self._team
             and body.movable
             and body.kind == "piece"
-            and body.body_id != piece_id
-            and self._touch_counts.get(body.body_id, 0) < MAX_CONSECUTIVE_TOUCHES
+            and self._touch_counts.get(body.body_id, 0)
+            + (1 if body.body_id == piece_id else 0)
+            < MAX_CONSECUTIVE_TOUCHES
         ]
         return not has_next_contact(trial, next_ids)
 
@@ -1452,7 +1497,8 @@ def _select(
     Entries are taken in rank order. One that needs a shot check is used only
     if the checker confirms the next touch scores, and a final touch is used
     only if the defender's reply does not cut every teammate off from the
-    ball (Q44); otherwise it is kept aside as a dead end.
+    ball (Q44), and so is a flick that leaves a single route to the ball
+    (Q69); otherwise it is kept aside as a dead end.
 
     Args:
         entries: Verified flicks with their rank keys.
@@ -1470,7 +1516,7 @@ def _select(
         if entry[2].needs_shot_check and not checker.scores_next(entry[1]):
             failed.append(entry)
             continue
-        if entry[2].final_touch and checker.cut_off(entry[1]):
+        if checker.defender_check_due(entry[2]) and checker.cut_off(entry[1]):
             failed.append(entry)
             continue
         return entry

@@ -195,13 +195,23 @@ class GoalkeeperMoveTests(unittest.TestCase):
         self.assertLess(target, centre_line - 8.0)
         self.assertAlmostEqual(target, 400.0 - 31.8, delta=0.5)
 
-    def test_stays_inside_the_goal_area_width(self) -> None:
-        """Its centre never goes more than 109.5 mm from the goal centre."""
-        self.assertEqual(GOALKEEPER_RANGE_MM, 109.5)
+    def test_stops_at_the_posts(self) -> None:
+        """Its outer edge never goes past a post (Q66 A).
+
+        The posts are 60 mm from the goal centre and the keeper is 21 mm
+        wide, so its centre stays within 49.5 mm, however wide the ball.
+        """
+        self.assertEqual(GOALKEEPER_RANGE_MM, 49.5)
         wide = goalkeeper_target_y(_mm(15.0, 100.0), HOME) * PITCH_WIDTH_MM
-        self.assertAlmostEqual(wide, 400.0 - 109.5)
-        level = goalkeeper_target_y(_mm(15.0, 350.0), HOME) * PITCH_WIDTH_MM
-        self.assertAlmostEqual(level, 350.0)
+        self.assertAlmostEqual(wide, 400.0 - 49.5)
+        wide_away = goalkeeper_target_y(
+            _mm(PITCH_LENGTH_MM - 15.0, 700.0), AWAY
+        ) * PITCH_WIDTH_MM
+        self.assertAlmostEqual(wide_away, 400.0 + 49.5)
+        outside_post = goalkeeper_target_y(_mm(60.0, 300.0), HOME)
+        self.assertGreaterEqual(outside_post * PITCH_WIDTH_MM, 400.0 - 49.5)
+        level = goalkeeper_target_y(_mm(15.0, 370.0), HOME) * PITCH_WIDTH_MM
+        self.assertAlmostEqual(level, 370.0)
 
     def test_slides_sideways_to_the_target(self) -> None:
         """With nothing in the way it reaches the target, X unchanged."""

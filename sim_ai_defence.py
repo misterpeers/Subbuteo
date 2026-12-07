@@ -39,7 +39,6 @@ from sim_ai_brain import block_flick_cap, waypoint_flick_strength
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_physics import (
     BALL_RADIUS_MM,
-    GOAL_AREA_WIDTH_MM,
     GOAL_WIDTH_MM,
     GOALKEEPER_LINE_OFFSET_MM,
     GOALKEEPER_WIDTH_MM,
@@ -56,7 +55,7 @@ from sim_physics import (
 
 SHOT_LINE_MARGIN_MM = 100.0
 GOALKEEPER_SPEED_MM_S = 300.0
-GOALKEEPER_RANGE_MM = GOAL_AREA_WIDTH_MM / 2.0 - GOALKEEPER_WIDTH_MM / 2.0
+GOALKEEPER_RANGE_MM = GOAL_WIDTH_MM / 2.0 - GOALKEEPER_WIDTH_MM / 2.0
 GOALKEEPER_PATH_STEP_MM = 1.0
 GOALKEEPER_POST_HALF_MM = GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM
 GOALKEEPER_CLEARANCE_MM = 0.5
@@ -808,8 +807,8 @@ def goalkeeper_target_y(ball_position: Vector2, defending_team: str) -> float:
     Close in and wide this covers the near post; straight on it is the
     middle. A ball no deeper than the keeper is matched across. Otherwise
     the keeper returns to the middle. Its centre stays within
-    ``GOALKEEPER_RANGE_MM`` (109.5 mm) of the goal centre, so its whole
-    width stays inside the goal-area width.
+    ``GOALKEEPER_RANGE_MM`` (49.5 mm) of the goal centre, so its outer
+    edge stops at the post, as on a rod (Q66 A).
 
     Args:
         ball_position: The ball's normalized position.

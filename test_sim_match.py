@@ -321,8 +321,11 @@ class MatchFlowTests(unittest.TestCase):
         self.assertEqual(events[0].half, 1)
 
     def test_goal_then_conceding_team_kicks_off(self) -> None:
-        """After a goal, the board is reset and the other team kicks off."""
-        match = Match(use_coin_toss=False, half_seconds=120.0)
+        """After a goal, the board is reset and the other team kicks off.
+
+        Seed 5 scores early (about 40 s) with the Q68 block-flick cap.
+        """
+        match = Match(seed=5, use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
         conceding = AWAY if goal.team == HOME else HOME
