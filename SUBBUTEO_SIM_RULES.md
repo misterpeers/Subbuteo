@@ -213,6 +213,15 @@ or gameplay rules.
   collision footprint uses the same 8 mm (see "Pitch and physical
   specifications"). For the demo setup, center
   each goalkeeper 22 mm inward from its own goal line.
+- **Dummy goalkeepers (match view):** Draw each team's dummy goalkeeper
+  as a flat 21 mm two-color disc in that team's colors, like a player
+  piece, with a thin ring to mark it as the goalkeeper's. It rests in
+  the frame beside its own goal, clear of the dashed goal outline,
+  throughout the match, as on a real table. When it plays the ball out
+  (see [Goalkeeper](#goalkeeper)) it slides to its place in the net
+  behind the ball, in about half a second on the match clock, and slides
+  back once play has stopped. The empty pitch design preview does not
+  show it.
 - **Scaling:** Convert all piece dimensions from millimeters using the same
   uniform pitch scale; render in screen pixels only at the drawing boundary.
 
@@ -387,6 +396,9 @@ match for both teams, with the line defence as the default.
   contact with the ball or an opposing piece. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
+  The exception is a ball at rest inside the attacker's own goal area:
+  its goalkeeper plays the ball out instead, if it can (see
+  [Goalkeeper](#goalkeeper)).
 - **Anticipating the block:** Before a flick that uses up the flicking
   piece's touches (without scoring or reaching a teammate), and before
   any flick that would leave only one attacking piece able to reach the
@@ -582,12 +594,36 @@ The figures are provisional, to tune in testing.
   touch, and the defending player takes possession (see "Turn-taking and
   possession"). After a save the new attacking player plays on with its
   field pieces from where the ball stopped.
-- **The goalkeeper never plays the ball.** It does not flick; there is no
-  passing out from the goalkeeper. Its saves are still counted as touches,
-  and contact between the ball and any other piece resets the count. With
-  no goalkeeper flicks, the three-touch limit has nothing to limit, and
-  there is no rule for a fourth consecutive save; the count is kept for
-  the record.
+- **The goalkeeper does not play the ball in open play.** It does not
+  flick; there is no passing out from the goalkeeper. The one exception
+  is playing the ball out of its own goal area (below). Its saves are
+  still counted as touches, and contact between the ball and any other
+  piece resets the count. With no goalkeeper flicks, the three-touch
+  limit has nothing to limit, and there is no rule for a fourth
+  consecutive save; the count is kept for the record.
+- **Playing the ball out of its own goal area:** If the team in
+  possession has no flick that can legally touch the ball (it would
+  otherwise make a stuck move) and the ball is at rest inside its own
+  goal area, including a ball resting across the goal line in the goal
+  mouth, its goalkeeper plays the ball out instead:
+  - **Sideways knock:** when the ball is level with the goalkeeper, the
+    goalkeeper slides along its rod into the side of the ball and knocks
+    it away, at its normal 300 mm/s first and faster only if that cannot
+    play it out. It stays on its rod and within the posts.
+  - **Dummy goalkeeper flick:** when the goalkeeper cannot reach the
+    ball (for example a ball between the goalkeeper and its goal line),
+    the team's **dummy goalkeeper**, a separate circular figure, as on a
+    real table, is placed in the net directly behind the ball and flicks
+    it out of the goal mouth toward the pitch, at up to full strength
+    (it is the team's own move, so the block-flick cap does not apply).
+    It is the only figure allowed inside its own net, it may touch only
+    the ball, and it is removed once everything has stopped. Like any
+    flick it has the normal flick error.
+  - Either move must touch the ball, must touch no other piece first and
+    must not put the ball into the team's own goal. It counts as a
+    goalkeeper touch, and the team keeps possession; its field pieces
+    then play on. If no such move exists, the team makes its stuck move.
+  - The goalkeeper's normal positioning (below) is unchanged.
 - **How it moves:** It slides sideways only, along its rod, with its
   center 22 mm from its goal line. Like a figure on a rod, it stops at
   the posts: its outer edge never goes beyond a post, so its center is
@@ -659,7 +695,9 @@ Apply these priorities in order; a higher priority overrides a lower one.
    [Attacking flicks](#attacking-flicks)).
 6. **Stuck:** If no flick can legally touch the ball, make a block-flick
    style move to obstruct the opponent; possession then changes (see
-   [Attacking flicks](#attacking-flicks)).
+   [Attacking flicks](#attacking-flicks)). With the ball at rest in its
+   own goal area, its goalkeeper plays the ball out instead, if it can
+   (see [Goalkeeper](#goalkeeper)).
 
 ### Defender
 
@@ -765,8 +803,9 @@ turn controller.
   the ball inside the posts), and simulation picks one that scores.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
   copy of the world through the normal physics. Flicks that miss the ball,
-  strike another piece before the ball, touch an opposing piece or lose
-  possession are rejected. A flick is also rejected, unless it scores, if
+  strike another piece before the ball, touch an opposing piece, lose
+  possession or put the ball into the team's own goal are rejected. A
+  flick is also rejected, unless it scores, if
   afterward no piece that may flick next has a clear, in-range straight path
   to the ball. If no planner candidate survives, exploratory flicks around the
   ball are simulated, which allows sideways and backward moves when they leave
@@ -805,6 +844,13 @@ turn controller.
   triggers has its own named setting (both on for equal players). In
   matches the single-route check cut stuck attacks by about a quarter
   without changing the scoring.
+- **Support preference (built, switched off):** a ranking rule that
+  prefers flicks leaving at least two attacking pieces with a clear,
+  in-range path to the ball over flicks leaving one, before progress
+  (the expert "groups of three"). Measured in 20 matches it did not
+  reduce stuck attacks (they rose), so it is off for equal players; it
+  is kept as a named setting for a later passing-style trait, which
+  could also give some teams a long-ball style.
 - **Fouls in play:** Illegal contact and teammate contact before the ball are
   judged from the ordered contact record, and smashing from the defending
   pieces' positions before and after the flick (5 mm, two or more pieces in
@@ -928,13 +974,15 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 18 goals
-  (0 to 4 a match, 1 of them an own goal), about 13.5 per 30 minutes;
-  133 attacks, ending stuck 17% of the time, blocked by a defender 15%,
-  time up 15%, a save 14%, a goal 14%, a goal-line transfer 11%, a
+  matches from seed 0 with 2-minute halves (4 minutes each): 16 goals
+  (0 to 3 a match, 1 of them an own goal), about 12 per 30 minutes;
+  135 attacks, ending blocked by a defender 18% of the time, stuck 16%,
+  time up 15%, a save 14%, a goal 12%, a goal-line transfer 11%, a
   missed flick 11% and a foul 3%; no short kick-off and no illegal
-  block-flick. Twenty other seeds gave about 19.5 goals per 30 minutes,
-  so ten short matches are only a rough guide.
+  block-flick. Twenty other seeds gave about 17 goals per 30 minutes,
+  so ten short matches are only a rough guide. Own goals fell from 12
+  to 1 in 30 matches once the attacker stopped accepting flicks that
+  its own simulation showed going into its own goal.
   (With the earlier 20% to 60% block-flick cap: 43 goals, about 32 per
   30 minutes.)
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
@@ -972,6 +1020,13 @@ turn controller.
 
 ### Not yet implemented
 
+- **Goalkeeper playing the ball out of its own goal area** (decided
+  2026-12-08, see [Goalkeeper](#goalkeeper)): the sideways knock, the
+  dummy goalkeeper flick and the dummy drawn beside each goal are not
+  built yet. Until then a team with the ball at rest in its own goal
+  area and no legal flick makes its stuck move; once in 40 test matches
+  this left both teams stuck in turn for about 20 seconds, with the ball
+  across one goal line in the goal mouth.
 - **Spin and curl, and exact time-of-contact ordering within a physics
   sub-step.**
 - **Player traits:** Both AI players are equal. Per-player traits (for
@@ -986,7 +1041,9 @@ turn controller.
 - **Tuning for realistic play:** Scoring is still far above the 2 to 8
   goals a realistic 30-minute match usually has (a guide, not a
   requirement; see "Match harness"), so tuning for more realistic play
-  is still to come.
+  is still to come. Tuning is done at 5-a-side, where matches are quick
+  to measure; 11-a-side (10 field pieces) is a later step and the
+  target the tuning should work for.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends
   with a `no_plan` outcome if no safe flick exists, because a stuck

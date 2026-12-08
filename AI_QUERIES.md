@@ -93,10 +93,18 @@ you. The last column says what is waiting on each one.
 | Q67 | The match harness: command, defaults and report | Answered: all four defaults | Step 5.6 part 2 |
 | Q68 | Block-flick cap: raise it to stop the defence being bypassed? | Answered: B, 30% to 70%; built 2026-12-07 | Nothing |
 | Q69 | Stuck attacks: widen the attacker's lookahead for the defender's block? | Answered: A; built and kept 2026-12-07 | Traits stage (T1) |
+| Q70 | League season: how many matches make one event between two teams? | Open | Later season/league work (not scheduled) |
+| Q71 | Stuck attacks: keep a second piece in support? | Answered: A; built and measured, see Q72 | Step 5.6 tuning (part 3); traits (T9 long ball) |
+| Q72 | The support preference did not help: keep it on? | Answered: A, switched off, code kept | Traits (T9) |
+| Q73 | Ball resting on the goal line in the goal mouth: both teams stuck | Answered: A, with the real goalkeeper; details in Q75 | Q75 |
+| Q74 | Move tuning to 11-a-side (10 outfield pieces)? | Answered: A, 5-a-side now, 11-a-side later | Later 11-a-side step |
+| Q75 | How the goalkeeper plays a ball stuck at its goal line | Answered: C with A; dummy rests beside the goal (look A); planned, not built | Build when you say |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-No questions are open apart from the traits log (T1 to T13, G1 to G4),
-which waits for the traits stage, after the full match.
+Open: Q70 (for later league work,
+nothing waits on it now) and the
+traits log (T1 to T13, G1 to G4), which waits for the traits stage,
+after the full match.
 
 ## Questions
 
@@ -1934,6 +1942,335 @@ would widen.
 > block", "Defender lookahead") and `MODULES.md` were updated at your
 > request.
 
+### Q70 — League season: how many matches make one event? (later)
+
+From your general query in `USER_NOTES.md` (2026-12-08): a league of 10
+teams, each with 4 AI players, playing home and away. That is 90 events
+a season (each pair of teams meets twice, 18 events per team). In an
+event, "each of the 4 players facing off" can mean:
+
+- **A. Paired:** player 1 plays player 1, 2 plays 2, and so on: **4
+  matches** per event, **360** per season.
+- **B. All against all:** every player of one team plays every player
+  of the other: **16 matches** per event, **1,440** per season.
+
+Measured on LAPTOP (2026-12-08): four full 30-minute matches run four
+at a time take about 284 s, so about 71 s per match. A season would
+take about **7 hours** (A) or **28 hours** (B) on LAPTOP.
+
+Suggested default: **A**, as in team chess or team darts matches.
+Nothing waits on this now; it is for the later league work.
+
+**Your response: TBD**
+
+### Q71 — Stuck attacks: should the attacker keep a second piece in support? (step 5.6 part 3)
+
+Traced on 2026-12-08: 20 seeded matches (2-minute halves, after the
+own-goal fix), 50 stuck attacks. A stuck attack is one where no
+attacking piece can legally reach the ball, so the attacker makes a
+blocking move and loses it.
+
+- **Where:** 37 of 50 with the ball inside the shooting area, 6 just
+  outside it.
+- **How it gets there:** 46 of 50 straight after an **advance** by the
+  piece on the ball; 23 of 50 in the attack that starts at the kick-off,
+  after 3 to 11 flicks.
+- **The usual board (23 of 50):** the piece on the ball has used its
+  three touches; one teammate, about 300 to 400 mm back, has a defender
+  block-flicked across its path; the other two are more than 600 mm away
+  (out of flick range), usually still on the line-defence spots near
+  their own shooting line. Only 1 of the 50 had any clear straight route
+  to the ball.
+
+So one piece carries the ball the length of the pitch on its own. Its
+support never comes up, because a piece only moves when it plays the
+ball. Deep in the opponent's half it finds no scoring shot and no
+teammate in range, the defender cuts the one remaining lane, and the
+attack ends stuck. The existing lookaheads (Q44, Q69) do not stop this:
+while the carrier is next to the ball the defender cannot cut its own
+route, so its first two touches pass the check, and by the third touch
+every option is already a dead end.
+
+- **A. Prefer support:** among flicks that keep the ball safely, rank
+  one that leaves **at least two** attacking pieces with touches left (the
+  flicker included) able to reach the ball above one that leaves only
+  one, before progress (a possession-safety rule like Q30). No extra
+  simulation, so no slower decisions. Expected: more passes to bring
+  teammates into play, fewer lone runs and stuck attacks; attacks may
+  take more flicks. One named setting (a later passing-style trait, T9,
+  could drive it).
+- **B. Look further ahead:** extend the dead-end lookahead to two
+  touches, so the carrier sees earlier that it is running out of
+  options. More exact, but slower decisions (they are already about
+  0.3 s on average).
+- **C. Leave it:** a lone forward crowded out and losing the ball is
+  realistic; only the "stuck" label and the blocking move are unusual.
+  Move on to the other candidates.
+
+Suggested default: **A**, measured with the match harness (20 or more
+seeds) before it is kept, as for Q44 and Q69.
+
+**Your response: So this is a tactic used by expert Subbuteo players, working in groups of three to advance up the pitch. I like the idea that this is traits based. Go with option 'A' but keep in mind I'd eventually like the option for some teams to prefer a 'long ball' style of attack.**
+
+> **AI note (2026-12-08):** Recorded: A, built behind two named settings,
+> `PREFER_SUPPORT` (on) and `SUPPORT_MIN_ROUTES` (2) in
+> `sim_ai_verify.py`, and measured with the match harness before it is
+> kept. The expert "groups of three" tactic and a later **long-ball**
+> style (some teams preferring to play the ball forward quickly, with
+> less support) are noted under T9 (passing style) and T2 (risk), so a
+> trait can turn the preference down or off per team.
+
+### Q72 — The support preference did not help: keep it on? (follow-up to Q71)
+
+Measured on 2026-12-08: 20 seeded matches (seeds 0 to 19, 2-minute
+halves), the same seeds with the preference off and on:
+
+| | Off | On | On, without seed 15 |
+|---|---|---|---|
+| Goals | 42 (1 own goal) | 42 (3 own goals) | 40 |
+| Stuck attacks | 50 (17%) | 105 (31%) | 57 (against 45 off) |
+| Saves | 34 | 30 | |
+| Attacks | 290 | 344 | |
+| Attacker decision mean | 256 ms | 259 ms | |
+
+48 of the 105 come from one match (seed 15, a deadlock, see Q73). Even
+without it, stuck attacks rise (45 to 57) and goals stay the same. The
+likely reason: with the line defence the other pieces are usually
+600 mm or more from the ball, so most of the time no flick leaves two
+pieces in reach, and the preference changes little; where it does
+choose, it does not stop the defender cutting the lane.
+
+- **A.** Keep the code but switch it **off** (`PREFER_SUPPORT = False`),
+  so a later passing-style trait (T9) can use it; back to the measured
+  baseline. Then try another approach to the lone runs (for example
+  Q71 B, looking two touches ahead), or move on.
+- **B.** Keep it on anyway.
+- **C.** Remove the code.
+
+Suggested default: **A**.
+
+**Your response: A**
+
+> **AI note (2026-12-08):** Recorded and done: `PREFER_SUPPORT = False`
+> (the code and its tests stay, for a later passing-style trait, T9).
+> Results are back to the measured baseline.
+
+### Q73 — A ball resting on the goal line in the goal mouth: both teams stuck (found 2026-12-08)
+
+In seed 15 (support on) the ball came to rest across away's goal line,
+inside the goal mouth, beside away's goalkeeper (its centre 1 mm in
+front of the line). Then:
+
+- **Away** (whose goal it is) can reach it, but every flick it can make
+  pushes the ball into its own net. Since today's fix the AI no longer
+  chooses a flick it can see is an own goal, and the last-resort flick
+  never allows one either, so away is stuck.
+- **Home** cannot reach it: every path is blocked by the keeper or
+  defenders.
+
+So the two teams swapped stuck moves 46 times in a row, for about 20
+seconds of match time, until the board changed. The same board could
+arise with or without the support preference. Before today's fix,
+away would simply have scored the own goal.
+
+- **A. Dummy goalkeeper flick:** your note on Q59. When the ball is at
+  rest inside a team's own goal area and that team has the ball but no
+  legal flick, it plays the ball out with its **dummy goalkeeper**
+  piece, as real players do. Simplest form: one flick from behind the
+  goal line, aimed out of the goal area away from the goal. The rules
+  and the goalkeeper section would need a new item.
+- **B. Allow the own goal as a last resort:** if the only legal flicks
+  are own goals, play one (the team concedes). Simple, but an AI player
+  would never really choose that.
+- **C. Break a repeated deadlock:** if two stuck attacks follow each
+  other with the ball not moved, the team defending that goal gets a
+  restart (for example the ball placed on the goal-area line).
+
+Suggested default: **A**. It matches real Subbuteo and your earlier
+note, and it only applies in this rare position.
+
+**Your response: A - but rather than a dummy goalkeeper piece could we use the actual rectangular goalkeeper, with forward shunting movement allowed in these scenarios. **
+
+> **AI note (2026-12-08):** Recorded: use the real goalkeeper, allowed
+> to move forward in these positions, instead of a dummy keeper. A
+> geometry check shows a forward shunt alone cannot reach the positions
+> seen so far; the details are asked in Q75.
+
+### Q75 — How the goalkeeper plays a ball stuck at its goal line (follow-up to Q73)
+
+The keeper's centre is 22 mm from its goal line, so its back face is
+18 mm out and its front face 26 mm out. In every stuck position seen so
+far near a team's own goal, the ball was **level with or behind** the
+keeper, never in front of it:
+
+- Seed 15 (the deadlock): ball centre 0.5 mm from the line, wholly
+  between the keeper's back face and the goal line, just beside the
+  keeper.
+- 4 of the 50 stuck attacks with the support preference off: ball
+  centre 8 to 13 mm from the line (its front edge 19 to 24 mm out,
+  level with the keeper's depth), to one side of the keeper.
+
+A keeper moving **forward** goes away from such a ball, and one moving
+**back** toward the line would knock it into its own net. So the keeper
+needs one of these moves:
+
+- **A. Sideways knock:** the keeper slides along its rod into the ball
+  from the side, knocking it along and away from the goal mouth. Works
+  when the ball is level with the keeper (the 4 cases), not when it is
+  wholly behind it (seed 15). For seed 15, fall back to B or C below.
+- **B. Rod in and out as well as sideways:** the keeper may also move
+  back and forward along the pitch inside the goal area (from the goal
+  line out to the goal-area line) when the team is stuck. It positions
+  itself beside the ball, then shunts at an angle to push the ball out
+  of the goal mouth. Covers more positions, but a ball tight against
+  the line in the mouth (seed 15) may still only go in.
+- **C. Keep your original A, the dummy goalkeeper flick, for a ball
+  the real keeper cannot play out** (behind it), and use A or B where
+  the keeper can reach the ball.
+
+Common to all, suggested:
+
+1. It applies only when the team in possession has **no legal flick**
+   (it would otherwise be stuck) and the ball is at rest within its own
+   goal area.
+2. Each move is simulated first: it must not touch any other piece, and
+   it must not put the ball into the team's own net. If no such move
+   exists, the team makes its usual stuck move.
+3. The keeper's touch counts as a touch (Q4) and **the team keeps
+   possession**; its field pieces then play on.
+4. The keeper's normal positioning (sideways at 22 mm, Q58 and Q66) is
+   unchanged; afterwards it returns to its normal line.
+
+Suggested default: **C with A** (sideways knock when the keeper can
+reach the ball; the dummy goalkeeper flick when it cannot), plus points
+1 to 4. If you would rather not have a dummy keeper at all, **B**, with
+seed 15's kind of position left as a stuck move.
+
+**Your response: What about changing the goalkeeper's field position entirely and having them set further back towards the goal line, would that reduce these stuck positions?**
+
+> **AI note (2026-12-08, answering your question):** Measured: 20 seeded
+> matches (seeds 0 to 19, 2-minute halves, support preference off), the
+> keeper's centre moved from 22 mm to 12 mm and 4 mm from its goal line
+> (code unchanged; the distance patched for the test):
+>
+> | Keeper centre from the line | 22 mm (now) | 12 mm | 4 mm (back face on the line) |
+> |---|---|---|---|
+> | Goals | 42 | 50 | 56 |
+> | Own goals | 1 | 7 | 4 |
+> | Saves | 34 | 32 | 26 |
+> | Stuck attacks | 50 (17%) | 44 (15%) | 59 (19%) |
+>
+> So **no**: moving the keeper back does not reduce stuck attacks
+> overall (a small drop at 12 mm, a rise at 4 mm), and it costs a lot:
+> a keeper nearer the line covers less of the goal, so goals rise by a
+> fifth to a third and saves fall, and own goals rise too. Stuck
+> positions at a team's own goal line are only a small part of the
+> stuck attacks (about 4 or 5 of 50); most come from the lone forward
+> (Q71). Suggested: keep the keeper at 22 mm.
+>
+> For the goal-line positions themselves, the choices above still
+> stand, plus one more:
+>
+> - **D. Leave it for now:** the long goal-mouth deadlock was seen once
+>   in 40 matches (with the support preference on); the other goal-line
+>   cases end after one stuck move. Watch for it in later runs.
+>
+> Suggested: **C with A** if you want it fixed now, otherwise **D**.
+
+**Your response: I agree C with A but how would that look visually? By dummy goalkeeper are we saying the rectangular piece free moves behind the ball? Or introducing a temporary circular piece in place of the goalkeeper.**
+
+> **AI note (2026-12-08, answering your question):** Recorded: C with A.
+> Proposed look, to confirm:
+>
+> - **Sideways knock (A):** nothing new on screen. The rectangular
+>   keeper slides along its rod, as it does now, into the side of the
+>   ball and knocks it away.
+> - **Dummy goalkeeper flick (C):** a **temporary circular piece**, as
+>   in real Subbuteo, not the rectangular keeper moving freely. The
+>   rectangular keeper stays on its rod where it is. The dummy is drawn
+>   like a field piece (the same 21 mm two-colour disc in the team's
+>   colours, with a thin ring to mark it as the keeper's), appears in
+>   the net just behind the ball, flicks the ball out of the goal mouth
+>   toward the pitch, and is removed as soon as everything has stopped.
+>   The message line says, for example, "Away goalkeeper plays the ball
+>   out". In the physics it is a one-off piece allowed inside the net
+>   (field pieces never are), and it may touch only the ball.
+>
+> If that look is right, the build plan is in the session; nothing is
+> built until you approve it.
+
+> **AI note (2026-12-08):** You agreed the suggestions given in the
+> session (knock at the keeper's normal 300 mm/s first, faster only if
+> needed; the dummy flick up to full strength, as the team's own move)
+> and asked whether the dummy appears or slides in from off the pitch.
+> Options, all drawing only (the physics places the dummy at its spot
+> when the flick starts):
+>
+> - **A. Rest beside the goal and slide in:** the dummy is drawn
+>   resting in the frame beside its own goal all match, as on a real
+>   table; when needed it slides (about half a second) to its spot in
+>   the net behind the ball, flicks, and slides back once play stops.
+> - **B. Slide in only when needed:** as A, but hidden the rest of the
+>   time; it slides in from the frame beside the goal and back out.
+> - **C. Appear and vanish:** it simply appears at its spot, flicks, and
+>   disappears.
+>
+> Suggested: **B**: the move is easy to follow, and the frame stays
+> clear the rest of the time. The slide time counts on the match clock,
+> as the keeper's slide does.
+
+> **AI note (2026-12-08, your choice in the session):** **A**, as on a
+> real Subbuteo table: each team's dummy goalkeeper rests in the frame
+> beside its own goal all match, slides to its spot behind the ball
+> when needed, and slides back once play stops. The plan is updated in
+> `AI_NOTES.md`; not to be built until you say so.
+
+### Q74 — Move tuning to 11-a-side (10 outfield pieces)? (from your question, 2026-12-08)
+
+You asked whether more pieces would help, since Subbuteo usually has 10
+outfield pieces. Trial on 2026-12-08: four seeded matches each (seeds 0
+to 3, 2-minute halves, support preference off), against 5-a-side on the
+same seeds:
+
+| | 5-a-side, line defence | 11-a-side, 4-4-2 | 11-a-side, line defence (10) |
+|---|---|---|---|
+| Goals | 5 | 9 | 10 |
+| Attacks | 46 | 55 | 61 |
+| Stuck | 9 (20%) | 7 (13%) | 7 (11%) |
+| Saves | 7 | 8 | 8 |
+| Attacker decision mean | about 250 ms | 706 ms | 801 ms |
+| Compute per match (4 at once) | about 35 s | 77 to 98 s | 93 to 115 s |
+
+- **Stuck attacks fall** (20% to 11 to 13%): with more pieces, a
+  teammate is usually within reach of the ball, which is what Q71 tried
+  to force.
+- **Goals rise**, not fall (5 to 9 or 10 over the same four matches).
+- **Decisions take about three times as long**. In the headless harness
+  the clock adds a fixed 0.2 s per decision, so this only costs run
+  time; in the match view the clock is real time, so thinking takes
+  match time. A season on LAPTOP would grow from about 7 hours to about
+  20.
+- Four matches each is a small sample; the code needs no change to run
+  11-a-side, only a formation.
+
+Options:
+
+- **A.** Keep tuning at 5-a-side (fast to measure), and move to
+  11-a-side later as a separate step (with formations, speed work and
+  the match view).
+- **B.** Switch the tuning and the full match to 11-a-side now (4-4-2 or
+  the 10-piece line defence), accepting slower runs.
+- **C.** Tune both: measure every change at 5-a-side and check it at
+  11-a-side too.
+
+Suggested default: **A** for now, but treat 11-a-side as the target the
+tuning must work for; Q72 and Q73 apply either way.
+
+**Your response: A**
+
+> **AI note (2026-12-08):** Recorded: tuning stays at 5-a-side;
+> 11-a-side is a later step and the target the tuning should work for.
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -2085,7 +2422,13 @@ the code. "Equal players today" says what both AI players do until then.
 - Dribbling with one piece (using all three touches) or passing early,
   setup passes as against direct passes, and how strongly to prefer a ball
   stopping near a teammate (today `SAFE_REACH_MM = 100`).
-- Equal players today: the current ranking.
+- Moving up in a group (Q71, the expert "groups of three" tactic) or
+  playing a **long-ball** style that sends the ball forward quickly with
+  less support (your note on Q71): a trait would set `PREFER_SUPPORT` and
+  `SUPPORT_MIN_ROUTES` per team (off, 2 or 3 pieces), possibly together
+  with the advance limit (T2).
+- Equal players today: the current ranking, with the Q71 support
+  preference (two pieces able to reach the ball) if it is kept.
 
 **Keep / change / remove: TBD**
 

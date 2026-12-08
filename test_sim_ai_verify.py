@@ -2,6 +2,9 @@
 
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
+
+import sim_ai_verify
 
 from sim_ai_brain import (
     FlickPlan,
@@ -422,6 +425,7 @@ def _outcome(
     needs_shot_check: bool = False,
     teammate_gap_mm: float = 20.0,
     exposed: bool = False,
+    next_routes: int = 0,
 ) -> FlickOutcome:
     """Create a possession-keeping outcome for ranking tests."""
     return FlickOutcome(
@@ -441,6 +445,7 @@ def _outcome(
         dead_end=dead_end,
         needs_shot_check=needs_shot_check,
         exposed=exposed,
+        next_routes=next_routes,
     )
 
 
@@ -1514,6 +1519,7 @@ class LastResortTests(unittest.TestCase):
         outcome = simulate_flick(world, "home-1", Vector2(0.0, 0.5), 0.6)
         self.assertTrue(outcome.own_goal)
         self.assertFalse(outcome.is_legal_touch)
+        self.assertFalse(outcome.keeps_possession)
 
     def test_a_shot_ranks_first(self) -> None:
         """A shot on goal is preferred, even past a keeper that may save it."""
@@ -1528,6 +1534,102 @@ class LastResortTests(unittest.TestCase):
         choice = plan_last_resort_flick(world, HOME, {})
         self.assertIsNotNone(choice)
         self.assertEqual(choice.plan.action, "shot")
+
+
+class OwnGoalVerifyTests(unittest.TestCase):
+    """A flick the AI simulates into its own goal never keeps the ball."""
+
+    def test_ball_on_own_goal_line_is_not_played_into_own_net(self) -> None:
+        """The seed 15 match board (2026-12-08): ball 6.6 mm from home's line.
+
+        Home has just taken over after a save. Before the fix the sampled
+        fallback chose home-3's flick, which its own simulation showed going
+        into home's net, because possession stays with home in the trial.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, _mm(79.94, 406.82)),
+                _piece("home-2", HOME, _mm(369.87, 357.5)),
+                _piece("home-3", HOME, _mm(66.99, 378.49)),
+                _piece("home-4", HOME, _mm(47.85, 543.59)),
+                _piece("away-1", AWAY, _mm(9.25, 336.75)),
+                _piece("away-2", AWAY, _mm(91.69, 375.7)),
+                _piece("away-3", AWAY, _mm(900.0, 400.0)),
+                _piece("away-4", AWAY, _mm(62.54, 681.83)),
+                goalkeeper_body(HOME, y=350.5 / 800.0),
+                goalkeeper_body(AWAY),
+            ],
+            _mm(6.57, 404.33),
+        )
+        world.possession = HOME
+        choice = plan_verified_team_flick(world, HOME, {})
+        if choice is not None:
+            self.assertFalse(choice.outcome.own_goal)
+            self.assertTrue(choice.outcome.keeps_possession)
+
+
+class SupportTests(unittest.TestCase):
+    """Q71: prefer flicks that leave two or more pieces able to play next."""
+
+    def _flick(self, teammate: Vector2) -> FlickOutcome:
+        """Return a short first-touch advance by home-1 with a teammate placed.
+
+        Args:
+            teammate: Where home-2 stands.
+
+        Returns:
+            FlickOutcome: The simulated outcome.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.48, 0.5)),
+                _piece("home-2", HOME, teammate),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        return simulate_flick(
+            world, "home-1", Vector2(0.49, 0.5), 0.15, {"home-1": 0, "home-2": 0}
+        )
+
+    def test_routes_are_counted_after_the_flick(self) -> None:
+        """The flicker and an in-range teammate make two routes."""
+        alone = self._flick(Vector2(0.02, 0.1))
+        grouped = self._flick(Vector2(0.45, 0.4))
+
+        self.assertEqual(alone.next_routes, 1)
+        self.assertFalse(alone.supported)
+        self.assertEqual(grouped.next_routes, 2)
+        self.assertTrue(grouped.supported)
+
+    def test_supported_advance_beats_a_longer_lone_one(self) -> None:
+        """With the setting on, support outranks progress (planned, sampled)."""
+        grouped = _outcome(Vector2(0.53, 0.5), progress_mm=30.0, next_routes=2)
+        alone = _outcome(Vector2(0.58, 0.5), progress_mm=90.0, next_routes=1)
+
+        with patch.object(sim_ai_verify, "PREFER_SUPPORT", True):
+            self.assertLess(
+                _rank_key(_ADVANCE, grouped), _rank_key(_ADVANCE, alone)
+            )
+            grouped_key = _sampled_rank_key(_ADVANCE, grouped)
+            alone_key = _sampled_rank_key(_ADVANCE, alone)
+        assert grouped_key is not None and alone_key is not None
+        self.assertLess(grouped_key, alone_key)
+
+    def test_switched_off_progress_decides_again(self) -> None:
+        """With the setting off (the default, Q72), the longer advance wins."""
+        grouped = _outcome(Vector2(0.53, 0.5), progress_mm=30.0, next_routes=2)
+        alone = _outcome(Vector2(0.58, 0.5), progress_mm=90.0, next_routes=1)
+
+        with patch.object(sim_ai_verify, "PREFER_SUPPORT", False):
+            self.assertLess(
+                _rank_key(_ADVANCE, alone), _rank_key(_ADVANCE, grouped)
+            )
+
+    def test_a_goal_counts_as_supported(self) -> None:
+        """A goal is never marked down for leaving no route."""
+        self.assertTrue(
+            _outcome(Vector2(1.0, 0.5), goal=True, next_routes=0).supported
+        )
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ from sim_physics import (
     opposing_team,
 )
 
-_RankKey = tuple[int, int, int, int, int, float, float]
+_RankKey = tuple[int, int, int, int, int, int, float, float]
 
 SIMULATION_STEP_SECONDS = 1.0 / 60.0
 MAX_SIMULATION_STEPS = 600
@@ -72,6 +72,15 @@ ANTICIPATE_DEFENDER_ON_FINAL_TOUCH = True
 # with a clear, in-range path to the ball, so a forward does not advance
 # ahead of its support into a single lane the defender can cut.
 ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE = True
+# Q71: among flicks that keep the ball safely, prefer one that leaves at
+# least SUPPORT_MIN_ROUTES attacking pieces (the flicker included, while it
+# has touches left) with a clear, in-range path to the ball, ranked before
+# progress, so the attack moves up in a group rather than one piece running
+# alone. One setting so a later passing-style trait (T9), for example a
+# long-ball style, can turn it down or off. Measured on 2026-12-08: it did
+# not reduce stuck attacks at 5-a-side, so it is off (Q72); kept for traits.
+PREFER_SUPPORT = False
+SUPPORT_MIN_ROUTES = 2
 MAX_DEFENDER_CHECKS = 4
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
@@ -167,6 +176,9 @@ class FlickOutcome:
             straight path to the ball. The chooser then checks the
             defender's reply too (Q69).
         own_goal: Whether the ball went into the team's own goal.
+        next_routes: How many attacking pieces that may flick next have a
+            clear, in-range straight path to the ball afterwards (0 after a
+            goal). Used by the support preference (Q71).
     """
 
     flick_applied: bool
@@ -191,6 +203,16 @@ class FlickOutcome:
     final_touch: bool = False
     single_route: bool = False
     own_goal: bool = False
+    next_routes: int = 0
+
+    @property
+    def supported(self) -> bool:
+        """Return whether the flick leaves the ball in reach of a group.
+
+        True after a goal, or when at least ``SUPPORT_MIN_ROUTES`` pieces
+        that may flick next have a clear, in-range path to the ball (Q71).
+        """
+        return self.goal or self.next_routes >= SUPPORT_MIN_ROUTES
 
     @property
     def is_legal_touch(self) -> bool:
@@ -209,13 +231,18 @@ class FlickOutcome:
 
     @property
     def keeps_possession(self) -> bool:
-        """Return whether the flick legally contacted the ball and kept it."""
+        """Return whether the flick legally contacted the ball and kept it.
+
+        An own goal never counts as keeping the ball, even though the
+        flicking team still has possession in the trial world afterwards.
+        """
         return (
             self.flick_applied
             and self.ball_contacted
             and not self.touched_piece_before_ball
             and not self.smashing
             and not self.opponent_contact
+            and not self.own_goal
             and self.possession_kept
         )
 
@@ -851,6 +878,7 @@ def _run_flick(
         and counts.get(piece_id, 0) + 1 >= MAX_CONSECUTIVE_TOUCHES,
         single_route=routes == 1,
         own_goal=own_goal,
+        next_routes=routes,
     )
     return outcome, trial
 
@@ -923,7 +951,8 @@ def _rank_key(
     stall after one more touch. Within a category the balanced,
     possession-first rule applies: possession safety first (a teammate left
     behind the ball, then a ball that stops within safe reach of a teammate,
-    then a position that is not exposed to a block-flick), then more forward
+    then a position that is not exposed to a block-flick, then at least two
+    pieces able to reach the ball, Q71), then more forward
     progress in ``PROGRESS_STEP_MM`` steps up to ``MAX_ADVANCE_MM``, then lower
     flick strength, then shorter ball travel.
     """
@@ -950,10 +979,26 @@ def _rank_key(
         0 if outcome.forward_contact_available else 1,
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
+        _support_rank(outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,
     )
+
+
+def _support_rank(outcome: FlickOutcome) -> int:
+    """Return the support element of a rank key (Q71).
+
+    Args:
+        outcome: The flick's simulated outcome.
+
+    Returns:
+        int: 0 when support is preferred and the flick leaves the ball in
+            reach of enough pieces (or the preference is off), else 1.
+    """
+    if not PREFER_SUPPORT or outcome.supported:
+        return 0
+    return 1
 
 
 def _planned_level(category: int) -> int:
@@ -1539,7 +1584,7 @@ def _sampled_rank_key(
     flicks on the same tier, one that leaves a teammate behind the ball is
     preferred, so a step back sets up a forward move; then the same
     possession-first order as ``_rank_key`` (near a teammate, not exposed,
-    more progress up to ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
+    supported, more progress up to ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
     ball to a position where it has already stopped ranks next to last, and a
     dead end (see ``FlickOutcome.dead_end``) ranks last.
     """
@@ -1564,6 +1609,7 @@ def _sampled_rank_key(
         0 if outcome.forward_contact_available else 1,
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
+        _support_rank(outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,
