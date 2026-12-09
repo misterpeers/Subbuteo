@@ -48,7 +48,15 @@ from sim_match import (
     Match,
     MatchEvent,
 )
-from sim_physics import AWAY, HOME, Body, Vector2, opposing_team
+from sim_physics import (
+    AWAY,
+    DUMMY_GOALKEEPER_KIND,
+    HOME,
+    PITCH_WIDTH_MM,
+    Body,
+    Vector2,
+    opposing_team,
+)
 from sim_pitch import FRAME_BORDER_MM, PITCH_LENGTH_MM, draw_pitch
 from sim_scorebug import draw_match_timer, draw_scorebug
 
@@ -81,6 +89,9 @@ BALL_RADIUS_MM = 11.0
 PIECE_OUTLINE = (24, 35, 29)
 BALL_COLOR = (248, 248, 240)
 ACTIVE_RING_COLOR = (255, 205, 63)
+DUMMY_RING_COLOR = (242, 245, 229)
+DUMMY_REST_DEPTH_MM = 30.0
+DUMMY_REST_SIDE_MM = 85.0
 
 BACKGROUND = (19, 31, 25)
 BUTTON_GREEN = (27, 145, 75)
@@ -106,6 +117,67 @@ LOSS_MESSAGES = {
     "save": "Save by the {other} goalkeeper - {other} to play",
     "kick_off": "{team} kick-off does not cross the halfway line - {other} to play",
 }
+PLAY_OUT_MESSAGE = "{team} goalkeeper plays the ball out"
+
+
+def dummy_rest_position(team: str) -> Vector2:
+    """Return where a team's dummy goalkeeper rests, in the engine frame.
+
+    It rests in the frame beside its own goal, outside the goal line and
+    clear of the dashed goal outline: ``DUMMY_REST_DEPTH_MM`` (30 mm) behind
+    the goal line and ``DUMMY_REST_SIDE_MM`` (85 mm) from the goal centre,
+    on the side that keeps the two dummies symmetric when the picture is
+    turned round (home toward increasing Y, away toward decreasing Y).
+
+    Args:
+        team: ``HOME`` or ``AWAY``.
+
+    Returns:
+        Vector2: The normalized resting position (X outside 0 to 1).
+    """
+    if team == HOME:
+        x_mm, y_mm = -DUMMY_REST_DEPTH_MM, PITCH_WIDTH_MM / 2.0 + DUMMY_REST_SIDE_MM
+    else:
+        x_mm = PITCH_LENGTH_MM + DUMMY_REST_DEPTH_MM
+        y_mm = PITCH_WIDTH_MM / 2.0 - DUMMY_REST_SIDE_MM
+    return Vector2(x_mm / PITCH_LENGTH_MM, y_mm / PITCH_WIDTH_MM)
+
+
+def dummy_view_positions(match: Match) -> dict[str, Vector2]:
+    """Return where to draw each team's dummy goalkeeper off the board.
+
+    A dummy on the board (making its flick) is drawn with the other pieces
+    and is left out here. One sliding in or out is drawn part way between
+    its resting place and its spot in the net; otherwise it is at rest.
+
+    Args:
+        match: The match.
+
+    Returns:
+        dict[str, Vector2]: Engine positions by team.
+    """
+    on_board = {
+        body.team
+        for body in match.world.pieces
+        if body.kind == DUMMY_GOALKEEPER_KIND
+    }
+    slide = match.controller.dummy_slide
+    positions: dict[str, Vector2] = {}
+    for team in (HOME, AWAY):
+        if team in on_board:
+            continue
+        rest = dummy_rest_position(team)
+        if slide is not None and slide.team == team:
+            start, end = (
+                (rest, slide.spot) if slide.phase == "in" else (slide.spot, rest)
+            )
+            f = slide.fraction
+            positions[team] = Vector2(
+                start.x + (end.x - start.x) * f, start.y + (end.y - start.y) * f
+            )
+        else:
+            positions[team] = rest
+    return positions
 
 
 def view_position(position: Vector2, home_attacks_right: bool) -> Vector2:
@@ -184,6 +256,8 @@ def event_message(event: MatchEvent, match: Match) -> str | None:
         )
     if turn.kind == "block_illegal":
         return f"Illegal block by {TEAM_NAMES[turn.team]} - undone"
+    if turn.kind in ("goalkeeper_knock", "dummy_flick"):
+        return PLAY_OUT_MESSAGE.format(team=TEAM_NAMES[turn.team])
     return None
 
 
@@ -563,8 +637,53 @@ def _draw_piece(
             surface, ACTIVE_RING_COLOR, center, outer + max(2, round(3 * scale)),
             max(1, round(1.5 * scale)),
         )
+    if piece.kind == DUMMY_GOALKEEPER_KIND:
+        _draw_dummy_ring(surface, center, outer, scale)
     pygame.draw.circle(surface, border, center, outer)
     pygame.draw.circle(surface, fill, center, inner)
+
+
+def _draw_dummy_ring(
+    surface: pygame.Surface,
+    center: tuple[int, int],
+    outer: int,
+    scale: float,
+) -> None:
+    """Draw the thin ring that marks a dummy goalkeeper.
+
+    Args:
+        surface: The surface to draw on.
+        center: The dummy's screen position.
+        outer: Its disc radius in pixels.
+        scale: Pixels per millimetre.
+    """
+    pygame.draw.circle(
+        surface, DUMMY_RING_COLOR, center, outer + max(2, round(2 * scale)),
+        max(1, round(scale)),
+    )
+
+
+def _draw_resting_dummy(
+    surface: pygame.Surface,
+    field: pygame.Rect,
+    team: str,
+    position: Vector2,
+    home_attacks_right: bool,
+) -> None:
+    """Draw a dummy goalkeeper off the board: resting or sliding (Q75).
+
+    Args:
+        surface: The surface to draw on.
+        field: Screen rectangle of the playing area.
+        team: The dummy's team.
+        position: Its engine position.
+        home_attacks_right: Whether home attacks the right-hand goal now.
+    """
+    dummy = Body(
+        f"{team}-dummy-view", position, PIECE_DIAMETER_MM / 2.0, 1.0,
+        team=team, kind=DUMMY_GOALKEEPER_KIND,
+    )
+    _draw_piece(surface, field, dummy, home_attacks_right, False)
 
 
 def _draw_goalkeeper(
@@ -643,6 +762,8 @@ def draw_match(
     field = draw_pitch(surface)
     right = match.home_attacks_right
     active_id = None if match.finished else match.controller.active_piece_id
+    for team, position in dummy_view_positions(match).items():
+        _draw_resting_dummy(surface, field, team, position, right)
     for piece in match.world.pieces:
         _draw_piece(surface, field, piece, right, piece.body_id == active_id)
     _draw_ball(surface, field, match.world.ball.position, right)

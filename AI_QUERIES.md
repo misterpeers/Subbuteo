@@ -98,7 +98,8 @@ you. The last column says what is waiting on each one.
 | Q72 | The support preference did not help: keep it on? | Answered: A, switched off, code kept | Traits (T9) |
 | Q73 | Ball resting on the goal line in the goal mouth: both teams stuck | Answered: A, with the real goalkeeper; details in Q75 | Q75 |
 | Q74 | Move tuning to 11-a-side (10 outfield pieces)? | Answered: A, 5-a-side now, 11-a-side later | Later 11-a-side step |
-| Q75 | How the goalkeeper plays a ball stuck at its goal line | Answered: C with A; dummy rests beside the goal (look A); planned, not built | Build when you say |
+| Q75 | How the goalkeeper plays a ball stuck at its goal line | Answered: C with A; dummy rests beside the goal (look A); built 2026-12-09 | Nothing |
+| Q76 | Play-out: try the dummy when no knock keeps the ball? | Answered: A; built 2026-12-09 | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q70 (for later league work,
@@ -2270,6 +2271,37 @@ tuning must work for; Q72 and Q73 apply either way.
 
 > **AI note (2026-12-08):** Recorded: tuning stays at 5-a-side;
 > 11-a-side is a later step and the target the tuning should work for.
+
+### Q76 — Play-out: try the dummy when no knock keeps the ball? (follow-up to Q75)
+
+The goalkeeper play-out was built on 2026-12-09. As the rules say, the
+dummy goalkeeper is used only when the keeper **cannot reach** the ball:
+if any sideways knock touches the ball legally, the keeper knocks it,
+even when every knock loses the ball.
+
+Seen in the match harness (seed 6, 01:25): the keeper's knock was legal
+but sent the ball along the goal line inside the goal-area span, which
+passes possession to the other team. A dummy flick out toward the pitch
+might have kept it. (Before the play-out the team would have made a stuck
+move and lost the ball anyway, so nothing got worse.) Play-outs are rare:
+2 in 20 matches.
+
+- **A.** Try the dummy flicks too when no knock keeps the ball, and play
+  whichever keeps it (a knock still first if it does). Costs up to about
+  36 more simulations in those cases.
+- **B.** Keep the rule as built: the dummy only when no knock is legal.
+
+Suggested default: **A**. The rules' "Dummy goalkeeper flick" line would
+change to "when no knock can play the ball out and keep it".
+
+**Your response: A**
+
+> **AI note (2026-12-09):** Recorded and built: when no knock keeps the
+> ball, the dummy flicks are tried too and the best one that keeps it is
+> played; a knock that keeps the ball still comes first, and if nothing
+> keeps it the keeper's legal knock is played. The rules' "Dummy
+> goalkeeper flick" line ("when the goalkeeper cannot reach the ball")
+> should change when you ask.
 
 ## Player traits (later stage)
 

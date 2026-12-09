@@ -18,6 +18,7 @@ GOALKEEPER_WIDTH_MM = 21.0
 GOALKEEPER_DEPTH_MM = 8.0
 GOALKEEPER_LINE_OFFSET_MM = 22.0
 GOALKEEPER_MASS = 30.0
+DUMMY_GOALKEEPER_KIND = "dummy_goalkeeper"
 WALL_RESTITUTION = 0.65
 PIECE_RESTITUTION = 0.6
 NET_RESTITUTION = 0.3
@@ -125,6 +126,11 @@ class Body:
     ``half_width_mm`` (across it, Y) give its half-extents, and
     ``radius_mm`` is then its bounding radius, used only for quick
     rejection and the field boundaries.
+
+    A body that is not ``movable`` but has a velocity slides kinematically
+    (a goalkeeper's knock along its rod, Q75): it moves at that velocity
+    with no friction, is never pushed, and stops when its Y reaches
+    ``slide_stop_y``.
     """
 
     body_id: str
@@ -138,6 +144,7 @@ class Body:
     friction_mm_s2: float = PIECE_FRICTION_MM_S2
     half_length_mm: float | None = None
     half_width_mm: float | None = None
+    slide_stop_y: float | None = None
 
     @property
     def is_rectangle(self) -> bool:
@@ -192,6 +199,18 @@ def goalkeeper_body(team: str, y: float = 0.5) -> Body:
         half_length_mm=half_length,
         half_width_mm=half_width,
     )
+
+
+def dummy_goalkeeper_id(team: str) -> str:
+    """Return the body id of a team's dummy goalkeeper.
+
+    Args:
+        team: ``HOME`` or ``AWAY``.
+
+    Returns:
+        str: ``"<team>-dummy-goalkeeper"``.
+    """
+    return f"{team}-dummy-goalkeeper"
 
 
 def _rectangle_contact(
@@ -552,6 +571,83 @@ class PhysicsWorld:
         )
         return True
 
+    def start_goalkeeper_knock(
+        self,
+        keeper_id: str,
+        velocity_y_mm_s: float,
+        stop_y: float,
+    ) -> None:
+        """Start a goalkeeper's sideways knock along its rod (Q75).
+
+        The keeper slides kinematically across the pitch at the given speed
+        until its centre reaches ``stop_y``; a ball it meets rebounds with
+        the keeper's speed added. Like a flick, the move belongs to the
+        keeper's team: it takes possession and records the ball's start
+        position for the goal rules.
+
+        Args:
+            keeper_id: The goalkeeper.
+            velocity_y_mm_s: Speed across the pitch, signed (mm/s).
+            stop_y: Normalized Y where the slide stops.
+
+        Raises:
+            ValueError: If the body is unknown or not a goalkeeper.
+        """
+        keeper = next(
+            (body for body in self.pieces if body.body_id == keeper_id),
+            None,
+        )
+        if keeper is None or keeper.kind != "goalkeeper":
+            raise ValueError(f"Not a goalkeeper: {keeper_id}")
+        keeper.velocity = Vector2(0.0, velocity_y_mm_s)
+        keeper.slide_stop_y = stop_y
+        self.last_flick_team = keeper.team
+        self._shot_start_x = self.ball.position.x
+        self.possession = keeper.team
+        self.ball_in_net = None
+
+    def add_dummy_goalkeeper(self, team: str, position: Vector2) -> Body:
+        """Put a team's dummy goalkeeper on the board (Q73, Q75).
+
+        The dummy is a circular figure of a field piece's size, the only
+        figure allowed inside its own net. It is flicked like a field piece
+        and removed with ``remove_body`` once play has stopped.
+
+        Args:
+            team: ``HOME`` or ``AWAY``.
+            position: Its normalized position, usually inside its own net.
+
+        Returns:
+            Body: The dummy goalkeeper.
+        """
+        dummy = Body(
+            body_id=dummy_goalkeeper_id(team),
+            position=position,
+            radius_mm=PIECE_RADIUS_MM,
+            mass=22.0,
+            team=team,
+            kind=DUMMY_GOALKEEPER_KIND,
+        )
+        self.pieces.append(dummy)
+        return dummy
+
+    def remove_body(self, body_id: str) -> None:
+        """Take a piece off the board (a dummy goalkeeper after its flick).
+
+        Args:
+            body_id: The piece to remove; an unknown id is ignored.
+        """
+        self.pieces = [body for body in self.pieces if body.body_id != body_id]
+
+    def remove_dummy_goalkeepers(self) -> None:
+        """Take every dummy goalkeeper off the board."""
+        if any(body.kind == DUMMY_GOALKEEPER_KIND for body in self.pieces):
+            self.pieces = [
+                body
+                for body in self.pieces
+                if body.kind != DUMMY_GOALKEEPER_KIND
+            ]
+
     def step(self, elapsed_seconds: float) -> None:
         """Advance the world in small steps and resolve collisions.
 
@@ -594,7 +690,8 @@ class PhysicsWorld:
         """Advance every body by one fixed sub-step and resolve contacts.
 
         Bodies at rest are not moved or slowed, because neither would change
-        them. Ball contacts are recorded in ``last_ball_contacts`` and piece
+        them. A body that is not movable but has a velocity slides
+        kinematically (``_slide_kinematic``). Ball contacts are recorded in ``last_ball_contacts`` and piece
         contacts in ``last_piece_contacts``. Both are also appended to
         ``contact_log`` in order; contacts within the same sub-step that
         involve a defending piece (a team other than the last to flick) are
@@ -609,7 +706,10 @@ class PhysicsWorld:
         ball = self.ball
         for body in (*self.pieces, ball):
             velocity = body.velocity
-            if body.movable and (velocity.x != 0.0 or velocity.y != 0.0):
+            if velocity.x != 0.0 or velocity.y != 0.0:
+                if not body.movable:
+                    self._slide_kinematic(body, elapsed_seconds)
+                    continue
                 body.position = Vector2(
                     body.position.x
                     + body.velocity.x * elapsed_seconds / PITCH_LENGTH_MM,
@@ -648,6 +748,29 @@ class PhysicsWorld:
         for piece in self.pieces:
             self._resolve_field_boundaries(piece)
         self._resolve_ball_boundaries()
+
+    @staticmethod
+    def _slide_kinematic(body: Body, elapsed_seconds: float) -> None:
+        """Move a non-movable body along its slide, without friction.
+
+        It stops, and its velocity becomes zero, when its Y reaches
+        ``slide_stop_y`` (if set).
+
+        Args:
+            body: A goalkeeper making a knock.
+            elapsed_seconds: Length of the sub-step in seconds.
+        """
+        velocity = body.velocity
+        x = body.position.x + velocity.x * elapsed_seconds / PITCH_LENGTH_MM
+        y = body.position.y + velocity.y * elapsed_seconds / PITCH_WIDTH_MM
+        stop = body.slide_stop_y
+        if stop is not None and (
+            (velocity.y > 0.0 and y >= stop) or (velocity.y < 0.0 and y <= stop)
+        ):
+            y = stop
+            body.velocity = Vector2(0.0, 0.0)
+            body.slide_stop_y = None
+        body.position = Vector2(x, y)
 
     def _defending_contact_rank(self, contact: ContactEvent) -> int:
         """Return 0 for a contact involving a defending piece, otherwise 1.
@@ -826,6 +949,9 @@ class PhysicsWorld:
         """Keep a field piece inside the pitch with perimeter rebound."""
         if not body.movable:
             return
+        if body.kind == DUMMY_GOALKEEPER_KIND:
+            self._resolve_dummy_boundaries(body)
+            return
         radius_x = body.radius_mm / PITCH_LENGTH_MM
         radius_y = body.radius_mm / PITCH_WIDTH_MM
         if body.position.x < radius_x:
@@ -834,6 +960,51 @@ class PhysicsWorld:
                 self._reflect_velocity(body, "x", WALL_RESTITUTION)
         elif body.position.x > 1.0 - radius_x:
             body.position = Vector2(1.0 - radius_x, body.position.y)
+            if body.velocity.x > 0:
+                self._reflect_velocity(body, "x", WALL_RESTITUTION)
+        if body.position.y < radius_y:
+            body.position = Vector2(body.position.x, radius_y)
+            if body.velocity.y < 0:
+                self._reflect_velocity(body, "y", WALL_RESTITUTION)
+        elif body.position.y > 1.0 - radius_y:
+            body.position = Vector2(body.position.x, 1.0 - radius_y)
+            if body.velocity.y > 0:
+                self._reflect_velocity(body, "y", WALL_RESTITUTION)
+
+    def _resolve_dummy_boundaries(self, body: Body) -> None:
+        """Keep a dummy goalkeeper on the board or inside its own net.
+
+        The dummy may stand in its own net (Q75): level with its own goal
+        mouth the goal line does not stop it, and the net's sides and back
+        do. Elsewhere it meets the perimeter as a field piece does.
+
+        Args:
+            body: The dummy goalkeeper.
+        """
+        radius_x = body.radius_mm / PITCH_LENGTH_MM
+        radius_y = body.radius_mm / PITCH_WIDTH_MM
+        home = body.team == HOME
+        net_depth = (GOAL_DEPTH_MM - body.radius_mm) / PITCH_LENGTH_MM
+        half_mouth = (GOAL_WIDTH_MM / 2.0 - body.radius_mm) / PITCH_WIDTH_MM
+        in_net = body.position.x < 0.0 if home else body.position.x > 1.0
+        if in_net:
+            if body.position.y < 0.5 - half_mouth:
+                body.position = Vector2(body.position.x, 0.5 - half_mouth)
+                if body.velocity.y < 0:
+                    self._reflect_velocity(body, "y", NET_RESTITUTION)
+            elif body.position.y > 0.5 + half_mouth:
+                body.position = Vector2(body.position.x, 0.5 + half_mouth)
+                if body.velocity.y > 0:
+                    self._reflect_velocity(body, "y", NET_RESTITUTION)
+        in_mouth = abs(body.position.y - 0.5) <= half_mouth
+        lower_x = -net_depth if home and in_mouth else radius_x
+        upper_x = 1.0 + net_depth if not home and in_mouth else 1.0 - radius_x
+        if body.position.x < lower_x:
+            body.position = Vector2(lower_x, body.position.y)
+            if body.velocity.x < 0:
+                self._reflect_velocity(body, "x", WALL_RESTITUTION)
+        elif body.position.x > upper_x:
+            body.position = Vector2(upper_x, body.position.y)
             if body.velocity.x > 0:
                 self._reflect_velocity(body, "x", WALL_RESTITUTION)
         if body.position.y < radius_y:

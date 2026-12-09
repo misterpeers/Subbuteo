@@ -77,6 +77,9 @@ class MatchResultTests(unittest.TestCase):
             "planned_decisions",
             "sampled_decisions",
             "last_resort_decisions",
+            "goalkeeper_decisions",
+            "knocks",
+            "dummy_flicks",
             "blocks",
             "closing_moves",
             "illegal_blocks",
@@ -100,8 +103,13 @@ class MatchResultTests(unittest.TestCase):
             result.planned_decisions
             + result.sampled_decisions
             + result.last_resort_decisions
+            + result.goalkeeper_decisions
             + result.no_move_decisions,
             len(result.decision_seconds),
+        )
+        # A dummy still sliding in when time is up never flicks.
+        self.assertLessEqual(
+            result.knocks + result.dummy_flicks, result.goalkeeper_decisions
         )
         self.assertGreater(result.attacks, 0)
         self.assertGreater(result.flicks, 0)

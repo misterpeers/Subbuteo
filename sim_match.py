@@ -981,6 +981,7 @@ class Match:
             events: The update's event list, extended in place.
         """
         self._scores_at_time_up = None
+        self.world.remove_dummy_goalkeepers()
         if self.half == 1:
             events.append(self._event("half_time", None))
             if self.half_time_break:
@@ -1006,11 +1007,12 @@ class Match:
         self._pending_events = []
 
     def _world_is_settled(self) -> bool:
-        """Return whether the ball and every movable piece have stopped."""
+        """Return whether the ball and every piece have stopped.
+
+        A goalkeeper knocking the ball out (Q75) counts as moving.
+        """
         return self.world.ball.velocity.length == 0.0 and all(
-            piece.velocity.length == 0.0
-            for piece in self.world.pieces
-            if piece.movable
+            piece.velocity.length == 0.0 for piece in self.world.pieces
         )
 
 

@@ -123,6 +123,10 @@ class MatchResult:
         last_resort_decisions: Attacking decisions that played a
             last-resort flick (Q65).
         no_move_decisions: Attacking decisions with no flick at all.
+        goalkeeper_decisions: Attacking decisions in which the goalkeeper
+            played the ball out of its own goal area (Q75).
+        knocks: Goalkeeper play-outs by a sideways knock.
+        dummy_flicks: Goalkeeper play-outs by the dummy goalkeeper's flick.
         decision_seconds: Time taken by each attacking decision.
         block_decision_seconds: Time taken by each defender response.
         blocks: Legal block-flicks that ended across a route.
@@ -155,6 +159,9 @@ class MatchResult:
     saves: dict[str, int]
     run_seconds: float
     event_lines: tuple[str, ...] = ()
+    goalkeeper_decisions: int = 0
+    knocks: int = 0
+    dummy_flicks: int = 0
 
     @property
     def goals(self) -> int:
@@ -329,6 +336,7 @@ def run_match(seed: int, settings: MatchSettings) -> MatchResult:
     ends: Counter[str] = Counter()
     attack_open = False
     flicks = blocks = closing_moves = illegal_blocks = no_moves = 0
+    knocks = dummy_flicks = 0
     goal_index = 0
     pending_closing: bool | None = None
     for event in events:
@@ -349,6 +357,10 @@ def run_match(seed: int, settings: MatchSettings) -> MatchResult:
             turn = event.turn
             if turn.kind == "flick":
                 flicks += 1
+            elif turn.kind == "goalkeeper_knock":
+                knocks += 1
+            elif turn.kind == "dummy_flick":
+                dummy_flicks += 1
             elif turn.kind == "possession_lost" and turn.reason is not None:
                 ends[turn.reason] += 1
                 attack_open = True
@@ -392,6 +404,9 @@ def run_match(seed: int, settings: MatchSettings) -> MatchResult:
         sampled_decisions=stats.sampled,
         last_resort_decisions=stats.last_resort,
         no_move_decisions=stats.none,
+        goalkeeper_decisions=stats.goalkeeper,
+        knocks=knocks,
+        dummy_flicks=dummy_flicks,
         decision_seconds=tuple(stats.durations_seconds),
         block_decision_seconds=tuple(block_stats.durations_seconds),
         blocks=blocks,
@@ -530,8 +545,11 @@ def format_summary(summary: HarnessSummary) -> str:
         f"Decisions: {len(decisions)} (planned "
         f"{summary.total('planned_decisions')}, sampled fallback "
         f"{summary.total('sampled_decisions')}, last resort "
-        f"{summary.total('last_resort_decisions')}, no move "
+        f"{summary.total('last_resort_decisions')}, goalkeeper play-out "
+        f"{summary.total('goalkeeper_decisions')}, no move "
         f"{summary.total('no_move_decisions')})",
+        f"Goalkeeper play-outs: {summary.total('knocks')} knocks, "
+        f"{summary.total('dummy_flicks')} dummy goalkeeper flicks",
         f"Defender responses: {responses} (blocks {summary.total('blocks')}, "
         f"closing in {summary.total('closing_moves')}, illegal "
         f"{summary.total('illegal_blocks')}, no move "

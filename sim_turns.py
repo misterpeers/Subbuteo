@@ -22,6 +22,15 @@ along its rod (``plan_goalkeeper_move``) at ``GOALKEEPER_SPEED_MM_S``; the
 next attacking flick waits for it. A ball touching the opposing goalkeeper
 is a save: possession is lost with reason ``save``.
 
+Goalkeeper play-out (Q73, Q75): when the attacker has no flick that can
+touch the ball legally and the ball is at rest in its own goal area, its
+goalkeeper plays the ball out instead of the stuck move
+(``plan_goalkeeper_play_out``): a sideways knock along its rod, or a flick
+by the dummy goalkeeper from the net. The dummy slides in from beside the
+goal for ``DUMMY_SLIDE_SECONDS`` (on the clock) before its flick, and is
+taken off once play stops. The move counts as a goalkeeper touch and the
+team keeps the ball, subject to the usual rulings once it settles.
+
 Background planning (step 5.4): with ``background_planning`` set, each
 decision (the attacking flick, with the stuck attacker's move if needed, and
 the defender's block-flick) is planned on a copy of the settled board in a
@@ -63,6 +72,7 @@ from sim_ai_defence import (
     plan_stuck_attacker_move,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
+from sim_ai_play_out import PlayOutPlan, plan_goalkeeper_play_out
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     PASS_MOVEMENT_THRESHOLD_MM,
@@ -72,6 +82,7 @@ from sim_ai_verify import (
 )
 from sim_fouls import FoulTracker
 from sim_physics import (
+    DUMMY_GOALKEEPER_KIND,
     HOME,
     Body,
     PhysicsWorld,
@@ -89,6 +100,7 @@ from sim_variation import (
 )
 
 DEFAULT_FLICK_DELAY_SECONDS = 1.0
+DUMMY_SLIDE_SECONDS = 0.5
 RESPONSE_WINDOW_SECONDS = 0.10
 MAX_CONSECUTIVE_TOUCHES = 3
 
@@ -104,6 +116,8 @@ TurnEventKind = Literal[
     "block_none",
     "stuck_move",
     "goalkeeper_move",
+    "goalkeeper_knock",
+    "dummy_flick",
 ]
 PossessionLossReason = Literal[
     "missed_flick",
@@ -142,6 +156,9 @@ class TurnEvent:
             events.
         goalkeeper: The goalkeeper's slide, for ``goalkeeper_move`` events
             (team: the defending team).
+        play_out: The goalkeeper's play-out, for ``goalkeeper_knock`` and
+            ``dummy_flick`` events (team: the team playing the ball out;
+            piece: the keeper or the dummy).
         error: The flick error applied, for ``flick``, ``block_flick`` and
             ``stuck_move`` events when flick variation is on; ``None``
             otherwise.
@@ -158,6 +175,26 @@ class TurnEvent:
     block: BlockPlan | None = None
     goalkeeper: GoalkeeperMove | None = None
     error: FlickError | None = None
+    play_out: PlayOutPlan | None = None
+
+
+@dataclass(frozen=True)
+class DummySlide:
+    """Where a dummy goalkeeper is sliding, for a view to draw (Q75).
+
+    Attributes:
+        team: The dummy's team.
+        spot: Its spot in the net (sliding in) or where it stopped (sliding
+            back out).
+        phase: ``"in"`` (from its resting place beside the goal to
+            ``spot``) or ``"out"`` (from ``spot`` back to rest).
+        fraction: How far through the slide, 0.0 to 1.0.
+    """
+
+    team: str
+    spot: Vector2
+    phase: Literal["in", "out"]
+    fraction: float
 
 
 @dataclass
@@ -192,12 +229,16 @@ class _AttackDecision:
             attacker's block-flick style move (``None`` if it has none).
         stuck_planned: Whether ``stuck_move`` was planned with the decision
             (background planning); otherwise the controller plans it itself.
+        play_out: When no flick exists, the defence is active and the ball
+            rests in the team's own goal area, the goalkeeper's play-out
+            (Q75); it replaces the stuck move.
     """
 
     plan: FlickPlan | None
     source: str
     stuck_move: BlockPlan | None = None
     stuck_planned: bool = False
+    play_out: PlayOutPlan | None = None
 
 
 def _decide_attack(
@@ -229,7 +270,8 @@ def _decide_attack(
             no flick exists.
         last_resort: Whether, when no verified flick keeps the ball, to look
             for a last-resort flick that still touches it legally (Q65; on
-            when the defence is active).
+            when the defence is active). With it on, when no flick at all
+            exists, the goalkeeper's play-out is looked for too (Q75).
 
     Returns:
         _AttackDecision: The flick, its source, and the stuck move if planned.
@@ -275,6 +317,10 @@ def _decide_attack(
         )
     if plan is not None and plan.flicking_piece_id is not None:
         return _AttackDecision(plan, source)
+    if last_resort:
+        play_out = plan_goalkeeper_play_out(world, team)
+        if play_out is not None:
+            return _AttackDecision(plan, "goalkeeper", play_out=play_out)
     if not plan_stuck_move:
         return _AttackDecision(plan, source)
     move = plan_stuck_attacker_move(world, team, opposing_team(team))
@@ -308,6 +354,8 @@ class DecisionStats:
         none: Decisions that found no usable flick.
         last_resort: Decisions that played a last-resort flick (Q65): no
             flick kept the ball, so one that touches it legally was used.
+        goalkeeper: Decisions in which the goalkeeper played the ball out
+            of its own goal area (Q75).
     """
 
     durations_seconds: list[float] = field(default_factory=list)
@@ -315,6 +363,7 @@ class DecisionStats:
     sampled: int = 0
     none: int = 0
     last_resort: int = 0
+    goalkeeper: int = 0
 
     @property
     def decisions(self) -> int:
@@ -326,8 +375,8 @@ class DecisionStats:
 
         Args:
             duration_seconds: How long the decision took.
-            source: ``"planned"``, ``"sampled"``, ``"last_resort"`` or
-                ``"none"``.
+            source: ``"planned"``, ``"sampled"``, ``"last_resort"``,
+                ``"goalkeeper"`` or ``"none"``.
 
         Raises:
             ValueError: If the source is not recognised.
@@ -340,6 +389,8 @@ class DecisionStats:
             self.none += 1
         elif source == "last_resort":
             self.last_resort += 1
+        elif source == "goalkeeper":
+            self.goalkeeper += 1
         else:
             raise ValueError(f"Unknown decision source: {source}")
         self.durations_seconds.append(duration_seconds)
@@ -477,6 +528,23 @@ class TurnController:
         return self._keeper_slide is not None
 
     @property
+    def dummy_slide(self) -> DummySlide | None:
+        """Return the dummy goalkeeper's slide in or out, if one is under way.
+
+        Drawing only: while it slides in the dummy is not yet on the board,
+        and while it slides out it has been taken off.
+
+        Returns:
+            DummySlide | None: The slide, or ``None``.
+        """
+        slide = self._dummy_slide
+        if slide is None:
+            return None
+        team, spot, phase, remaining = slide
+        fraction = 1.0 - remaining / DUMMY_SLIDE_SECONDS
+        return DummySlide(team, spot, phase, min(1.0, max(0.0, fraction)))
+
+    @property
     def planning(self) -> bool:
         """Return whether a decision is being planned in the background.
 
@@ -557,6 +625,7 @@ class TurnController:
             attack_direction(attacking_team)
             self.attacking_team = attacking_team
         self._drop_planning()
+        self.world.remove_dummy_goalkeepers()
         self.outcome: TurnEvent | None = None
         self.flicks_taken = 0
         self.touch_counts: dict[str, int] = {
@@ -585,6 +654,10 @@ class TurnController:
         self._keeper_slide: tuple[GoalkeeperMove, float] | None = None
         self._first_opponent_id: str | None = None
         self.ball_stops: list[Vector2] = []
+        self._dummy_due: PlayOutPlan | None = None
+        self._dummy_slide: (
+            tuple[str, Vector2, Literal["in", "out"], float] | None
+        ) = None
 
     def update(
         self,
@@ -606,6 +679,7 @@ class TurnController:
 
         self.world.step(elapsed_seconds)
         self._advance_keeper(elapsed_seconds)
+        self._advance_dummy_slide(elapsed_seconds)
         if self._fouls is not None:
             self._fouls.observe(self.world)
         block = self._block
@@ -634,6 +708,7 @@ class TurnController:
         completed_piece_id = self._pending_piece_id
         if completed_piece_id is not None:
             self._pending_piece_id = None
+            self._take_off_dummy(completed_piece_id)
             self._delay_remaining = self.flick_delay_seconds
             foul = (
                 self._fouls.ruling(self.world)
@@ -692,6 +767,14 @@ class TurnController:
                 return events
             self._planning = None
             job.finish(job.future.result(), perf_counter() - job.started, events)
+            return events
+
+        if self._dummy_due is not None:
+            if self._dummy_slide is not None:
+                return events
+            plan = self._dummy_due
+            self._dummy_due = None
+            self._launch_play_out(plan, events)
             return events
 
         if self._delay_remaining > 0.0:
@@ -825,7 +908,7 @@ class TurnController:
             distance_between_mm(piece.position, self.world.ball.position)
         )
         spot, strength, error = self._vary(
-            piece, plan.spot, plan.strength, max(cap, plan.strength)
+            piece.position, plan.spot, plan.strength, max(cap, plan.strength)
         )
         apply_block_flick(
             self.world, replace(plan, spot=spot, strength=strength)
@@ -953,9 +1036,116 @@ class TurnController:
             None if travelled >= move.distance_mm else (move, travelled)
         )
 
+    def _start_play_out(self, plan: PlayOutPlan, events: list[TurnEvent]) -> None:
+        """Start the goalkeeper's play-out (Q75).
+
+        A knock starts at once. The dummy first slides in from its resting
+        place beside the goal (``DUMMY_SLIDE_SECONDS``); its flick follows.
+
+        Args:
+            plan: The play-out.
+            events: The update's event list, extended in place.
+        """
+        if plan.kind == "dummy":
+            self._dummy_due = plan
+            self._dummy_slide = (plan.team, plan.start, "in", DUMMY_SLIDE_SECONDS)
+            return
+        self._launch_play_out(plan, events)
+
+    def _launch_play_out(self, plan: PlayOutPlan, events: list[TurnEvent]) -> None:
+        """Apply the knock or the dummy's flick and track it as a flick.
+
+        The move is ruled like an attacking flick once it settles (missed
+        ball, fouls, opponent contact, goal-line transfer). It counts as a
+        touch by the goalkeeper (Q4), resets the previous piece's count on
+        contact, and the keeper becomes the active piece. The dummy flick
+        gets the flick error; the knock is exact (it is on a rod).
+
+        Args:
+            plan: The play-out.
+            events: The update's event list, extended in place.
+        """
+        error = None
+        if plan.kind == "knock":
+            self.world.start_goalkeeper_knock(
+                plan.keeper_id, plan.speed_mm_s, plan.target.y
+            )
+            kind: TurnEventKind = "goalkeeper_knock"
+        else:
+            self.world.add_dummy_goalkeeper(plan.team, plan.start)
+            target, strength, error = self._vary(
+                plan.start, plan.target, plan.strength
+            )
+            flick_toward_target(self.world, plan.piece_id, target, strength)
+            kind = "dummy_flick"
+        previous_piece_id = self.active_piece_id
+        self._pending_touch_reset_piece_id = (
+            previous_piece_id
+            if previous_piece_id is not None
+            and previous_piece_id != plan.keeper_id
+            else None
+        )
+        self.active_piece_id = plan.keeper_id
+        self.flicks_taken += 1
+        self.touch_counts[plan.keeper_id] = (
+            self.touch_counts.get(plan.keeper_id, 0) + 1
+        )
+        self._opponent_contact = False
+        self._first_opponent_id = None
+        self._pending_piece_id = plan.piece_id
+        self._pending_contacted = False
+        self._pending_ball_start = self.world.ball.position
+        self._pending_pass_received_by = None
+        self._fouls = FoulTracker(self.world, plan.piece_id)
+        events.append(
+            TurnEvent(
+                kind,
+                self.attacking_team,
+                piece_id=plan.piece_id,
+                error=error,
+                play_out=plan,
+            )
+        )
+
+    def _take_off_dummy(self, piece_id: str) -> None:
+        """Take the dummy goalkeeper off once its flick has settled.
+
+        It slides back to its resting place beside the goal (drawing only).
+
+        Args:
+            piece_id: The piece whose move has just settled.
+        """
+        dummy = next(
+            (
+                body
+                for body in self.world.pieces
+                if body.body_id == piece_id and body.kind == DUMMY_GOALKEEPER_KIND
+            ),
+            None,
+        )
+        if dummy is None or dummy.team is None:
+            return
+        self.world.remove_body(piece_id)
+        self._dummy_slide = (dummy.team, dummy.position, "out", DUMMY_SLIDE_SECONDS)
+
+    def _advance_dummy_slide(self, elapsed_seconds: float) -> None:
+        """Count down the dummy goalkeeper's slide in or out.
+
+        Args:
+            elapsed_seconds: Time passed in this update.
+        """
+        slide = self._dummy_slide
+        if slide is None:
+            return
+        team, spot, phase, remaining = slide
+        remaining -= elapsed_seconds
+        self._dummy_slide = (
+            None if remaining <= 0.0 else (team, spot, phase, remaining)
+        )
+
     def _vary(
         self,
-        piece: Body,
+        origin: Vector2,
         target: Vector2,
         strength: float,
         max_strength: float = 1.0,
@@ -966,7 +1156,7 @@ class TurnController:
         sequence of draws follows the sequence of flicks.
 
         Args:
-            piece: The flicking piece.
+            origin: The flicking piece's position.
             target: The planned target.
             strength: The planned strength.
             max_strength: The highest strength allowed (a block-flick's
@@ -983,7 +1173,7 @@ class TurnController:
         if error == NO_ERROR:
             return target, strength, error
         varied_target, varied_strength = apply_flick_error(
-            piece.position, target, strength, error, max_strength
+            origin, target, strength, error, max_strength
         )
         return varied_target, varied_strength, error
 
@@ -1029,11 +1219,13 @@ class TurnController:
                     break
 
     def _world_is_settled(self) -> bool:
-        """Return whether every movable piece and the ball have stopped."""
+        """Return whether the ball and every piece have stopped.
+
+        A goalkeeper making a knock (Q75) moves too; other goalkeepers never
+        have a velocity.
+        """
         return self.world.ball.velocity.length == 0.0 and all(
-            piece.velocity.length == 0.0
-            for piece in self.world.pieces
-            if piece.movable
+            piece.velocity.length == 0.0 for piece in self.world.pieces
         )
 
     def _body(self, body_id: str) -> Body:
@@ -1058,8 +1250,10 @@ class TurnController:
             self.outcome = event
             return
         flicks_taken = self.flicks_taken
+        dummy_slide = self._dummy_slide
         self.reset(opposing_team(self.attacking_team))
         self.flicks_taken = flicks_taken
+        self._dummy_slide = dummy_slide
         self._delay_remaining = self.flick_delay_seconds
 
     def _launch_next_flick(
@@ -1124,10 +1318,14 @@ class TurnController:
         """
         plan = decision.plan
         usable = plan is not None and plan.flicking_piece_id is not None
+        play_out = None if usable else decision.play_out
         self.decision_stats.record(
             duration_seconds,
-            decision.source if usable else "none",
+            decision.source if usable or play_out is not None else "none",
         )
+        if play_out is not None:
+            self._start_play_out(play_out, events)
+            return
         if plan is None or plan.flicking_piece_id is None:
             if self._defence_active():
                 if decision.stuck_planned:
@@ -1150,7 +1348,7 @@ class TurnController:
         self.active_piece_id = piece.body_id
 
         target, strength, error = self._vary(
-            piece, plan.piece_target, plan.strength
+            piece.position, plan.piece_target, plan.strength
         )
         if not flick_toward_target(
             self.world,

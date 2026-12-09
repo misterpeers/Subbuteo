@@ -605,13 +605,15 @@ The figures are provisional, to tune in testing.
   possession has no flick that can legally touch the ball (it would
   otherwise make a stuck move) and the ball is at rest inside its own
   goal area, including a ball resting across the goal line in the goal
-  mouth, its goalkeeper plays the ball out instead:
+  mouth or inside the net, its goalkeeper plays the ball out instead:
   - **Sideways knock:** when the ball is level with the goalkeeper, the
     goalkeeper slides along its rod into the side of the ball and knocks
     it away, at its normal 300 mm/s first and faster only if that cannot
-    play it out. It stays on its rod and within the posts.
-  - **Dummy goalkeeper flick:** when the goalkeeper cannot reach the
-    ball (for example a ball between the goalkeeper and its goal line),
+    play it out (leave the goal area with the team keeping the ball).
+    It stays on its rod and within the posts.
+  - **Dummy goalkeeper flick:** when no knock keeps the ball, for
+    example when the goalkeeper cannot reach it (a ball between the
+    goalkeeper and its goal line), or every knock would hand it over,
     the team's **dummy goalkeeper**, a separate circular figure, as on a
     real table, is placed in the net directly behind the ball and flicks
     it out of the goal mouth toward the pitch, at up to full strength
@@ -619,10 +621,15 @@ The figures are provisional, to tune in testing.
     It is the only figure allowed inside its own net, it may touch only
     the ball, and it is removed once everything has stopped. Like any
     flick it has the normal flick error.
-  - Either move must touch the ball, must touch no other piece first and
-    must not put the ball into the team's own goal. It counts as a
-    goalkeeper touch, and the team keeps possession; its field pieces
-    then play on. If no such move exists, the team makes its stuck move.
+  - Either move must touch the ball, must touch no other piece and must
+    not put the ball into the team's own goal. A move that keeps the ball
+    is preferred: a knock first, then a dummy flick. If neither keeps it,
+    a legal knock is played if there is one, otherwise a legal dummy
+    flick. It counts as a goalkeeper touch, and the team keeps
+    possession; its field pieces then play on. Once it has stopped, it
+    is ruled like any flick (for example, a ball that then touches an
+    opposing piece or the goal line inside the goal-area span changes
+    possession). If no legal move exists, the team makes its stuck move.
   - The goalkeeper's normal positioning (below) is unchanged.
 - **How it moves:** It slides sideways only, along its rod, with its
   center 22 mm from its goal line. Like a figure on a rod, it stops at
@@ -786,7 +793,11 @@ turn controller.
   Contacts are recorded in the order they happen, by sub-step, with a
   defending piece's touch first within a sub-step (see "Engine state
   cycle"). The board can be saved and put back, which is how an illegal
-  block-flick is undone.
+  block-flick is undone. For the goalkeeper's play-out, the goalkeeper
+  can slide along its rod at a set speed into the ball (it is still
+  never pushed; the ball rebounds with the keeper's speed added), and a
+  team's dummy goalkeeper can be put on the board as a circular figure
+  that may stand only in its own net, then taken off again.
 - **Attack direction:** The home team attacks toward increasing X and the away
   team toward decreasing X. The planner accepts an attack direction and mirrors
   its calculations, so both teams get identical plans for mirrored positions.
@@ -892,6 +903,23 @@ turn controller.
   the attacker move one piece across the opponent's nearest route to the
   ball under the same cap and legality rules, and possession then
   changes. If no such move exists either, possession changes at once.
+- **Goalkeeper playing the ball out:** Built as described under
+  "Goalkeeper": when the team would otherwise make its stuck move and
+  the ball is at rest in its own goal area (240 × 60 mm, the goal mouth
+  or the net), the keeper's knocks (toward the ball's side, to the post,
+  at 300, 600 and 900 mm/s, only where its sweep can meet the ball) and
+  then the dummy's flicks (aimed from straight out to 60 degrees either
+  side, every 15 degrees, at 30%, 50%, 70% and full strength, the dummy
+  2 mm behind the ball on the aim line with its whole base inside the
+  net) are simulated, up to 40 in all, and chosen as described there;
+  among moves of the same kind, one that leaves a field piece a clear
+  next contact, then the ball out of the goal area, then nearer a
+  teammate, ranks first. The dummy slides in from beside the goal for
+  half a second on the match clock before its flick, and is taken off
+  once play has stopped. Measured in 20 seeded matches: 2 play-outs,
+  one dummy flick that kept the ball and one knock that handed it over
+  (the ball was wide of the goal mouth, and no move kept it). Finding a
+  play-out can take a second or more, but it is rare.
 - **Flick accuracy:** Built as described under "Flick accuracy": a
   bell-shaped error, at most 1 degree of aim and 3% of strength, drawn
   from a seeded generator for each real flick as it is applied (so
@@ -909,8 +937,8 @@ turn controller.
   told the taker, and only that piece may play the first flick. It can end the sequence on a
   loss (training) or hand the attack to the other team (match). It records
   how long each decision took (attacker and defender separately) and
-  whether it used a planner candidate, a sampled fallback or a
-  last-resort flick.
+  whether it used a planner candidate, a sampled fallback, a
+  last-resort flick or a goalkeeper play-out.
 - **Scenario harness:** Seeded random attacking scenarios run headlessly to
   report goal rate, flicks per goal, outcome counts, decision statistics and
   reproducible failing seeds. Reference result, 100 seeds with three pieces:
@@ -969,17 +997,17 @@ turn controller.
   goals as played and scaled to 30 minutes, attacks and how each
   ended (goal, own goal, save, blocked by a defender, missed flick,
   each foul, stuck, failed kick-off, goal-line transfer, time up),
-  defender responses, saves by each goalkeeper, decision times and run
-  time. Chosen seeds can be replayed with their events listed, and
+  defender responses, saves by each goalkeeper, goalkeeper play-outs
+  (knocks and dummy flicks), decision times and run time. Chosen seeds can be replayed with their events listed, and
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
   matches from seed 0 with 2-minute halves (4 minutes each): 16 goals
   (0 to 3 a match, 1 of them an own goal), about 12 per 30 minutes;
-  135 attacks, ending blocked by a defender 18% of the time, stuck 16%,
-  time up 15%, a save 14%, a goal 12%, a goal-line transfer 11%, a
-  missed flick 11% and a foul 3%; no short kick-off and no illegal
-  block-flick. Twenty other seeds gave about 17 goals per 30 minutes,
+  137 attacks, ending blocked by a defender 17% of the time, stuck 16%,
+  a save 15%, time up 15%, a goal-line transfer 12%, a goal 11% (plus
+  an own goal), a missed flick 11% and a foul 4%; two goalkeeper play-outs; no short
+  kick-off and no illegal block-flick. Twenty other seeds gave about 17 goals per 30 minutes,
   so ten short matches are only a rough guide. Own goals fell from 12
   to 1 in 30 matches once the attacker stopped accepting flicks that
   its own simulation showed going into its own goal.
@@ -992,10 +1020,13 @@ turn controller.
   minutes (default 2); the full match keeps its 15-minute halves. There
   is no coin toss: home kicks off attacking left to right. The view shows
   the pieces in team colours (with a ring on the piece to play), the
-  goalkeepers as rectangles in the same colours, the
+  goalkeepers as rectangles in the same colours, each team's dummy
+  goalkeeper resting in the frame beside its own goal (sliding into the
+  net and back when it plays the ball out), the
   ball, the score bug, the timer counting up through the match, the
   period, and a message line for kick-offs, goals, time up, half time,
-  full time, possession changes (including saves) and fouls. In the second half the
+  full time, possession changes (including saves), fouls and the
+  goalkeeper playing the ball out. In the second half the
   picture is turned round, as if seen from the other side of the table.
   The match can be paused, restarted, or left for the setup screen. At
   half time it stops with a HALF TIME panel showing the score; CONTINUE
@@ -1020,13 +1051,6 @@ turn controller.
 
 ### Not yet implemented
 
-- **Goalkeeper playing the ball out of its own goal area** (decided
-  2026-12-08, see [Goalkeeper](#goalkeeper)): the sideways knock, the
-  dummy goalkeeper flick and the dummy drawn beside each goal are not
-  built yet. Until then a team with the ball at rest in its own goal
-  area and no legal flick makes its stuck move; once in 40 test matches
-  this left both teams stuck in turn for about 20 seconds, with the ball
-  across one goal line in the goal mouth.
 - **Spin and curl, and exact time-of-contact ordering within a physics
   sub-step.**
 - **Player traits:** Both AI players are equal. Per-player traits (for
