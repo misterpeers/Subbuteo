@@ -939,8 +939,9 @@ class Match:
 
         No new flick or block-flick starts. The scores are held as they are
         now, so a ball that goes in while play runs out does not count. A
-        goal restart still waiting is dropped. If nothing is moving, the
-        half ends at once.
+        goal restart still waiting is dropped, and so is a dummy goalkeeper
+        flick whose dummy is still sliding in (it slides back to rest). If
+        nothing is moving, the half ends at once.
 
         Args:
             events: The update's event list, extended in place.
@@ -950,24 +951,35 @@ class Match:
         self._scores_at_time_up = (self.world.home_score, self.world.away_score)
         self.phase = "time_up"
         events.append(self._event("time_up", None))
-        if self._world_is_settled():
+        self.controller.abandon_play_out()
+        if self._run_out_finished():
             self._end_half(events)
 
     def _play_out(self, elapsed_seconds: float, events: list[MatchEvent]) -> None:
         """Step the world after time is up, until everything has stopped.
 
         The clock does not move. Any goal the physics records is taken off
-        again, because it happened after time was up.
+        again, because it happened after time was up. A dummy goalkeeper
+        sliding back to rest finishes its slide before the half ends.
 
         Args:
             elapsed_seconds: Simulated time to step.
             events: The update's event list, extended in place.
         """
         self.world.step(elapsed_seconds)
+        self.controller.advance_dummy_slide(elapsed_seconds)
         assert self._scores_at_time_up is not None
         self.world.home_score, self.world.away_score = self._scores_at_time_up
-        if self._world_is_settled():
+        if self._run_out_finished():
             self._end_half(events)
+
+    def _run_out_finished(self) -> bool:
+        """Return whether play has run out after time up.
+
+        Everything on the board has stopped and no dummy goalkeeper is
+        still sliding in or out beside its goal.
+        """
+        return self._world_is_settled() and self.controller.dummy_slide is None
 
     def _end_half(self, events: list[MatchEvent]) -> None:
         """End a half once play has run out: half time, or full time.

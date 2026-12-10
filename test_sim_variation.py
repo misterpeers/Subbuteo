@@ -70,9 +70,9 @@ class FlickVariationSettingsTests(unittest.TestCase):
     """The variation settings and the drawn errors."""
 
     def test_defaults_are_the_equal_player_figures(self) -> None:
-        """Q61: limits of 1 degree and 3%, spread half the limit."""
-        self.assertEqual(EQUAL_PLAYER_VARIATION.aim_limit_deg, 1.0)
-        self.assertEqual(EQUAL_PLAYER_VARIATION.strength_limit, 0.03)
+        """Q77: limits of 1.5 degrees and 4.5%; Q61: spread half the limit."""
+        self.assertEqual(EQUAL_PLAYER_VARIATION.aim_limit_deg, 1.5)
+        self.assertEqual(EQUAL_PLAYER_VARIATION.strength_limit, 0.045)
         self.assertEqual(EQUAL_PLAYER_VARIATION.spread, 0.5)
 
     def test_bad_settings_are_refused(self) -> None:
@@ -90,13 +90,18 @@ class FlickVariationSettingsTests(unittest.TestCase):
         errors = [draw_flick_error(EQUAL_PLAYER_VARIATION, rng) for _ in range(4000)]
         aims = [error.aim_deg for error in errors]
         factors = [error.strength_factor for error in errors]
-        self.assertLessEqual(max(abs(aim) for aim in aims), 1.0)
-        self.assertLessEqual(max(abs(factor - 1.0) for factor in factors), 0.03)
-        self.assertAlmostEqual(mean(aims), 0.0, delta=0.05)
-        # A normal with sigma 0.5 cut at 1.0 has a deviation of about 0.44;
-        # an even spread up to 1.0 would give about 0.58.
-        self.assertAlmostEqual(pstdev(aims), 0.44, delta=0.04)
-        inside_half = sum(abs(aim) <= 0.5 for aim in aims) / len(aims)
+        aim_limit = EQUAL_PLAYER_VARIATION.aim_limit_deg
+        strength_limit = EQUAL_PLAYER_VARIATION.strength_limit
+        self.assertLessEqual(max(abs(aim) for aim in aims), aim_limit)
+        self.assertLessEqual(
+            max(abs(factor - 1.0) for factor in factors), strength_limit + 1e-12
+        )
+        self.assertAlmostEqual(mean(aims), 0.0, delta=0.05 * aim_limit)
+        # A normal with sigma half the limit, cut at the limit, has a
+        # deviation of about 0.44 of the limit; an even spread would give
+        # about 0.58 of it.
+        self.assertAlmostEqual(pstdev(aims), 0.44 * aim_limit, delta=0.04 * aim_limit)
+        inside_half = sum(abs(aim) <= aim_limit / 2 for aim in aims) / len(aims)
         self.assertGreater(inside_half, 0.6)
 
     def test_same_seed_gives_the_same_errors(self) -> None:

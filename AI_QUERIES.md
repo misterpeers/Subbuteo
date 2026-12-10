@@ -100,6 +100,7 @@ you. The last column says what is waiting on each one.
 | Q74 | Move tuning to 11-a-side (10 outfield pieces)? | Answered: A, 5-a-side now, 11-a-side later | Later 11-a-side step |
 | Q75 | How the goalkeeper plays a ball stuck at its goal line | Answered: C with A; dummy rests beside the goal (look A); built 2026-12-09 | Nothing |
 | Q76 | Play-out: try the dummy when no knock keeps the ball? | Answered: A; built 2026-12-09 | Nothing |
+| Q77 | Flick error size for equal players (tuning candidate 1) | Answered: A, 1.5 deg and 4.5%, on condition attacks are not nerfed; built 2026-12-10 | Traits T3, T4 |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q70 (for later league work,
@@ -2302,6 +2303,69 @@ change to "when no knock can play the ball out and keep it".
 > keeps it the keeper's legal knock is played. The rules' "Dummy
 > goalkeeper flick" line ("when the goalkeeper cannot reach the ball")
 > should change when you ask.
+
+### Q77 — Flick error size for equal players (tuning candidate 1, 2026-12-10)
+
+Today every real flick has a bell-shaped error of at most 1 degree of aim
+and 3% of strength (Q61). Measured on 2026-12-10: 20 seeded matches each
+(seeds 0 to 19, 2-minute halves, full-match settings), only the error
+limits changed:
+
+| Error limits (aim / strength) | 1 deg / 3% (now) | 1.5 deg / 4.5% | 2 deg / 6% | 3 deg / 9% |
+|---|---|---|---|---|
+| Goals (own goals) | 42 (1) | 33 (2) | 31 (3) | 25 (4) |
+| Goals per 30 minutes | 15.8 | 12.4 | 11.6 | 9.4 |
+| Attacks | 292 | 333 | 363 | 508 |
+| Saves | 35 (12%) | 33 (10%) | 29 (8%) | 27 (5%) |
+| Blocked by a defender | 17% | 22% | 21% | 14% |
+| Missed flick | 10% | 13% | 16% | 26% |
+| Fouls | 4% | 9% | 11% | 13% |
+| Stuck | 17% | 17% | 15% | 22% |
+| Illegal block-flicks | 2 | 1 | 1 | 10 |
+
+Attacker decision time is the same at every size (mean about 250 ms).
+
+What it shows:
+
+- A larger error lowers scoring, but mostly by making attacks fail on
+  their own (misses and fouls), not by better defending: saves go
+  **down**, because fewer shots are on target. Own goals rise a little
+  (from flick error, not from the AI's choice).
+- The gain shrinks after 1.5 times: 2 times takes only 2 more goals off.
+- At 3 times a quarter of all attacks end with the piece missing the
+  ball, and stuck attacks and illegal block-flicks rise: it no longer
+  looks like controlled play.
+- Equal players are the **average** baseline (G2); traits T3 and T4
+  will make the error smaller or larger per team, so the average needs
+  room both ways.
+
+Options:
+
+- **A.** Raise the limits to **1.5 degrees and 4.5%** (one and a half
+  times). About a fifth fewer goals; fouls rise to about 1 attack in 11.
+- **B.** Keep 1 degree and 3%, and lower scoring through the defending
+  candidates next (shot-line blocking, closing in).
+- **C.** Raise to 2 degrees and 6%.
+
+Suggested default: **A**. It is a modest change for an average player,
+leaves room for better and worse players at the traits stage, and the
+defending candidates still follow. Only the match and the match view
+change; the scenario harness keeps exact flicks by default. The rules'
+"Flick accuracy" figures (1 degree, 3%) would change.
+
+**Your response: Agree option A only on the basis we're not nerfing attacks, whilst I want a realistic Subbuteo simulator I still want it to be entertaining.**
+
+> **AI note (2026-12-10):** Recorded and built: both equal players'
+> flick error limits are now 1.5 degrees of aim and 4.5% of strength
+> (`sim_variation.FlickVariation` defaults, used by
+> `EQUAL_PLAYER_VARIATION`). Your condition is recorded as a standing
+> principle for the tuning: the game should stay entertaining, so the
+> attacker's own decision-making is not weakened. This change leaves the
+> attacking AI's choices exactly as they were; only the real flick
+> varies a little more. The next candidates work on the defending, and
+> each is reported with its effect on goals and attacks before it is
+> kept. The rules' "Flick accuracy" figures (1 degree, 3%) should change
+> when you ask.
 
 ## Player traits (later stage)
 

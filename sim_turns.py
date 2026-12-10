@@ -679,7 +679,7 @@ class TurnController:
 
         self.world.step(elapsed_seconds)
         self._advance_keeper(elapsed_seconds)
-        self._advance_dummy_slide(elapsed_seconds)
+        self.advance_dummy_slide(elapsed_seconds)
         if self._fouls is not None:
             self._fouls.observe(self.world)
         block = self._block
@@ -1128,8 +1128,27 @@ class TurnController:
         self.world.remove_body(piece_id)
         self._dummy_slide = (dummy.team, dummy.position, "out", DUMMY_SLIDE_SECONDS)
 
-    def _advance_dummy_slide(self, elapsed_seconds: float) -> None:
+    def abandon_play_out(self) -> None:
+        """Drop a dummy goalkeeper flick that has not started (time up).
+
+        Called by the match when the clock reaches the end of a half (Q50:
+        no new flick starts). A dummy still sliding in to make its flick
+        turns round and slides back to its resting place from where it is,
+        so the drawing does not jump; a slide out carries on. A dummy
+        already on the board is left to the match, which takes it off once
+        play has run out.
+        """
+        self._dummy_due = None
+        slide = self._dummy_slide
+        if slide is not None and slide[2] == "in":
+            team, spot, _, remaining = slide
+            self._dummy_slide = (team, spot, "out", DUMMY_SLIDE_SECONDS - remaining)
+
+    def advance_dummy_slide(self, elapsed_seconds: float) -> None:
         """Count down the dummy goalkeeper's slide in or out.
+
+        Called by ``update``, and by the match while play runs out after
+        time is up (when ``update`` is no longer called).
 
         Args:
             elapsed_seconds: Time passed in this update.

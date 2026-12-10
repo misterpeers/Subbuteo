@@ -29,8 +29,10 @@ traditional tabletop play.
 - **Time up:** When the clock reaches the end of a half (15:00 or 30:00),
   it stops there and no new flick or block-flick starts. Anything still
   moving plays out until it comes to rest, as a natural finish, but nothing
-  that happens meanwhile counts: a ball that goes in is not a goal. Then it
-  is half time or full time.
+  that happens meanwhile counts: a ball that goes in is not a goal. A
+  dummy goalkeeper flick that has not started (its dummy still sliding
+  in, see [Goalkeeper](#goalkeeper)) is not played; the dummy goes back
+  to rest. Then it is half time or full time.
 - **Turn cycle:** The attacking player flicks and physics resolves until the
   attack settles. The defending player then has a 0.10-second response window
   to move one field piece with a block-flick. If the defender does not move a
@@ -481,10 +483,12 @@ touch counters reset to zero.
 A real player's flick is never perfect, so every real flick is carried out
 with a small random error:
 
-- The aim turns by up to **1 degree** either way, and the strength changes
-  by up to **3%** either way. Most errors are much smaller: the error is
-  bell-shaped, with a typical size of about half the limit, and never
-  goes past the limit.
+- The aim turns by up to **1.5 degrees** either way, and the strength
+  changes by up to **4.5%** either way. Most errors are much smaller: the
+  error is bell-shaped, with a typical size of about half the limit, and
+  never goes past the limit. (Raised from 1 degree and 3% after match
+  testing; the attacking AI's choices are unchanged, only the real
+  flick varies more.)
 - It applies to attacking flicks (the kick-off included), defensive
   block-flicks and closing moves, and a stuck attacker's move. A
   block-flick's strength never exceeds its cap. The goalkeeper's slide is
@@ -916,12 +920,14 @@ turn controller.
   next contact, then the ball out of the goal area, then nearer a
   teammate, ranks first. The dummy slides in from beside the goal for
   half a second on the match clock before its flick, and is taken off
-  once play has stopped. Measured in 20 seeded matches: 2 play-outs,
+  once play has stopped. If time is up while it slides in, the flick is
+  dropped, the dummy slides back from where it is, and the half ends
+  once it is at rest. Measured in 20 seeded matches: 2 play-outs,
   one dummy flick that kept the ball and one knock that handed it over
   (the ball was wide of the goal mouth, and no move kept it). Finding a
   play-out can take a second or more, but it is rare.
 - **Flick accuracy:** Built as described under "Flick accuracy": a
-  bell-shaped error, at most 1 degree of aim and 3% of strength, drawn
+  bell-shaped error, at most 1.5 degrees of aim and 4.5% of strength, drawn
   from a seeded generator for each real flick as it is applied (so
   planning in the background does not change the draws), with
   block-flicks kept within their cap. The match turns it on by default
@@ -1002,13 +1008,18 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 16 goals
-  (0 to 3 a match, 1 of them an own goal), about 12 per 30 minutes;
-  137 attacks, ending blocked by a defender 17% of the time, stuck 16%,
-  a save 15%, time up 15%, a goal-line transfer 12%, a goal 11% (plus
-  an own goal), a missed flick 11% and a foul 4%; two goalkeeper play-outs; no short
-  kick-off and no illegal block-flick. Twenty other seeds gave about 17 goals per 30 minutes,
-  so ten short matches are only a rough guide. Own goals fell from 12
+  matches from seed 0 with 2-minute halves (4 minutes each): 15 goals
+  (0 to 4 a match, 2 of them own goals), about 11 per 30 minutes;
+  173 attacks, ending blocked by a defender 27% of the time, stuck 17%,
+  a missed flick 12%, time up 12%, a save 9%, a goal 8% (plus the own
+  goals), a goal-line transfer 7% and a foul 7%; one goalkeeper
+  play-out chosen but cut off by time up; no short kick-off and one
+  illegal block-flick. Seeds 0 to 19 gave about 12 goals per 30
+  minutes, so ten short matches are only a rough guide. With the
+  earlier flick error (1 degree, 3%) seeds 0 to 19 gave 42 goals,
+  about 16 per 30 minutes, against 33 now: the larger error ends more
+  attacks with a miss or a foul, and saves fall slightly because fewer
+  shots are on target. Own goals fell from 12
   to 1 in 30 matches once the attacker stopped accepting flicks that
   its own simulation showed going into its own goal.
   (With the earlier 20% to 60% block-flick cap: 43 goals, about 32 per

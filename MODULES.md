@@ -527,7 +527,11 @@ defender's response after each flick.
   and `_take_off_dummy` removes the dummy and starts its slide out. The
   `dummy_slide` property (`DummySlide`: team, spot, phase `in` or `out`,
   fraction) tells a view where to draw it. `reset()` removes any dummy;
-  settling waits for every piece, a sliding keeper included.
+  settling waits for every piece, a sliding keeper included. At time up
+  the match calls `abandon_play_out()`: a dummy flick that has not
+  started is dropped and a slide in turns into a slide out from the same
+  point; `advance_dummy_slide()` (also called by `update`) lets the match
+  finish the slide while play runs out.
 - Flick variation (step 5.6, Q52, Q61 to Q63): with `flick_variation` (a
   `sim_variation.FlickVariation`) and `flick_rng` (a seeded `Random`;
   `Random(0)` if omitted), `_vary()` draws one error per real flick and
@@ -590,11 +594,12 @@ Seeded variation in how real flicks are carried out (step 5.6, Q52, Q61
 to Q63). The AI plans as if its flicks were perfect; only the real flick
 on the pitch varies.
 
-- `FlickVariation(aim_limit_deg=1.0, strength_limit=0.03, spread=0.5)`:
+- `FlickVariation(aim_limit_deg=1.5, strength_limit=0.045, spread=0.5)`:
   the largest aim error in degrees, the largest strength error as a
   fraction of the planned strength, and the standard deviation as a
   fraction of each limit. `EQUAL_PLAYER_VARIATION` is the default for
-  both equal players.
+  both equal players. The limits were 1 degree and 3% until Q77
+  (2026-12-10).
 - `draw_flick_error(variation, rng)`: draws a `FlickError(aim_deg,
   strength_factor)` from a normal distribution, redrawing any value
   beyond its limit (at most `MAX_REDRAWS` times, then clamping), so the
@@ -719,9 +724,12 @@ kick-offs, the coin toss, halves, the clock and the score. It drives one
     (Q46), and never steps past the end of the half.
   - Time up (Q50): at `half_seconds` (default 900) the clock holds, no
     new flick starts, the world steps until everything stops, and the
-    scores are put back after each step so nothing counts; then half
-    time (ends change; the team that did not kick off the first half
-    kicks off) or full time.
+    scores are put back after each step so nothing counts; a dummy
+    goalkeeper flick still waiting for its slide in is dropped
+    (`controller.abandon_play_out()`) and the half ends only when
+    everything has stopped and no dummy is sliding
+    (`_run_out_finished()`); then half time (ends change; the team that
+    did not kick off the first half kicks off) or full time.
   - Ends: the engine always has home attacking toward increasing `X`;
     `home_attacks_right` and `attacks_right(team)` tell a view which way
     to draw the current half. Changing ends changes nothing else.
@@ -830,7 +838,7 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
 | `test_sim_ai_defence.py` | Route order (far from and near goal, the home goal for a home defender), the blocking test, lanes for a stuck attacker, a legal block within the cap that ends across its route, planning leaving the world unchanged, the closest piece moving, a blocking piece staying put, no block when out of reach, never using a route through an attacker, an illegal simulated block, the closing move (legal, within the cap, at least 10 mm nearer; aimed at the shot line even when pass lanes come first; none when every route is already blocked), the stuck attacker's move, and its never closing in. |
 | `test_sim_turns.py` | Controller outcomes, hand-over, direction, the three-touch limit, decision statistics, the recorded ball stops, fouls in play (illegal contact, teammate contact, smashing, a planned shot exempt), the defender's block-flick, an illegal block undone with touch counts reset, no legal block, the response window and moving blocker reported to views, the response switched off, and the stuck attacker with and without a move; the last-resort flick played instead of the stuck move when no flick keeps the ball, and none without a responding defence (`no_plan`); the kick-off (the taker plays the first flick once, a kick-off left in the own half losing possession with reason `kick_off`, no kick-off after an ordinary reset); and background planning (`BackgroundPlanningTests`, with a `ManualExecutor` that runs jobs only when told: the same events, board and decision counts as planning in step, including both kinds of stuck attacker; the board waiting while a plan is made; a plan dropped by a reset, and one finishing after it, never used; a real worker thread then `close()`; planning in step by default). |
 | `test_demo_ai_flick.py` | The ATTACK VS DEFENCE tallies: each attack outcome and possession-loss reason in its own tally, the defender's responses (closing moves counted apart from block-flicks), and events that change nothing; and the control layout: the touch steppers only without the ball, and SANDBOX's MENU button to the left of "Distance to". |
-| `test_sim_match.py` | Even line spacing, formation spots and explicit `Y` values, the line defence (one line at the shooting line, even spread, ten pieces, a legal kick-off at 300 mm and a kick-off flick from it), the kick-off spot leaving the shooting area, the away mirror, a legal kick-off for either team and each kind of violation, the coin toss (repeatable, both outcomes, used by the match, off in the demo match), the first kick-off event, a goal followed by the conceding team's kick-off, half time (ends and kicker change), full time, the headless clock allowances and the wall clock, time up (no step past the half, play running out with the clock held, a ball going in afterwards not counting), the hand-over when the controller stops, seeded matches repeating, the match timer counting up through both halves, the half-time break (held with clock and board unchanged until `start_second_half()`, refused when not at half time; no break by default), background planning passed to the controller and `close()` repeatable, and bad settings refused; and the kick-off routine (the line defence's taker and line of three, the 2 mm gap, the 2-2 forward moved back out of the circle, the away kick-off mirrored, legal kick-offs in both formations and a second kicker in the circle reported, the first flick by the taker ending wholly in the opponent's half). |
+| `test_sim_match.py` | Even line spacing, formation spots and explicit `Y` values, the line defence (one line at the shooting line, even spread, ten pieces, a legal kick-off at 300 mm and a kick-off flick from it), the kick-off spot leaving the shooting area, the away mirror, a legal kick-off for either team and each kind of violation, the coin toss (repeatable, both outcomes, used by the match, off in the demo match), the first kick-off event, a goal followed by the conceding team's kick-off, half time (ends and kicker change), full time, the headless clock allowances and the wall clock, time up (no step past the half, play running out with the clock held, a ball going in afterwards not counting, a dummy flick caught by time up dropped with the dummy sliding back before half time; `TimeUpPlayOutTests`), the hand-over when the controller stops, seeded matches repeating, the match timer counting up through both halves, the half-time break (held with clock and board unchanged until `start_second_half()`, refused when not at half time; no break by default), background planning passed to the controller and `close()` repeatable, and bad settings refused; and the kick-off routine (the line defence's taker and line of three, the 2 mm gap, the 2-2 forward moved back out of the circle, the away kick-off mirrored, legal kick-offs in both formations and a second kicker in the circle reported, the first flick by the taker ending wholly in the opponent's half). |
 | `test_demo_match.py` | The match view's helpers: drawing each end (as is, and turned half a turn), the message line (kick-offs, goals with the score and own goals, time up, half time, full time, possession changes, fouls, illegal blocks, hand-overs, routine events kept quiet), the period label (with HALF TIME), the half-time panel and CONTINUE inside the pitch, the full-time panel with REMATCH and MENU side by side inside it, each panel's buttons drawn only at its break, the match seed (new seeds in range and varying, a given seed used and shown), the demo match's half-time break and background planning, the formation choices (line defence first and default, 2-2, an unknown key refused), and the button layout on the setup (formation row, half-length row, START) and match screens. The failed kick-off message is among the possession changes. |
 | `test_sim_match_harness.py` | The match harness (step 5.6 part 2): the nearest-rank percentile, the clock counting up through both halves, the seed list, runs refused without seeds or jobs; a short seeded match repeating, its counts agreeing with the match and controller (goals and attack ends, saves, responses, decisions and goalkeeper play-outs), goals scaled to 30 minutes, event lines only when asked; two processes giving the same results; the report; and the command line with `--seeds` and `--events`. |
 | `test_sim_goalkeeper.py` | The goalkeeper (step 5.5): the body (21 × 8 mm, 22 mm out, immovable), overlap by the rectangle rather than a circle, a straight rebound off the face and a diagonal one off a corner, the contact logged as a ball contact, a field piece stopped by it; where it goes (the middle when the ball is far, the angle bisector of the posts, central straight on, the near post covered close in, stopping at the posts) and its slide (sideways to the target, stopping short of a piece, no move without a keeper or when in place); the controller (the slide after the response with the next flick waiting, a ball into the keeper ruled a save and counted); the planner (the keeper as a rectangle obstacle, the segment-to-box distance, a keeper blocking the next contact, an attack scoring round it); the match (keepers placed and reset at each kick-off), the harness option and the save message. |

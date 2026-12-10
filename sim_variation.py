@@ -11,8 +11,9 @@ Decided so far:
 - **Q61 A:** the error is bell-shaped. Each part is drawn from a normal
   distribution with a standard deviation of ``spread`` times its limit (half
   the limit by default) and is never beyond the limit: a draw outside it is
-  drawn again. The starting limits are 1 degree of aim and 3% of strength,
-  the same for both equal players (``EQUAL_PLAYER_VARIATION``).
+  drawn again. The starting limits were 1 degree of aim and 3% of strength;
+  since Q77 A (2026-12-10) they are 1.5 degrees and 4.5%, the same for both
+  equal players (``EQUAL_PLAYER_VARIATION``).
 - **Q62:** attacking flicks (the kick-off included), defensive block-flicks,
   closing moves and the stuck attacker's move all vary; a block-flick's
   varied strength never exceeds its cap. The goalkeeper's slide is exact.
@@ -38,13 +39,13 @@ class FlickVariation:
     Attributes:
         aim_limit_deg: The largest aim error, in degrees either way.
         strength_limit: The largest strength error, as a fraction of the
-            planned strength either way (0.03 is 3%).
+            planned strength either way (0.045 is 4.5%).
         spread: The standard deviation of each error as a fraction of its
             limit (Q61: 0.5).
     """
 
-    aim_limit_deg: float = 1.0
-    strength_limit: float = 0.03
+    aim_limit_deg: float = 1.5
+    strength_limit: float = 0.045
     spread: float = 0.5
 
     def __post_init__(self) -> None:
@@ -61,7 +62,7 @@ class FlickVariation:
 
 
 EQUAL_PLAYER_VARIATION = FlickVariation()
-"""The starting variation for both equal AI players (Q52, Q61)."""
+"""The variation for both equal AI players (Q52, Q61; limits from Q77)."""
 
 
 @dataclass(frozen=True)

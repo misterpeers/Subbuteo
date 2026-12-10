@@ -309,6 +309,59 @@ class CoinTossTests(unittest.TestCase):
         self.assertFalse(demo.attacks_right(AWAY))
 
 
+class TimeUpPlayOutTests(unittest.TestCase):
+    """A dummy goalkeeper flick caught by time up (Q50, Q75)."""
+
+    def test_abandoning_turns_a_slide_in_round_where_it_is(self) -> None:
+        """A dummy sliding in turns back from the same point; no flick follows."""
+        controller = Match(use_coin_toss=False).controller
+        spot = Vector2(1.01, 0.5)
+        controller._dummy_due = object()
+        controller._dummy_slide = (AWAY, spot, "in", 0.1)
+        self.assertAlmostEqual(controller.dummy_slide.fraction, 0.8)
+
+        controller.abandon_play_out()
+
+        self.assertIsNone(controller._dummy_due)
+        slide = controller.dummy_slide
+        self.assertEqual((slide.team, slide.spot, slide.phase), (AWAY, spot, "out"))
+        # 80% of the way in is 20% of the way back out.
+        self.assertAlmostEqual(slide.fraction, 0.2)
+        controller.advance_dummy_slide(0.5)
+        self.assertIsNone(controller.dummy_slide)
+
+    def test_abandoning_leaves_a_slide_out_alone(self) -> None:
+        """A dummy already sliding back carries on as it was."""
+        controller = Match(use_coin_toss=False).controller
+        controller._dummy_slide = (HOME, Vector2(-0.01, 0.5), "out", 0.2)
+        controller.abandon_play_out()
+        self.assertEqual(controller._dummy_slide[2:], ("out", 0.2))
+
+    def test_time_up_during_the_slide_in_drops_the_flick(self) -> None:
+        """Seed 8's case: no dummy flick, and the dummy is back before half time."""
+        match = Match(use_coin_toss=False, half_seconds=60.0, half_time_break=True)
+        for _ in range(5):
+            match.update(STEP)
+        match.clock_seconds = match.half_seconds - 0.05
+        controller = match.controller
+        controller._dummy_due = object()
+        controller._dummy_slide = (HOME, Vector2(-0.01, 0.5), "in", 0.3)
+
+        events = _run_until(match, "time_up", limit_seconds=1.0)
+        self.assertIsNone(controller._dummy_due)
+        self.assertEqual(controller.dummy_slide.phase, "out")
+        self.assertEqual(match.phase, "time_up")
+
+        events += _run_until(match, "half_time", limit_seconds=30.0)
+        self.assertIsNone(controller.dummy_slide)
+        self.assertEqual(match.phase, "half_time")
+        turn_kinds = [event.turn.kind for event in events if event.turn is not None]
+        self.assertNotIn("dummy_flick", turn_kinds)
+        self.assertFalse(
+            any(body.kind == "dummy_goalkeeper" for body in match.world.pieces)
+        )
+
+
 class MatchFlowTests(unittest.TestCase):
     """Kick-offs, goals, halves and the clock."""
 
@@ -323,9 +376,10 @@ class MatchFlowTests(unittest.TestCase):
     def test_goal_then_conceding_team_kicks_off(self) -> None:
         """After a goal, the board is reset and the other team kicks off.
 
-        Seed 5 scores early (about 40 s) with the Q68 block-flick cap.
+        Seed 0 scores first (about 66 s, not an own goal) with the Q77
+        flick error limits; seed 5 was used before them.
         """
-        match = Match(seed=5, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=0, use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
         conceding = AWAY if goal.team == HOME else HOME
