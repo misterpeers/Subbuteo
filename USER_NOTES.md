@@ -3,8 +3,8 @@
 
 
 # VISUAL INSPECTION NOTES
-> Visual inspection shows some improvements towards a realistic match simulator, there are some instances where the attack seems to have been nerfed somewhat, but I think that was expected given the randomness we introduced? perhaps the traits phase will show some improvements for higher skilled players.
+> Visual inspection shows some improvements towards a realistic match simulator, there are some instances where the attack seems to have been nerfed somewhat, but I think that was expected given the randomness we introduced? perhaps the traits phase will show some improvements for higher skilled players. Some attacks do look nerfed but this might be these are average skilled players, so I'll wait until we configure traits before commenting further. 
+> Might it be worth setting up a match view seeded play viewer so I can view certain plays and moves like you do? That way I can see how things change.
 
 # GENERAL QUERIES
-> How long does running a single headless match take> I ask because my ultimate aim for this simulator is to run mulitple matches across a season. I've been thinking about league/structure, take the following as an example; a league of 10 teams, each team has 4 AI players. A round of matches, lets call it an event, would pitch two teams aagainst each other with each of the 4 players facing off. 
-> Based on this can you calculate the number of matches per event, then the number of matches per season taking into account home and away events. How long would this take to run headless?
+> I want to discuss the baseline testing done at the start and end of a session, is it necessary? I generally only tend to use the laptop machine at the moment and I only vibe code so I don't touch the code outside of our sessions. Is there much value in running them every session, or maybe just once? If you generally think it adds value to do it twice then retain it but I was just curious as it does eat up a lot of my available project time waiting for the real session to start. Let me know your thoughts.

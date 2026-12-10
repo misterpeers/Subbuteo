@@ -6,7 +6,9 @@ screens:
 
 - **Setup:** choose the formation (LINE DEFENCE, the default, or 2-2; both
   teams use it), the half length (1, 2, 5 or 15 minutes, default 2; Q53)
-  and START. The demo match does not toss a coin: home kicks off attacking
+  and START. Or type a seed (digits go straight into the REPLAY SEED box;
+  BACKSPACE deletes) and press REPLAY or ENTER to watch that seed's
+  harness match with the formation and half length chosen. The demo match does not toss a coin: home kicks off attacking
   left to right (Q48).
 - **Match:** the pitch, the pieces in team colours, the ball, the score bug
   with the timer counting up through the match (Q51), and a message line.
@@ -28,12 +30,22 @@ drawing while it thinks; the board is at rest then. The simulated step per
 frame is still capped at ``MAX_FRAME_SECONDS``, so a late frame for any
 other reason slows the picture instead of making pieces jump.
 
+Replay (Q79): ``python demo_match.py --replay SEED`` (with
+``--half-minutes`` and ``--formation`` if the harness run used others) shows
+exactly the match ``sim_match_harness`` plays for that seed, recorded by
+``sim_replay`` on a background thread while it plays. PAUSE (SPACE), NEXT
+FLICK (RIGHT: play on and stop before the next attacking flick), NEXT EVENT
+(N: jump to the play before the next goal, save, foul, stuck attack, change
+of possession or other key event), SPEED 0.5X to 4X (UP and DOWN) and FROM
+START (R). The clock is the harness's, so decisions show as short pauses.
+
 Seed (step 5.6, Q63): every new match (START, RESTART, REMATCH) gets a new
 seed, shown at the right of the lower frame. It seeds the flick variation,
 so play differs from match to match. With the real-time clock the same seed
 gives the same flicks but not exactly the same match.
 """
 
+import argparse
 import sys
 from pathlib import Path
 from random import SystemRandom
@@ -58,6 +70,8 @@ from sim_physics import (
     opposing_team,
 )
 from sim_pitch import FRAME_BORDER_MM, PITCH_LENGTH_MM, draw_pitch
+from sim_match_harness import FORMATIONS, MatchSettings
+from sim_replay import MatchRecording, ReplayFrame
 from sim_scorebug import draw_match_timer, draw_scorebug
 
 WINDOW_SIZE = (1280, 900)
@@ -103,8 +117,16 @@ FONT_DIRECTORY = Path(__file__).resolve().parent / "assets" / "fonts"
 UI_FONT_PATH = FONT_DIRECTORY / "BarlowCondensed-Medium.ttf"
 TITLE_FONT_PATH = FONT_DIRECTORY / "Barlow-Black.ttf"
 
+SETUP_CONTENT_HEIGHT = 452
+SETUP_TITLE_OFFSET = 100
+REPLAY_LABEL_WIDTH = 150
+MAX_SEED_DIGITS = 6
+DISABLED_GREEN = (32, 74, 52)
+DIM_TEXT = (140, 160, 148)
+
 SETUP_SCREEN = "setup"
 MATCH_SCREEN = "match"
+REPLAY_SCREEN = "replay"
 
 LOSS_MESSAGES = {
     "missed_flick": "{team} miss the ball - {other} to play",
@@ -288,7 +310,8 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
     Returns:
         dict[str, pygame.Rect]: ``"formation-<key>"`` for each formation
             choice in a row, ``"half-<minutes>"`` for each half-length
-            choice in the row below, and ``"start"`` under them.
+            choice in the row below, ``"start"`` under them, and the replay
+            row at the bottom: the ``"seed"`` box and ``"replay"``.
     """
     width, height = size
     button_width = min(120, max(80, width // 9))
@@ -298,7 +321,11 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
     formation_width = min(180, max(120, width // 6))
     formation_count = len(FORMATION_CHOICES)
     formation_row = formation_count * formation_width + (formation_count - 1) * gap
-    formation_top = height // 2 - 60
+    # Everything from the title (100 px above the formation row) to the
+    # replay hint is about 450 px tall; centre it, keeping the title on screen.
+    formation_top = max(
+        SETUP_TITLE_OFFSET + 22, (height - SETUP_CONTENT_HEIGHT) // 2 + SETUP_TITLE_OFFSET
+    )
     rects = {
         f"formation-{key}": pygame.Rect(
             (width - formation_row) // 2 + index * (formation_width + gap),
@@ -322,17 +349,30 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
     rects["start"] = pygame.Rect(
         (width - start_width) // 2, top + button_height + 40, start_width, 60
     )
+    replay_top = rects["start"].bottom + 58
+    seed_width, replay_width, replay_height = 150, 130, 40
+    row_width = seed_width + gap + replay_width
+    left = (width - row_width) // 2 + REPLAY_LABEL_WIDTH // 2
+    rects["seed"] = pygame.Rect(left, replay_top, seed_width, replay_height)
+    rects["replay"] = pygame.Rect(
+        left + seed_width + gap, replay_top, replay_width, replay_height
+    )
     return rects
 
 
-def match_button_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
+def match_button_rects(
+    field: pygame.Rect,
+    keys: tuple[str, ...] = ("menu", "pause", "restart"),
+) -> dict[str, pygame.Rect]:
     """Return the match screen's buttons, at the left of the lower frame.
 
     Args:
         field: Screen rectangle of the playing area.
+        keys: The buttons, left to right (the replay viewer has more).
 
     Returns:
-        dict[str, pygame.Rect]: ``"menu"``, ``"pause"`` and ``"restart"``.
+        dict[str, pygame.Rect]: One rectangle per key, by default
+            ``"menu"``, ``"pause"`` and ``"restart"``.
     """
     frame_height = round(FRAME_BORDER_MM * field.width / PITCH_LENGTH_MM)
     ui_scale = min(1.0, field.width / 700)
@@ -345,7 +385,7 @@ def match_button_rects(field: pygame.Rect) -> dict[str, pygame.Rect]:
         key: pygame.Rect(
             left + index * (button_width + gap), top, button_width, button_height
         )
-        for index, key in enumerate(("menu", "pause", "restart"))
+        for index, key in enumerate(keys)
     }
 
 
@@ -481,6 +521,7 @@ def _draw_button(
     *,
     selected: bool = False,
     font_size: int = 14,
+    disabled: bool = False,
 ) -> None:
     """Draw one rounded button in the demo style.
 
@@ -491,7 +532,13 @@ def _draw_button(
         mouse_position: Cursor position, for the hover highlight.
         selected: Whether it is the chosen option (drawn in yellow).
         font_size: Label size in points.
+        disabled: Whether it cannot be used now (drawn dimmed, no hover).
     """
+    if disabled:
+        pygame.draw.rect(surface, DISABLED_GREEN, rect, border_radius=rect.height // 2)
+        text = _ui_font(font_size).render(label, True, DIM_TEXT)
+        surface.blit(text, text.get_rect(center=rect.center))
+        return
     if selected:
         color = SELECTED_COLOR
     elif rect.collidepoint(mouse_position):
@@ -510,14 +557,17 @@ def draw_setup(
     half_minutes: int,
     mouse_position: tuple[int, int],
     formation_key: str = DEFAULT_FORMATION_KEY,
+    seed_text: str = "",
 ) -> dict[str, pygame.Rect]:
-    """Draw the setup screen: title, formation and half-length choices, START.
+    """Draw the setup screen: title, formation and half-length choices, START,
+    and the replay row (a seed box and REPLAY, Q79).
 
     Args:
         surface: The surface to draw on.
         half_minutes: The chosen half length.
         mouse_position: Cursor position, for hover highlights.
         formation_key: The chosen formation (a key of ``FORMATION_CHOICES``).
+        seed_text: The digits typed into the seed box so far.
 
     Returns:
         dict[str, pygame.Rect]: The button rectangles.
@@ -531,7 +581,7 @@ def draw_setup(
     )
     title = title_font.render("MATCH DEMO", True, TEXT_COLOR)
     surface.blit(
-        title, title.get_rect(center=(width // 2, first_formation.top - 110))
+        title, title.get_rect(center=(width // 2, first_formation.top - SETUP_TITLE_OFFSET))
     )
     subtitle = _ui_font(22).render(
         "5-a-side, equal AI players. Home kicks off, attacking left to right.",
@@ -539,7 +589,7 @@ def draw_setup(
         TEXT_COLOR,
     )
     surface.blit(
-        subtitle, subtitle.get_rect(center=(width // 2, first_formation.top - 62))
+        subtitle, subtitle.get_rect(center=(width // 2, first_formation.top - 56))
     )
     label_font = _ui_font(20)
     label = label_font.render("FORMATION (BOTH TEAMS)", True, TEXT_COLOR)
@@ -572,8 +622,75 @@ def draw_setup(
         True,
         TEXT_COLOR,
     )
-    surface.blit(note, note.get_rect(center=(width // 2, rects["start"].bottom + 30)))
+    surface.blit(note, note.get_rect(center=(width // 2, rects["start"].bottom + 24)))
+    _draw_replay_row(surface, rects, seed_text, mouse_position)
     return rects
+
+
+def _draw_replay_row(
+    surface: pygame.Surface,
+    rects: dict[str, pygame.Rect],
+    seed_text: str,
+    mouse_position: tuple[int, int],
+) -> None:
+    """Draw the setup screen's replay row: label, seed box, REPLAY and a hint.
+
+    Args:
+        surface: The surface to draw on.
+        rects: The setup screen's rectangles (``"seed"`` and ``"replay"``).
+        seed_text: The digits typed so far.
+        mouse_position: Cursor position, for the hover highlight.
+    """
+    box = rects["seed"]
+    label = _ui_font(20).render("REPLAY SEED", True, TEXT_COLOR)
+    surface.blit(label, label.get_rect(midright=(box.left - 14, box.centery)))
+    pygame.draw.rect(surface, TEXT_COLOR, box, border_radius=8)
+    font = _ui_font(22)
+    if seed_text:
+        caret = "|" if (pygame.time.get_ticks() // 500) % 2 == 0 else " "
+        text = font.render(seed_text + caret, True, DARK_TEXT)
+    else:
+        text = _ui_font(17).render("type a number", True, (120, 130, 124))
+    surface.blit(text, text.get_rect(midleft=(box.left + 14, box.centery)))
+    _draw_button(
+        surface,
+        rects["replay"],
+        "REPLAY",
+        mouse_position,
+        font_size=20,
+        disabled=not seed_text,
+    )
+    hint = _ui_font(15).render(
+        "Watch exactly the match the harness plays for a seed, "
+        "with the formation and half length above.",
+        True,
+        TEXT_COLOR,
+    )
+    surface.blit(hint, hint.get_rect(center=(surface.get_width() // 2, box.bottom + 18)))
+
+
+def seed_text_after_key(seed_text: str, key: int, unicode: str) -> str:
+    """Return the seed box's text after a key press on the setup screen.
+
+    Digits are added (up to ``MAX_SEED_DIGITS``; a leading zero is dropped
+    once another digit follows), BACKSPACE removes the last one and DELETE
+    clears the box. Other keys leave it unchanged.
+
+    Args:
+        seed_text: The digits typed so far.
+        key: The Pygame key code.
+        unicode: The character the key typed, if any.
+
+    Returns:
+        str: The new text.
+    """
+    if key == pygame.K_BACKSPACE:
+        return seed_text[:-1]
+    if key == pygame.K_DELETE:
+        return ""
+    if len(unicode) == 1 and unicode.isdigit() and len(seed_text) < MAX_SEED_DIGITS:
+        return str(int(seed_text + unicode))
+    return seed_text
 
 
 def formation_for(key: str) -> Formation:
@@ -740,6 +857,8 @@ def draw_match(
     message: str,
     paused: bool,
     mouse_position: tuple[int, int],
+    buttons: dict[str, str] | None = None,
+    side_text: str | None = None,
 ) -> dict[str, pygame.Rect]:
     """Draw the match screen.
 
@@ -753,6 +872,11 @@ def draw_match(
         paused: Whether the match is paused (the PAUSE button then reads
             RESUME and the message says so).
         mouse_position: Cursor position, for hover highlights.
+        buttons: Button keys and labels, left to right; ``None`` gives
+            MENU, PAUSE (or RESUME) and RESTART. A ``"pause"`` key is
+            labelled RESUME while paused whatever its label.
+        side_text: Text at the right of the lower frame; ``None`` gives
+            the seed label.
 
     Returns:
         dict[str, pygame.Rect]: The button rectangles, with ``"continue"``
@@ -796,15 +920,23 @@ def draw_match(
     )
     surface.blit(period, period.get_rect(midright=(field.right, row_top + row_height // 2)))
 
-    rects = match_button_rects(field)
-    labels = {"menu": "MENU", "pause": "RESUME" if paused else "PAUSE", "restart": "RESTART"}
+    labels = dict(
+        buttons
+        if buttons is not None
+        else {"menu": "MENU", "pause": "PAUSE", "restart": "RESTART"}
+    )
+    if "pause" in labels and paused:
+        labels["pause"] = "RESUME"
+    rects = match_button_rects(field, tuple(labels))
     for key, rect in rects.items():
         _draw_button(surface, rect, labels[key], mouse_position, font_size=13)
     paused = paused and not match.finished and not match.at_half_time
     shown = f"Paused - {message}" if paused and message else ("Paused" if paused else message)
-    message_left = rects["restart"].right + 10
+    message_left = max(rect.right for rect in rects.values()) + 10
     message_right = field.right - 8
-    seed_text = _ui_font(13).render(seed_label(match), True, TEXT_COLOR)
+    seed_text = _ui_font(13).render(
+        seed_label(match) if side_text is None else side_text, True, TEXT_COLOR
+    )
     seed_rect = seed_text.get_rect(
         midright=(field.right - 8, rects["menu"].centery)
     )
@@ -905,19 +1037,393 @@ def _continue_after_break(match: Match) -> str | None:
     return message
 
 
+REPLAY_SPEEDS = (0.5, 1.0, 2.0, 4.0)
+REPLAY_BUTTONS = ("menu", "pause", "flick", "event", "speed", "restart")
+
+
+class ReplayPlayer:
+    """Play back a recorded harness match (Q79): the replay viewer's state.
+
+    It holds the playhead (a frame of the recording and its playback time),
+    pause, speed, and the two jumps. It draws nothing and never runs the
+    match: the frames come from ``sim_replay.MatchRecording``, which may
+    still be recording on its own thread.
+
+    - **Next flick:** play on (at the chosen speed) and pause just before
+      the next attacking flick starts.
+    - **Next event:** jump to just before the flick that leads to the next
+      key event (a goal, save, foul, stuck attack, change of possession,
+      play-out, kick-off, time up), and play from there. If that event is
+      not recorded yet, play on until it is.
+
+    Attributes:
+        recording: The recording.
+        frame: The frame shown.
+        paused: Whether playback is paused.
+        speed_index: Index into ``REPLAY_SPEEDS``.
+    """
+
+    def __init__(self, recording: MatchRecording) -> None:
+        """Start at the first frame, playing at normal speed.
+
+        Args:
+            recording: The recording to play (started or not).
+        """
+        self.recording = recording
+        self.frame = 0
+        self.paused = False
+        self.speed_index = REPLAY_SPEEDS.index(1.0)
+        self._time = 0.0
+        self._pause_at: int | None = None
+        self._want_flick_stop = False
+        self._want_event = False
+        self._last_event_frame = -1
+        self._messages: list[tuple[int, str]] = []
+        self._events_read = 0
+
+    @property
+    def speed(self) -> float:
+        """Return the playback speed (1.0 is real match time)."""
+        return REPLAY_SPEEDS[self.speed_index]
+
+    @property
+    def waiting(self) -> bool:
+        """Return whether playback has caught up with the recording."""
+        return (
+            not self.paused
+            and not self.recording.done
+            and self.frame >= self.recording.frame_count - 1
+        )
+
+    def view(self) -> ReplayFrame:
+        """Return the frame shown, for drawing."""
+        return self.recording.frame(self.frame)
+
+    def toggle_pause(self) -> None:
+        """Pause or resume playback."""
+        self.paused = not self.paused
+        self._pause_at = None
+        self._want_flick_stop = False
+
+    def change_speed(self, step: int = 1) -> None:
+        """Move to the next (or previous) speed, wrapping round.
+
+        Args:
+            step: +1 for faster, -1 for slower.
+        """
+        self.speed_index = (self.speed_index + step) % len(REPLAY_SPEEDS)
+
+    def restart(self) -> None:
+        """Go back to the first frame and play."""
+        self._go_to(0)
+        self.paused = False
+        self._pause_at = None
+        self._want_flick_stop = self._want_event = False
+        self._last_event_frame = -1
+
+    def next_flick(self) -> None:
+        """Play on and pause just before the next attacking flick."""
+        self._want_event = False
+        self._want_flick_stop = True
+        self.paused = False
+        self._update_flick_stop()
+
+    def next_event(self) -> None:
+        """Jump to the play leading to the next key event, and play it."""
+        self._want_flick_stop = False
+        self._pause_at = None
+        self._want_event = True
+        self.paused = False
+        self._update_event_jump()
+
+    def tick(self, real_seconds: float) -> None:
+        """Advance playback by some real time.
+
+        Args:
+            real_seconds: Real time since the last tick.
+        """
+        self._read_messages()
+        if self._want_event:
+            self._update_event_jump()
+        if self._want_flick_stop:
+            self._update_flick_stop()
+        if self.paused:
+            return
+        count = self.recording.frame_count
+        self._time += real_seconds * self.speed
+        frame = self.recording.frame_at_time(self._time)
+        if self._pause_at is not None and frame >= self._pause_at:
+            frame = self._pause_at
+            self._pause_at = None
+            self.paused = True
+            self._time = self.recording.replay_seconds(frame)
+        self.frame = frame
+        if frame >= count - 1:
+            # Caught up with the recording (or at full time): hold here so
+            # play resumes smoothly when more frames arrive.
+            self._time = min(self._time, self.recording.replay_seconds(frame))
+
+    def message(self) -> str:
+        """Return the message line for the frame shown."""
+        self._read_messages()
+        text = ""
+        for frame, message in self._messages:
+            if frame > self.frame:
+                break
+            text = message
+        return text
+
+    def _go_to(self, frame: int) -> None:
+        """Move the playhead to a frame."""
+        self.frame = max(0, min(frame, self.recording.frame_count - 1))
+        self._time = self.recording.replay_seconds(self.frame)
+
+    def _update_flick_stop(self) -> None:
+        """Set the pause point before the next flick, once it is recorded."""
+        target = self.recording.next_flick_frame(self.frame + 1)
+        if target is not None:
+            self._pause_at = target - 1
+            self._want_flick_stop = False
+        elif self.recording.done:
+            self._want_flick_stop = False
+
+    def _update_event_jump(self) -> None:
+        """Make the event jump, once the next key event is recorded."""
+        after = max(self.frame, self._last_event_frame)
+        event_frame = self.recording.next_key_frame(after)
+        if event_frame is None:
+            if self.recording.done:
+                self._want_event = False
+            return
+        self._want_event = False
+        self._last_event_frame = event_frame
+        # Only a flick after the previous event leads to this one; if the
+        # same flick led to both (time up, then half time), go to the event.
+        start = self.recording.last_flick_frame_before(event_frame, after)
+        target = event_frame if start is None else start - 1
+        if target > self.frame:
+            self._go_to(target)
+
+    def _read_messages(self) -> None:
+        """Turn newly recorded events into message-line texts."""
+        events = self.recording.events
+        while self._events_read < len(events):
+            frame, event = events[self._events_read]
+            self._events_read += 1
+            text = event_message(event, self.recording.frame(frame))
+            if text is not None:
+                self._messages.append((frame, text))
+
+
+def replay_button_labels(player: ReplayPlayer) -> dict[str, str]:
+    """Return the replay viewer's buttons, left to right, with their labels.
+
+    Args:
+        player: The replay player.
+
+    Returns:
+        dict[str, str]: MENU, PAUSE, NEXT FLICK, NEXT EVENT, the speed (for
+            example SPEED 2X) and FROM START.
+    """
+    speed = player.speed
+    shown = f"{speed:g}X" if speed >= 1.0 else "0.5X"
+    return {
+        "menu": "MENU",
+        "pause": "PAUSE",
+        "flick": "NEXT FLICK",
+        "event": "NEXT EVENT",
+        "speed": f"SPEED {shown}",
+        "restart": "FROM START",
+    }
+
+
+def replay_side_text(player: ReplayPlayer) -> str:
+    """Return the replay viewer's label at the right of the lower frame.
+
+    Args:
+        player: The replay player.
+
+    Returns:
+        str: For example ``"Replay seed 4"``, with ``" (recording)"`` while
+            the recording has not reached full time.
+    """
+    suffix = "" if player.recording.done else " (recording)"
+    return f"Replay seed {player.recording.seed}{suffix}"
+
+
+REPLAY_KEYS = {
+    "pause": (pygame.K_SPACE,),
+    "flick": (pygame.K_RIGHT,),
+    "event": (pygame.K_n,),
+    "faster": (pygame.K_UP, pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS),
+    "slower": (pygame.K_DOWN, pygame.K_MINUS, pygame.K_KP_MINUS),
+    "restart": (pygame.K_r, pygame.K_HOME),
+}
+
+
+def replay_key(player: ReplayPlayer, key: int) -> bool:
+    """Apply a replay viewer key press.
+
+    SPACE pauses or resumes, RIGHT plays to the next flick, N jumps to the
+    next event, UP or + is faster, DOWN or - slower, R or HOME starts again.
+
+    Args:
+        player: The replay player.
+        key: A Pygame key code.
+
+    Returns:
+        bool: Whether the key was a replay key.
+    """
+    actions = {
+        "pause": player.toggle_pause,
+        "flick": player.next_flick,
+        "event": player.next_event,
+        "faster": lambda: player.change_speed(1),
+        "slower": lambda: player.change_speed(-1),
+        "restart": player.restart,
+    }
+    for name, keys in REPLAY_KEYS.items():
+        if key in keys:
+            actions[name]()
+            return True
+    return False
+
+
+def replay_click(
+    player: ReplayPlayer, field: pygame.Rect, position: tuple[int, int]
+) -> str | None:
+    """Apply a click on the replay screen.
+
+    Args:
+        player: The replay player.
+        field: Screen rectangle of the playing area.
+        position: The click position.
+
+    Returns:
+        str | None: ``"menu"`` if MENU (or the full-time panel's MENU) was
+            clicked, so the caller returns to setup; otherwise ``None``.
+    """
+    rects = match_button_rects(field, REPLAY_BUTTONS)
+    if player.view().finished:
+        panel = full_time_rects(field)
+        if panel["full_time_menu"].collidepoint(position):
+            return "menu"
+        if panel["rematch"].collidepoint(position):
+            player.restart()
+            return None
+    if rects["menu"].collidepoint(position):
+        return "menu"
+    actions = {
+        "pause": player.toggle_pause,
+        "flick": player.next_flick,
+        "event": player.next_event,
+        "speed": player.change_speed,
+        "restart": player.restart,
+    }
+    for key, action in actions.items():
+        if rects[key].collidepoint(position):
+            action()
+            break
+    return None
+
+
+def replay_message(player: ReplayPlayer) -> str:
+    """Return the replay screen's message line.
+
+    Args:
+        player: The replay player.
+
+    Returns:
+        str: The latest event message, noting when playback has caught up
+            with the recording.
+    """
+    text = player.message()
+    if player.waiting:
+        return f"{text} (recording...)" if text else "Recording..."
+    return text
+
+
+def new_replay(
+    seed: int, half_minutes: float, formation_key: str
+) -> ReplayPlayer:
+    """Start recording a harness match and return a player for it (Q79).
+
+    The match is the one ``sim_match_harness`` plays for the seed with
+    these settings (coin toss, goalkeepers, flick variation, the fixed
+    decision allowance), recorded on a background thread.
+
+    Args:
+        seed: The match seed.
+        half_minutes: Length of each half in minutes.
+        formation_key: ``"line"`` or ``"2-2"``.
+
+    Returns:
+        ReplayPlayer: A player at the first frame.
+    """
+    settings = MatchSettings(half_seconds=half_minutes * 60.0, formation=formation_key)
+    recording = MatchRecording(seed, settings)
+    recording.start()
+    return ReplayPlayer(recording)
+
+
+def _stop_replay(player: ReplayPlayer | None) -> None:
+    """Stop a replay's recording thread, if there is one."""
+    if player is not None:
+        player.recording.stop()
+
+
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read the command line.
+
+    Args:
+        argv: Arguments (default: ``sys.argv[1:]``).
+
+    Returns:
+        argparse.Namespace: ``replay`` (a seed or ``None``),
+            ``half_minutes`` and ``formation``.
+    """
+    parser = argparse.ArgumentParser(description="Subbuteo match view.")
+    parser.add_argument(
+        "--replay",
+        type=int,
+        metavar="SEED",
+        help="watch the match the match harness plays for this seed",
+    )
+    parser.add_argument(
+        "--half-minutes",
+        type=float,
+        default=2.0,
+        help="half length for --replay, in minutes (default 2, as the harness)",
+    )
+    parser.add_argument(
+        "--formation",
+        choices=sorted(FORMATIONS),
+        default="line",
+        help="formation for --replay (default line)",
+    )
+    return parser.parse_args(argv)
+
+
 def _close(match: Match | None) -> None:
     """Close a match that is being left, if there is one."""
     if match is not None:
         match.close()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Run the match view until the window is closed.
+
+    With ``--replay SEED`` it opens on the replay screen for that seed
+    (see ``parse_arguments``); MENU then leads to the usual setup screen.
+
+    Args:
+        argv: Command-line arguments (default: ``sys.argv[1:]``).
 
     Side effects:
         Opens a Pygame window and runs its event loop. Shortens Python's
         thread switch interval while it runs (restored on exit).
     """
+    arguments = parse_arguments(argv)
     previous_switch_interval = sys.getswitchinterval()
     sys.setswitchinterval(THREAD_SWITCH_INTERVAL_SECONDS)
     pygame.init()
@@ -931,6 +1437,11 @@ def main() -> None:
     message = ""
     paused = False
     running = True
+    replay: ReplayPlayer | None = None
+    seed_text = "" if arguments.replay is None else str(arguments.replay)
+    if arguments.replay is not None:
+        replay = new_replay(arguments.replay, arguments.half_minutes, arguments.formation)
+        screen_mode = REPLAY_SCREEN
 
     while running:
         real_seconds = clock.tick(60) / 1000.0
@@ -953,6 +1464,30 @@ def main() -> None:
                     screen_mode = SETUP_SCREEN
                     _close(match)
                     match = None
+                    _stop_replay(replay)
+                    replay = None
+            elif screen_mode == SETUP_SCREEN and event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and seed_text:
+                    replay = new_replay(int(seed_text), half_minutes, formation_key)
+                    screen_mode = REPLAY_SCREEN
+                    clock.tick(60)
+                else:
+                    seed_text = seed_text_after_key(
+                        seed_text, event.key, getattr(event, "unicode", "")
+                    )
+            elif screen_mode == REPLAY_SCREEN and replay is not None:
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        if replay.view().finished:
+                            replay.restart()
+                    else:
+                        replay_key(replay, event.key)
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    field = draw_pitch(screen)
+                    if replay_click(replay, field, event.pos) == "menu":
+                        screen_mode = SETUP_SCREEN
+                        _stop_replay(replay)
+                        replay = None
             elif (
                 event.type == pygame.KEYDOWN
                 and event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER)
@@ -986,6 +1521,10 @@ def main() -> None:
                     for minutes in HALF_LENGTH_CHOICES_MINUTES:
                         if rects[f"half-{minutes}"].collidepoint(event.pos):
                             half_minutes = minutes
+                    if rects["replay"].collidepoint(event.pos) and seed_text:
+                        replay = new_replay(int(seed_text), half_minutes, formation_key)
+                        screen_mode = REPLAY_SCREEN
+                        clock.tick(60)
                     if rects["start"].collidepoint(event.pos):
                         _close(match)
                         match = _new_match(half_minutes, formation_key)
@@ -1024,7 +1563,18 @@ def main() -> None:
                     ):
                         message = _continue_after_break(match) or message
 
-        if screen_mode == MATCH_SCREEN and match is not None:
+        if screen_mode == REPLAY_SCREEN and replay is not None:
+            replay.tick(real_seconds)
+            draw_match(
+                screen,
+                replay.view(),
+                replay_message(replay),
+                replay.paused,
+                mouse_position,
+                buttons=replay_button_labels(replay),
+                side_text=replay_side_text(replay),
+            )
+        elif screen_mode == MATCH_SCREEN and match is not None:
             if not paused and not match.finished:
                 for match_event in match.update(
                     min(real_seconds, MAX_FRAME_SECONDS),
@@ -1035,10 +1585,11 @@ def main() -> None:
                         message = text
             draw_match(screen, match, message, paused, mouse_position)
         else:
-            draw_setup(screen, half_minutes, mouse_position, formation_key)
+            draw_setup(screen, half_minutes, mouse_position, formation_key, seed_text)
         pygame.display.flip()
 
     _close(match)
+    _stop_replay(replay)
     pygame.quit()
     sys.setswitchinterval(previous_switch_interval)
 

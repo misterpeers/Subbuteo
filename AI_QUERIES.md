@@ -101,10 +101,16 @@ you. The last column says what is waiting on each one.
 | Q75 | How the goalkeeper plays a ball stuck at its goal line | Answered: C with A; dummy rests beside the goal (look A); built 2026-12-09 | Nothing |
 | Q76 | Play-out: try the dummy when no knock keeps the ball? | Answered: A; built 2026-12-09 | Nothing |
 | Q77 | Flick error size for equal players (tuning candidate 1) | Answered: A, 1.5 deg and 4.5%, on condition attacks are not nerfed; built 2026-12-10 | Traits T3, T4 |
+| Q78 | Shot-line blocking near goal: which change to measure (tuning candidate 2) | Answered: measure A, B and D; C only if needed | Step 5.6 tuning, candidate 2 |
+| Q79 | A seeded match replay viewer (from your note) | Answered: B, build after candidate 2 | After candidate 2 |
+| Q80 | Session start and end checks: keep all twelve runs? | Answered: A; `CLAUDE.md` updated | Nothing |
+| Q81 | Q78 measured: keep shot line first near goal (A)? | Answered: B; A built 2026-12-10, C being measured | Candidate 2 |
+| Q82 | Shot-line cap bonus near goal (C): keep +10, +20 or none? | Answered: A, +10 built 2026-12-10 | Nothing |
+| Q83 | Closing-move gain (tuning candidate 3): keep 10 mm or raise it? | Answered: C (traced), then D, keep 10 mm | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q70 (for later league work,
-nothing waits on it now) and the
+Open: Q70 (for later
+league work, nothing waits on it now) and the
 traits log (T1 to T13, G1 to G4), which waits for the traits stage,
 after the full match.
 
@@ -2366,6 +2372,335 @@ change; the scenario harness keeps exact flicks by default. The rules'
 > each is reported with its effect on goals and attacks before it is
 > kept. The rules' "Flick accuracy" figures (1 degree, 3%) should change
 > when you ask.
+
+### Q78 — Shot-line blocking near goal: which change to measure? (tuning candidate 2, 2026-12-10)
+
+Measured on 2026-12-10 (20 seeded matches, seeds 0 to 19, 2-minute
+halves, full-match settings, no code changed):
+
+- **Shots:** 79 (20 goals, 21 saves, 7 over the goal line in the
+  goal-area span, 6 missed, 3 hit a defender, 19 played on). At the
+  moment of the shot, the goal mouth was on average **58% covered by the
+  keeper, 13% by field pieces and 29% open**. Only 15 of 79 shots had any
+  field piece in the way.
+- **Just before the shot,** the defender had closed in on the shot line
+  30 times, fully blocked a **pass lane** 29 times, could not move 11
+  times. The shot line could not be reached in 64 of 79 cases.
+- **All defender responses with the ball within 380 mm of goal (660):**
+  shot line already blocked 165, blocked now 129 (whenever a piece could
+  reach it, it did), **out of reach 366 (55%)**.
+- **Why out of reach:** almost always the cap. Per piece: 899 times out
+  of reach within its cap, 553 times the piece was held still because it
+  already blocked a pass lane (Q28), only 12 times for legality or a
+  blocked path. The best piece fell short by a median of **88 mm**
+  (quarter of cases under 46 mm, three quarters under 124 mm).
+- When the shot line is out of reach, the defender takes a full block on
+  a pass lane before closing in on the shot line (it closes in only when
+  no route at all can be reached).
+
+Options to measure (each changes only the defending, not the attacker;
+each would be one named setting):
+
+- **A. Shot line first when near goal:** with the ball within 380 mm,
+  closing in on the shot line ranks above a full block on a pass lane.
+- **B. Free a pass-lane blocker for the shot line:** near goal, a piece
+  held still because it blocks a pass lane may move to the shot line
+  when no other piece can reach it.
+- **C. A larger cap for shot-line moves near goal only** (for example
+  +10 points), since the shortfall is usually the cap.
+- **D. A and B together.**
+
+Suggested: measure **A, B and D** first (20 seeds, goals and how attacks
+end), and C only if they do little. A and B change the rules' defender
+priorities ("Defender" 2 to 4, and Q28's "kept in place"); C changes the
+cap rule.
+
+**Your response: Agree your recommendation.**
+
+> **AI note (2026-12-10):** Recorded: measure A, B and D (20 seeds,
+> scratch patches only), report goals and how attacks end, and try C only
+> if they do little. Nothing is kept until you choose.
+
+### Q79 — A seeded match replay viewer (from your note, 2026-12-10)
+
+You asked for a way to watch the exact plays the headless harness
+measures. The match view cannot do it today: its clock is real time, so
+the same seed gives the same flicks but not the same match (Q63).
+
+Suggested: a replay mode in the match view that plays a seed with the
+harness's fixed clock (exactly the harness match), with pause, step to
+the next flick, speed (0.5x, 1x, 2x, 4x), and a jump to the next event
+(goal, save, stuck attack). Started as `python demo_match.py --replay
+SEED` (and optionally from the setup screen). Planning would run before
+each flick as now, so it watches at roughly the harness's pace.
+
+- **A.** Build it now, before the tuning candidates continue.
+- **B.** Build it after candidate 2.
+- **C.** Later (for example with the traits stage).
+
+Suggested: **B**.
+
+**Your response: Confirm what this replay viewer would give me?**
+
+> **AI note (2026-12-10, answering your question):** It would let you
+> watch, in the normal match window, exactly the match the harness
+> reports for a seed: the same flicks, the same errors, the same goals,
+> saves and stuck attacks, at the same clock times. For example, when I
+> report "seed 4, a save at 01:47", you could open seed 4, jump to that
+> moment and see it. In practice:
+>
+> - **Pick a seed** (and half length) and the match plays exactly as in
+>   the harness, every time you open it.
+> - **Controls:** pause, step one flick at a time, speed 0.5x to 4x,
+>   and jump to the next goal, save, foul, stuck attack or change of
+>   possession. The message line names each event as today.
+> - **Before and after:** after a tuning change, the same seed can be
+>   watched again to see how the play differs (the match will usually
+>   go a different way from the first changed decision on).
+>
+> What it would not give: you cannot move pieces or change the board
+> (the AI tester is for that), and the AI still needs its thinking time
+> before each flick, so jumping ahead takes a few seconds per minute of
+> match. It changes no rules and no results; it only draws what the
+> headless match already does.
+>
+> Choose A (now), B (after candidate 2, suggested) or C (later).
+
+**Your response: B.**
+
+> **AI note (2026-12-10):** Recorded: the replay viewer is built after
+> candidate 2, once you approve its plan.
+
+### Q80 — Session start and end checks (from your note, 2026-12-10)
+
+Today `CLAUDE.md` asks for all twelve commands (tests, ten scenario
+runs, the match harness) at the start of every session, and again at the
+end when code changed. They take about 5 minutes of machine time at the
+start. Since you use LAPTOP only and the code changes only in sessions,
+the start-of-session run rarely finds anything: in the last eight
+sessions it always matched.
+
+Suggested: **keep the end-of-session runs** (they set the baselines
+after a change); at the start, run only the test suite and the match
+harness, in the background while work begins, and the full set only
+when the machine changed, a pull brought code from elsewhere, or Python
+or pygame changed. `CLAUDE.md` would change; it is not edited until you
+say so.
+
+- **A.** As suggested.
+- **B.** Keep all twelve at both ends.
+- **C.** No start checks at all; end checks only.
+
+**Your response: A**
+
+> **AI note (2026-12-10):** Recorded and done at your request:
+> `CLAUDE.md` now starts the test suite and the match harness in the
+> background at the start of a session, and runs the full set only when
+> the machine changed, a pull brought outside code changes, or Python or
+> pygame differ. End-of-session runs are unchanged.
+
+### Q81 — Shot-line blocking measured: which to keep? (follow-up to Q78, 2026-12-10)
+
+Measured as you agreed in Q78: 20 seeded matches each (seeds 0 to 19,
+2-minute halves, full-match settings), only the defender's choice near
+goal (ball within 380 mm) patched; the attacker is unchanged.
+
+| | Today | A: shot line first | B: free a pass-lane blocker | D: A and B |
+|---|---|---|---|---|
+| Goals (own goals) | 33 (2) | 33 (0) | 32 (2) | 31 (0) |
+| Saves | 33 | 38 | 45 | 40 |
+| Stuck | 55 (17%) | **32 (10%)** | 54 (15%) | **32 (10%)** |
+| Blocked by a defender | 74 | 82 | 77 | 79 |
+| Goal-line transfer | 26 | 37 | 36 | 35 |
+| Missed flick | 44 | 36 | 41 | 40 |
+| Fouls | 29 | 37 | 34 | 39 |
+| Attacks | 333 | 333 | 358 | 334 |
+| Attacker decision mean / max | 279 ms / 5.1 s | 262 ms / 4.6 s | 340 ms / 6.0 s | 356 ms / 5.9 s |
+
+What it shows:
+
+- **None changes the number of goals** beyond chance (31 to 33 in 20
+  matches). The shortfall is mostly the cap (Q78), and none of these
+  changes the cap.
+- **A changes how attacks end:** stuck attacks fall from 17% to 10%,
+  with more saves, more balls blocked by a defender and more balls sent
+  over the goal line in the goal-area span. Closing in on the shot line,
+  instead of cutting a pass lane, leaves the attacker a way to the ball,
+  so it shoots or loses the ball in play instead of being boxed in. That
+  looks more like real play, and the attacker is not weakened.
+- **B gives the most saves (45)** but leaves stuck attacks as they are,
+  and decisions are slower.
+- **D** is close to A, with slower decisions.
+
+Options:
+
+- **A.** Keep A (shot line first near goal), as one named setting. The
+  rules' "Defender" priorities would change: near goal, closing in on
+  the shot line comes before blocking a pass lane.
+- **B.** Keep A and also measure C (a larger cap for shot-line moves
+  only, for example +10 points) on top of it, since goals did not fall.
+- **C.** Keep D.
+- **D.** Keep none; move on to candidate 3 (the closing-move gain).
+
+Suggested: **B**: keep A for the more realistic attack endings, then
+see whether a stronger shot-line move lowers scoring through better
+defending, not a weaker attack.
+
+**Your response: B.**
+
+> **AI note (2026-12-10):** Recorded and built: near goal the defender
+> blocks the shot line, else closes in on it, else blocks a pass lane,
+> else closes in on one (`SHOT_LINE_FIRST_NEAR_GOAL` in
+> `sim_ai_defence.py`, on). The attacker's lookahead predicts the same
+> order, so single matches differ from the trial, but the totals agree
+> (seeds 0 to 19: 33 goals, stuck 34, 10%). C (a larger cap for
+> shot-line moves only) is being measured on top. The rules' "Defender"
+> priorities should change when you ask.
+
+### Q82 — A larger cap for shot-line moves near goal? (option C, 2026-12-10)
+
+Measured on top of A (now built), 20 seeded matches each (seeds 0 to 19,
+2-minute halves, full-match settings). Only shot-line moves near goal
+(blocks and closing in) get the extra cap; pass-lane moves keep the
+normal cap (30% near the ball to 70% at 400 mm). The attacker is
+unchanged, and its lookahead sees the same defender.
+
+| | Before A | A (built) | A + 10 points | A + 20 points |
+|---|---|---|---|---|
+| Goals (own goals) | 33 (2) | 33 (1) | 26 (0) | 17 (2) |
+| Goals per 30 minutes | 12.4 | 12.4 | 9.8 | 6.4 |
+| Saves | 33 | 37 | 32 | 17 |
+| Blocked by a defender | 74 | 87 | 93 | 92 |
+| Stuck | 55 (17%) | 34 (10%) | 52 (15%) | 65 (19%) |
+| Missed flick | 44 | 39 | 42 | 46 |
+| Illegal block-flicks | 1 | 2 | 2 | 6 |
+| Attacker decision mean | 279 ms | 307 ms | 327 ms | 314 ms |
+
+What it shows:
+
+- **+10** lowers scoring by about a fifth through better defending:
+  more attacks are blocked, saves stay about the same, so shots still
+  come. But stuck attacks rise again, most of the way back to before A.
+- **+20** halves both goals and saves: the defence now covers the goal
+  so well that fewer shots are taken at all. Stuck attacks are the
+  highest of all, and illegal block-flicks rise (a stronger flick near
+  the ball, with flick error, touches the ball more often). Close to
+  your 2 to 8 guide, but play would look more blocked and less
+  entertaining.
+- Equal players are the average baseline (G2); a stronger defensive
+  trait (T6) could later use a bonus like this.
+
+Options:
+
+- **A.** Keep +10 for shot-line moves near goal (one named setting).
+- **B.** Keep +20.
+- **C.** Keep neither (A alone); move on to candidate 3, the
+  closing-move gain, which may cut the stuck attacks that +10 brings.
+- **D.** Keep +10 and look at the rise in stuck attacks next.
+
+Suggested: **A**. It lowers scoring through defending, not a weaker
+attack, and keeps saves and shots. Stuck attacks are the remaining cost;
+candidate 3 is the next lever. The rules' "Strength cap" would gain a
+near-goal shot-line exception.
+
+**Your response: A.**
+
+> **AI note (2026-12-10):** Recorded and built: shot-line blocks and
+> closing moves near goal get 10 points on top of the usual block-flick
+> cap (`SHOT_LINE_CAP_BONUS` = 0.10 in `sim_ai_defence.py`); pass-lane
+> moves keep the usual cap. The rules' "Strength cap" and "Defender"
+> sections should change when you ask. Next: candidate 3, the
+> closing-move gain.
+
+### Q83 — The closing-move gain (tuning candidate 3, 2026-12-10)
+
+When no defending piece can reach across a route, the defender "closes
+in": it flicks the piece that can end nearest the route toward it. Today
+that move counts only if it brings the piece at least **10 mm** nearer
+the route (`MIN_CLOSING_GAIN_MM`); a move that gains less is not made,
+and the defender tries another piece, another route, or does not move.
+
+Measured on 2026-12-10 (match harness, 2-minute halves, full-match
+settings; only this value changed, for the real defender and for the
+attacker's prediction of it):
+
+| Gain | Seeds | Goals (own goals) | Saves | Blocked | Stuck | Defender: closing in / no move |
+|---|---|---|---|---|---|---|
+| 0 mm (any gain) | 0 to 19 | 26 (0) | 31 | 88 | 49 (14%) | 547 / 222 |
+| 5 mm | 0 to 19 | 26 (0) | 32 | 93 | 52 (15%) | 545 / 218 |
+| **10 mm (now)** | 0 to 19 | 26 (0) | 32 | 93 | 52 (15%) | 545 / 218 |
+| 20 mm | 0 to 19 | 27 (0) | 29 | 93 | 41 (12%) | 554 / 205 |
+| 40 mm | 0 to 19 | 30 (3) | 29 | 86 | 35 (11%) | 563 / 212 |
+| **10 mm (now)** | 20 to 39 | 38 (3) | 32 | 82 | 40 (12%) | 528 / 165 |
+| 40 mm | 20 to 39 | 32 (3) | 31 | 85 | 35 (11%) | 523 / 181 |
+
+What it shows:
+
+- **Lowering it changes nothing:** 5 mm plays exactly the same matches,
+  and 0 mm almost the same. When a closing move is possible it nearly
+  always gains far more than 10 mm, so the setting rarely decides
+  anything. It is a weak lever.
+- **Raising it to 40 mm cuts stuck attacks** by about a fifth over 40
+  matches (92 to 70), with goals about the same (64 to 62, own goals
+  included) and saves the same. Defenders stop making small shuffles
+  of 10 to 40 mm; the attacker is boxed in less often.
+- The effect is concentrated in a few matches; about half the matches
+  are identical. Seed 2 shows it most (9 stuck attacks to 2): watch it
+  from 03:30, where Away is stuck seven times in 25 seconds as the ball
+  stays hemmed in near the goal. Seed 30 (5 stuck to 0) is the other.
+- The reason is not traced yet: the smaller closing moves may be the
+  ones that finish boxing the ball in.
+
+Options:
+
+- **A.** Raise it to **40 mm** (one named setting). Defenders make
+  fewer, more purposeful closing moves; fewer stuck attacks; scoring
+  unchanged. The rules' "Close in" says "10 mm or more, provisional".
+- **B.** Raise it to 20 mm (measured on seeds 0 to 19 only: stuck 52 to
+  41).
+- **C.** Trace seeds 2 and 30 first to see which closing moves boxed the
+  attacker in, then decide.
+- **D.** Keep 10 mm and move on to candidate 4 (the flick delay, pace
+  only).
+
+Suggested: **A**. It improves how attacks end through the defending,
+without touching the attacker, and does not raise scoring. If you would
+rather know the reason first, C.
+
+**Your response: C. Then decide.**
+
+> **AI note (2026-12-10, traced as you asked):** Every closing move in
+> seeds 0 to 39 was traced at today's 10 mm, with the gain measured on
+> the move as played and what the 40 mm rule would have done instead on
+> the same board.
+>
+> - Of 1,075 closing moves, only **24 (2%)** gained less than 40 mm
+>   (2 gained 10 to 20 mm, 4 gained 20 to 30 mm, 18 gained 30 to 40 mm).
+> - **None of those 24 was followed by a stuck attack.** With the 40 mm
+>   rule, 22 of them would have become a different closing move and 2
+>   no move.
+> - Across all closing moves, only 19 (2%) were followed straight away
+>   by a stuck attack, all after large moves.
+>
+> So the small closing moves do not box the attacker in. Why did 40 mm
+> show fewer stuck attacks? Changing even one move sends the rest of
+> the match a different way (different positions, so every later flick
+> error lands differently). In seed 2, the first difference is at
+> 02:37, where Away closes in by only 15 mm today and would not move at
+> 40 mm. From there the match goes another way, and the run of seven
+> stuck attacks from 03:34 does not happen. That is chance, not the
+> setting. Twenty or forty short matches are not enough to see a
+> difference of this size reliably.
+>
+> Suggested now: **D**, keep 10 mm and move on to candidate 4 (the
+> flick delay). For later candidates, measure on more seeds (60 or
+> more) before judging a change of a fifth or less.
+
+**Your response: D**
+
+> **AI note (2026-12-10):** Recorded: the closing-move gain stays at
+> 10 mm; no code change. Candidate 3 is closed; next is candidate 4,
+> the flick delay, measured on 60 or more seeds.
 
 ## Player traits (later stage)
 

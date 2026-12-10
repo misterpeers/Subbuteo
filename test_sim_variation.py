@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import sim_turns
 from sim_ai_brain import block_flick_cap
+from sim_ai_defence import SHOT_LINE_CAP_BONUS, ball_near_shooting_area
 from sim_ai_flick import distance_between_mm
 from sim_match import Match, play_match
 from sim_physics import (
@@ -233,7 +234,11 @@ class ControllerVariationTests(unittest.TestCase):
         self.assertIsNone(flicks[0].error)
 
     def test_varied_block_flicks_stay_within_their_cap(self) -> None:
-        """Q62: an error never takes a block-flick above its strength cap."""
+        """Q62: an error never takes a block-flick above its strength cap.
+
+        A shot-line move near goal may use the cap plus the shot-line bonus
+        (Q82); every other block-flick stays within the usual cap.
+        """
         applied: list[tuple[float, float]] = []
         real_apply = sim_turns.apply_block_flick
 
@@ -242,6 +247,10 @@ class ControllerVariationTests(unittest.TestCase):
             cap = block_flick_cap(
                 distance_between_mm(piece.position, world.ball.position)
             )
+            if plan.route.kind == "shot" and ball_near_shooting_area(
+                world.ball.position, piece.team
+            ):
+                cap = min(1.0, cap + SHOT_LINE_CAP_BONUS)
             applied.append((plan.strength, cap))
             return real_apply(world, plan)
 

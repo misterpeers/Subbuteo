@@ -430,7 +430,10 @@ match for both teams, with the line defence as the default.
   this turn, it **closes in**: it makes a legal capped block-flick that
   brings a piece closer to the most useful route (the shot line first),
   so that it can block on a later turn. It does not move only when no
-  legal block-flick or closing move exists.
+  legal block-flick or closing move exists. Near goal (the ball within
+  380 mm of its goal line) the shot line comes before every pass lane:
+  if no piece can block the shot line, the defender closes in on it
+  rather than blocking a pass lane.
 - The block-flick action must not cause the defending piece to contact the
   ball or an attacking figure. An illegal block-flick is invalidated: every
   piece and the ball are put back where they were before it, play returns
@@ -451,7 +454,11 @@ match for both teams, with the line defence as the default.
   values, still to be tuned in testing: 30% of a full flick within 100 mm
   of the ball, rising to 70% at 400 mm or more. (They were raised from
   20% and 60% after match testing showed that defenders left behind the
-  ball could not get back in time.)
+  ball could not get back in time.) Near goal (the ball within 380 mm of
+  the defended goal line), a block-flick or closing move toward the
+  shot line may use **10 points more** (for example 40% instead of 30%
+  near the ball); pass-lane moves keep the usual cap. The bonus is
+  provisional, to tune.
 - **Piece choice:** The defender moves the piece closest to the ball among
   those that can reach a legal blocking position within their cap.
 
@@ -732,12 +739,21 @@ continues.
 In each case, move the piece closest to the ball that can legally reach the
 blocking position within its strength cap. If a piece already blocks that
 route, block the next most useful route with a different piece instead.
+Near goal, a shot-line move may use 10 points more cap (see "Strength
+cap").
 
 4. **Close in:** If no piece can reach across any route within its cap,
    move the piece that can end nearest an open route (the shot line
    first, then the pass lanes) as far toward it as its cap allows,
    legally, so that it can block on a later turn. The move must bring it
    meaningfully closer (10 mm or more, provisional).
+
+**Near goal, the shot line first:** with the ball within 380 mm of the
+defended goal line, the order is: block the shot line; otherwise close in
+on it; otherwise block a pass lane; otherwise close in on a pass lane.
+Pieces already blocking a route stay where they are. Measured in
+matches, this ends fewer attacks with the attacker boxed in (stuck) and
+more with a save, a block or the ball over the goal line.
 
 ### Clear lanes and bank passes
 
@@ -887,7 +903,11 @@ turn controller.
   first, then pass lanes) moves toward its nearest blocking spots as far
   as its cap allows, simulated first, and only if it ends at least 10 mm
   nearer the route. Only if no closing move exists either does the
-  defender not move. After the field response (or no move), the
+  defender not move. Near goal (the ball within 380 mm), the shot line
+  comes before the pass lanes for closing moves too (block it, else
+  close in on it, else block a pass lane, else close in on one), and
+  shot-line moves get 10 points more cap; the attacker's lookahead
+  predicts the same reply. Each is a named setting. After the field response (or no move), the
   goalkeeper slides to its position as described under "Goalkeeper"
   (angle bisector near goal, middle otherwise), checked first so it
   touches nothing; the next attacking flick waits until it has stopped.
@@ -955,15 +975,15 @@ turn controller.
   of them the goal rate stays at 100% (5.7 flicks per goal with three
   pieces and with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 83% goals with three attackers
-  against two defenders, 96% with four against two, and 85% with four
-  against four (about 7.7 to 7.8 flicks per goal); most failed attacks
-  end with the attacker stuck, a few with a last-resort flick into a
+  that block-flick (and close in): 78% goals with three attackers
+  against two defenders, 82% with four against two, and 77% with four
+  against four (about 8.7 to 9.8 flicks per goal); failed attacks end
+  about equally with the attacker stuck or with the ball hitting a
   defender. An option adds the opposing goalkeeper (off by default): 98%
   with three pieces and 100% with four (it stays central, as with no
-  defenders there is no response window), and 55% with four against
-  four defenders and the goalkeeper (8.4 flicks per goal), with 21
-  attacks ending in a save, all from last-resort flicks, and 15 stuck.
+  defenders there is no response window), and 42% with four against
+  four defenders and the goalkeeper (10.6 flicks per goal), with 24
+  attacks ending in a save and 18 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -1004,18 +1024,21 @@ turn controller.
   ended (goal, own goal, save, blocked by a defender, missed flick,
   each foul, stuck, failed kick-off, goal-line transfer, time up),
   defender responses, saves by each goalkeeper, goalkeeper play-outs
-  (knocks and dummy flicks), decision times and run time. Chosen seeds can be replayed with their events listed, and
+  (knocks and dummy flicks), decision times and run time. Chosen seeds can be replayed with their events listed (and
+  watched in the match view's replay viewer, below), and
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 15 goals
-  (0 to 4 a match, 2 of them own goals), about 11 per 30 minutes;
-  173 attacks, ending blocked by a defender 27% of the time, stuck 17%,
-  a missed flick 12%, time up 12%, a save 9%, a goal 8% (plus the own
-  goals), a goal-line transfer 7% and a foul 7%; one goalkeeper
-  play-out chosen but cut off by time up; no short kick-off and one
-  illegal block-flick. Seeds 0 to 19 gave about 12 goals per 30
-  minutes, so ten short matches are only a rough guide. With the
+  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
+  (0 to 2 a match, no own goals), about 5 per 30 minutes; 164 attacks,
+  ending blocked by a defender 27% of the time, stuck 20%, a goal-line
+  transfer 12%, time up 12%, a save 9%, a foul 8%, a missed flick 7%
+  and a goal 4%; four goalkeeper play-outs (two knocks, two dummy
+  flicks); no short kick-off and no illegal block-flick. Seeds 0 to 19
+  gave 26 goals, about 10 per 30 minutes, so ten short matches are only
+  a rough guide. Before the near-goal shot-line order and bonus, seeds 0
+  to 19 gave 33 goals (about 12 per 30 minutes), with fewer attacks
+  blocked (74 against 93) and about the same number of saves. With the
   earlier flick error (1 degree, 3%) seeds 0 to 19 gave 42 goals,
   about 16 per 30 minutes, against 33 now: the larger error ends more
   attacks with a miss or a foul, and saves fall slightly because fewer
@@ -1050,6 +1073,19 @@ turn controller.
   new match (START, RESTART or REMATCH) has a new seed, shown in the
   lower frame; with the real-time clock the same seed gives the same
   flicks but not exactly the same match.
+- **Replay viewer:** the match view can also show exactly the match the
+  match harness plays for a seed (same settings, fixed decision clock),
+  so a seed named in a harness report can be watched. On the setup
+  screen, type the seed into the REPLAY SEED box and press REPLAY; the
+  formation and half length chosen above are used (the harness default
+  is the line defence with 2-minute halves). `python demo_match.py
+  --replay SEED` opens it directly. The match is recorded in the
+  background while it plays. Controls: pause, next flick (stop just
+  before the next attacking flick), next event (jump to just before the
+  play leading to the next goal, save, foul, stuck attack, change of
+  possession, goalkeeper play-out, kick-off or time up), speed 0.5x to
+  4x, and from the start. It draws only; it changes no rule or result.
+  `AI_SEEDS.md` lists the harness seeds and what happens in each.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode

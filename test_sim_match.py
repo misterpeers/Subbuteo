@@ -376,10 +376,11 @@ class MatchFlowTests(unittest.TestCase):
     def test_goal_then_conceding_team_kicks_off(self) -> None:
         """After a goal, the board is reset and the other team kicks off.
 
-        Seed 0 scores first (about 66 s, not an own goal) with the Q77
-        flick error limits; seed 5 was used before them.
+        Seed 5 scores first (about 8 s, not an own goal) since the
+        near-goal shot-line order (Q81); seed 0 was used with the Q77
+        flick error limits, and seed 5 before them.
         """
-        match = Match(seed=0, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=5, use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
         conceding = AWAY if goal.team == HOME else HOME

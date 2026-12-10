@@ -15,24 +15,25 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (confirmed at the end of 2026-12-10, after
-Q77 (flick error 1.5 deg / 4.5%) and the time-up play-out fix; scenario runs
+**Commands and baselines** (confirmed at the end of the second session
+of 2026-12-10, after Q81 and Q82 (near-goal shot-line order and cap
+bonus) and the replay viewer; scenario runs
 100 seeds from 0, home team; times on LAPTOP, one run at a time):
 
 | Command | Expected |
 |---|---|
-| `python -m unittest discover -p "test_*.py"` | 373 tests passing (about 50 to 135 s; 2026-12-10) |
+| `python -m unittest discover -p "test_*.py"` | 396 tests passing (about 50 to 140 s; 129 s at the end of 2026-12-10) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goals, 5.4 flicks per goal, 540 decisions (486 planned / 54 sampled), 0 `no_plan`, 0 `flick_limit` (about 12 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100%, 5.4, 540 (499 / 41) (about 16 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100%, 5.7, 567 (504 / 63) (about 20 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100%, 5.7, 572 (527 / 45) (about 24 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 83%, 7.7, 805 (577 / 182 / 33 last resort, 13 no move), 13 `stuck`, 4 `opponent_contact` (first seeds 2, 5, 12, 19, 22, 23, 36, 40, 45, 49); defender 705 responses: 393 blocks, 181 closing in, 0 illegal, 131 no move (about 48 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 2` | 96%, 7.8, 790 (643 / 132 / 13 last resort, 2 no move), 2 `stuck`, 1 `opponent_contact`, 1 `possession_transfer` (seeds 2, 19, 26, 39); 690 responses: 368 / 133 / 0 / 189 (about 48 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 85%, 7.8, 806 (557 / 214 / 25 last resort, 10 no move), 10 `stuck`, 5 `opponent_contact` (first seeds 7, 21, 27, 31, 36, 38, 41, 47, 50, 52); 706 responses: 529 / 140 / 0 / 37 (about 89 s) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 78%, 9.8, 1016 (711 / 265 / 32 last resort, 8 no move), 10 `opponent_contact`, 8 `stuck`, 2 `possession_transfer`, 2 `flick_limit` (first seeds 3, 4, 5, 16, 17, 22, 26, 36, 42, 45); defender 916 responses: 491 blocks, 221 closing in, 0 illegal, 204 no move |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 2` | 82%, 8.7, 927 (713 / 184 / 25 last resort, 5 no move), 9 `opponent_contact`, 5 `stuck`, 3 `possession_transfer`, 1 `flick_limit` (first seeds 3, 16, 17, 28, 34, 44, 45, 46, 47, 53); 827 responses: 433 / 168 / 0 / 226 |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 77%, 9.7, 1018 (701 / 272 / 33 last resort, 12 no move), 12 `stuck`, 10 `opponent_contact`, 1 `possession_transfer` (first seeds 6, 7, 9, 12, 15, 21, 31, 32, 36, 39); 918 responses: 641 / 231 / 0 / 46 |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --goalkeeper` | 98%, 5.5, 557 (491 / 64, 2 no move), 2 `no_plan` (seeds 59, 68) (about 23 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --goalkeeper` | 100%, 5.5, 555 (508 / 47) (about 29 s) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 55%, 8.4, 1007 (613 / 316 / 63 last resort, 15 no move), 21 `save`, 15 `stuck`, 6 `opponent_contact`, 2 `possession_transfer`, 1 `flick_limit` (first seeds 2, 4, 5, 7, 8, 9, 12, 14, 15, 17); 907 responses: 639 / 212 / 0 / 56 (about 193 s) |
-| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 15 goals (home 8, away 7, 2 own goals), 0 to 4 a match, 11.2 per 30 min; scores 1-1, 1-0, 1-1, 0-1, 0-1, 1-1, 0-0, 1-0, 0-1, 3-1; 173 attacks, 1008 flicks; ends: goal 13, own goal 2, save 16, blocked 47, missed 21, illegal contact 7, teammate contact 5, stuck 30, goal-line transfer 12, time up 20; saves home 6 / away 10; 1039 decisions (planned 640 / sampled 318 / last resort 50 / goalkeeper 1 / no move 30); play-outs 0 knocks, 0 dummy flicks; 876 responses (506 / 265 / 1 / 104) (Q77 error limits, 2026-12-10; about 180 s with `--jobs 2`) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 42%, 10.6, 1188 (724 / 348 / 98 last resort, 18 no move), 24 `save`, 18 `stuck`, 12 `opponent_contact`, 3 `possession_transfer`, 1 `flick_limit` (first seeds 0, 2, 3, 4, 5, 6, 7, 8, 9, 10); 1088 responses: 685 / 299 / 0 / 104 |
+| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 7 goals (home 3, away 4, no own goals), 0 to 2 a match, 5.2 per 30 min; scores 1-1, 1-0, 0-0, 0-0, 0-0, 1-1, 0-0, 0-0, 0-1, 0-1; 164 attacks, 1003 flicks; ends: goal 7, save 15, blocked 44, missed 12, illegal contact 9, teammate contact 5, stuck 32, goal-line transfer 20, time up 20; saves home 10 / away 5; 1039 decisions (planned 594 / sampled 336 / last resort 73 / goalkeeper 4 / no move 32); play-outs 2 knocks, 2 dummy flicks; 887 responses (496 / 265 / 0 / 126) (after Q82, 2026-12-10; about 190 s with `--jobs 2`) |
 
 Updated 2026-12-05 for Q65 (the last-resort flick): the four runs with
 defenders changed; the other six are unchanged (no responding defence,
@@ -68,6 +69,15 @@ count rose to 373. The scenario runs use exact flicks and never reach
 time up, so they cannot change: the two standard runs were rerun
 (identical); the other eight were last run at the session start
 (identical) and not rerun after the changes.
+Updated in the second session of 2026-12-10 for Q81 (near goal, the
+shot line before the pass lanes) and Q82 (+10 points on the cap for
+shot-line moves near goal): the four defender runs and the match harness
+changed; test count 376. The six runs without responding defenders
+cannot change (the two standard runs were rerun, identical). Seeds 0 to
+9 give only 7 goals; seeds 10 to 19 gave 19, so ten short matches are a
+rough guide. At the end of that session (replay viewer built, Q83 kept
+10 mm) the suite (396), the two standard runs and the match harness
+were rerun: unchanged apart from the test count.
 
 The goal rates, flicks per goal, outcome counts, test count and decision
 counts are seeded and must match on any machine. Compare timings only with
@@ -78,9 +88,9 @@ and the blocker, defender and goalkeeper runs when a change affects
 opposing pieces, the goalkeeper or the turn controller. A quick headless
 match check: `python -c "import sim_match as m;
 mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt);
-print(mt.home_score, mt.away_score)"` gives **0-1** in about 15 s (line
-defence, goalkeepers, seeded flick variation on by default, seed 0; was
-1-1 before Q77, 2-1 before Q66).
+print(mt.home_score, mt.away_score)"` gives **0-0** in about 15 s (line
+defence, goalkeepers, seeded flick variation on by default, seed 0; 0-1
+before Q81 and Q82, 1-1 before Q77, 2-1 before Q66).
 Optional extra harness runs (Q77 error limits, 2026-12-10):
 `--variation` gives 67%, 5.5, 521 (456 / 64, 1 no move) with 3 pieces,
 and 17%, 6.8, 771 (545 / 193 / 25 last resort, 8 no move) with
@@ -90,77 +100,109 @@ and 17%, 6.8, 771 (545 / 193 / 25 last resort, 8 no move) with
 
 **Task: continue step 5.6 part 3, tuning for realistic play, working
 through the candidates in the user's order (decided 2026-12-10), one at
-a time, measured with the match harness (20 or more seeds, `--jobs 4`;
-scratch scripts can patch a setting in a worker initializer, as
-`try_error.py` did) before anything is kept.** Candidate 1 (flick error
-size, Q77) is done. **Next: candidate 2, shot-line blocking near goal:
-measure and report only (no code change) until the user approves a
-plan.** State at the end of 2026-12-10:
+a time, measured with the match harness before anything is kept: 60 or
+more seeds (`--jobs 4`; split runs so each background command stays
+under 10 minutes; scratch scripts patch a setting in a worker
+initializer, as `try_gain.py` did). Changing a setting sends matches a
+different way from the first changed decision, so differences of a
+fifth or less on 20 to 40 short matches can be chance (Q83); trace the
+cause before recommending a change.** Candidates 1 (flick error, Q77),
+2 (shot-line blocking, Q78, Q81, Q82) and 3 (closing-move gain, Q83:
+kept at 10 mm) are done, and the seeded replay viewer (Q79 B) is built.
+**Next: candidate 4, the flick delay (pace only): measure and report,
+nothing kept until the user approves.** In every report, name seeds for
+the user to replay (see "Working agreements", and `AI_SEEDS.md`).
+State at the end of the second session of 2026-12-10:
 
 - **Standing principle (user, Q77, 2026-12-10):** a realistic simulator
   that is still entertaining. Do not lower scoring by weakening the
   attacker's decision-making ("not nerfing attacks"); prefer better
   defending, and report each candidate's effect on goals and on how
   attacks end before it is kept.
-- **Built on 2026-12-10:** Q77 A, the equal players' flick error limits
-  raised to 1.5 deg and 4.5% (`sim_variation.FlickVariation`
-  defaults); the time-up play-out fix (`TurnController.
-  abandon_play_out`, `advance_dummy_slide`; `Match._run_out_finished`).
-  Rules and `MODULES.md` updated at the user's request.
-- **Where tuning stands** (match harness, 2-minute halves): seeds 0 to
-  9, 15 goals, 11.2 per 30 min; seeds 0 to 19, 33 goals, about 12.4 per
-  30 min (42 before Q77). Seeds 0 to 9 attacks end blocked 27%, stuck
-  17%, missed 12%, time up 12%, save 9%, goal 8% (plus 2 own goals),
-  goal-line transfer 7%, fouls 7%. Q77 lowered goals mostly through
-  misses and fouls; saves fell slightly. The 2 to 8 guide (Q45) is a
-  guide only: never restrict the game to reach it.
-- **Candidate 2, shot-line blocking (next):** earlier trace (2026-12-07,
-  before Q68 and Q77): only 5 of 58 shots had a defender between ball
-  and goal; near goal 201 closing moves on the shot line against 32
-  full blocks. Re-measure with today's settings first (how often the
-  shot line is covered when a shot is taken, which piece tried and why
-  it fell short: cap, legality, a route already blocked, the 380 mm
-  trigger), then propose options. Relevant code: `sim_ai_defence`
-  (`defender_routes`, `plan_block_flick`, `plan_closing_move`,
-  `SHOT_LINE_MARGIN_MM`), `sim_ai_brain.block_flick_cap`.
-- **Remaining candidates, in order:** 3 the closing-move gain
-  (`MIN_CLOSING_GAIN_MM` = 10); 4 the flick delay (pace only); 5
+- **Where tuning stands** (match harness, 2-minute halves, after Q82):
+  seeds 0 to 9, 7 goals (5.2 per 30 min); seeds 0 to 19, 26 goals (9.8
+  per 30 min, 32 saves, 52 stuck, 15%); seeds 20 to 39, 38 goals (40
+  stuck). Seeds 0 to 19 attacks end blocked 26%, stuck 15%, missed
+  12%, goal-line transfer 12%, time up 11%, save 9%, fouls 8%, goal 7%.
+  The 2 to 8 guide (Q45) is a guide only: never restrict the game to
+  reach it.
+- **Candidate 2 done:** near goal the defender blocks the shot line,
+  else closes in on it, before any pass lane (`SHOT_LINE_FIRST_NEAR_GOAL`),
+  and shot-line moves near goal get +10 points of cap
+  (`SHOT_LINE_CAP_BONUS`). Seeds 0 to 19: 33 goals to 26, stuck 17% to
+  15% (10% with the order alone), saves 33 to 32, blocked 74 to 93.
+- **Candidate 3 done (Q83 D, keep 10 mm):** `MIN_CLOSING_GAIN_MM`
+  measured at 0, 5, 10, 20 and 40 mm (scratch `try_gain.py`); lowering
+  changes nothing, 40 mm showed fewer stuck attacks (92 to 70 over
+  seeds 0 to 39) but the trace (`trace_closing.py`: 1,075 closing moves,
+  only 24 under 40 mm, none followed by a stuck attack) showed that was
+  match divergence, i.e. chance.
+- **Replay viewer (Q79 B), built 2026-12-10, not yet seen in a window
+  by the user:** setup screen REPLAY SEED box (type digits; REPLAY or
+  ENTER; uses the formation and half length chosen) or `python
+  demo_match.py --replay SEED [--half-minutes 2] [--formation
+  line|2-2]`. `sim_replay.MatchRecording` plays
+  `sim_match_harness.build_match(seed, settings)` on a background
+  thread and records each update as a frame; `demo_match.ReplayPlayer`
+  plays it (pause, NEXT FLICK, NEXT EVENT, speed 0.5x to 4x, FROM
+  START). A recording repeats `run_match` event for event. Details in
+  `MODULES.md`.
+- **`AI_SEEDS.md` (new, user's request):** what seeds are (sample
+  matches, not tests), the three kinds, how to replay, and harness seeds
+  0 to 19 with what happens in each, for the code after Q82 (still
+  current: Q83 changed nothing). `CLAUDE.md` and
+  `.github/copilot-instructions.md` now name it as AI-maintained, with a
+  "Seeds to watch" section: refresh it after any change that alters
+  matches (scratch `seed_catalogue.py 0 20`; rewrite if the scratchpad
+  is cleared), and name seeds to replay in every report.
+- **Remaining candidates, in order:** 4 the flick delay (pace only); 5
   attacker decision time (mean about 250 to 375 ms, max about 3 to 7 s,
   mostly play-outs and last resorts; real match time in the view); 6
-  the smaller issues: occasional illegal block-flicks (1 in seeds 0 to
-  9), the ball squeezed behind the keeper ("Known issues"), stuck
+  the smaller issues: occasional illegal block-flicks (2 in seeds 0 to
+  19), the ball squeezed behind the keeper ("Known issues"), stuck
   attacks after lone runs (Q71 B, look two touches ahead, or accept).
-- **Not yet seen in a window by the user:** the dummy goalkeeper resting
-  beside each goal and sliding in and out (rare: play-outs are about 1
-  in 10 matches), the larger Q77 flick error, plus the older items (the
-  varied flicks and seed label, the Q60 keeper position, the Q66 cap,
-  play with the Q68 cap and Q69 lookahead). The user noted on
-  2026-12-08 that attacks sometimes look "nerfed"; ask after a window
-  check whether Q77 made that worse.
+- **Not yet seen in a window by the user:** the replay viewer and the
+  setup screen's replay row, the dummy goalkeeper resting beside each
+  goal and sliding in and out (seed 16 has a knock and a dummy flick at
+  02:53 and 02:55), the larger Q77 flick error, plus the older items.
+  The user noted on 2026-12-08 that attacks sometimes look "nerfed";
+  ask after a window check whether Q77 made that worse.
 - Then stage 6, traits (equal players are the **average** baseline).
 
 At the start of the session:
 
-1. Run the twelve commands above (the test suite, ten scenario runs
-   and the match harness) and say whether the results match.
+1. Start the test suite and the match harness in the background and
+   say whether they match once done (Q80 A; the full twelve only when
+   the machine changed, a pull brought outside code, or Python or
+   pygame differ; see `CLAUDE.md`).
 2. Read `USER_NOTES.md` and act on new findings first. The colour-scheme
    note is for later (demonstration files only; never touch the design
    code).
-3. Plan the candidate 2 measurement and, unless the user says
-   otherwise, run it (scratch scripts only) and report with options; do
-   not change project code until the user approves. Ask new questions
-   as Q78 onward.
+3. Ask whether the user has tried the replay viewer; then plan and
+   measure candidate 4. Ask new questions as Q84 onward.
 4. Open questions: Q70 (league matches per event, nothing waits on it)
-   and the traits log (G1 to G4, T1 to T13). Rules and `MODULES.md` are
-   up to date as of 2026-12-10. Tell the user if a change makes them out
-   of date; update them only when asked.
-
+   and the traits log (G1 to G4, T1 to T13). All docs are up to date
+   (rules, `MODULES.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
+   `AI_SEEDS.md`).
 
 If the user gives a different instruction, follow it.
 
 ## Working agreements
 
 - Do not commit or push. Summarise changes and let the user commit.
+- **Seeds to watch (user, 2026-12-10):** in every report of harness
+  results (tuning, testing, tracing), recommend seeds for the user to
+  replay, with the seed number, the settings if not the harness defaults
+  (line defence, 2-minute halves) and roughly when the moment happens
+  (for example "seed 12, saves from 00:56"). `AI_SEEDS.md` (new, at the
+  user's request) explains seeds and lists harness seeds 0 to 19 with
+  what happens in each; refresh its listing and code-state line after
+  every change that alters matches (scratch
+  `seed_catalogue.py 0 20` in the session scratchpad produced it; rewrite
+  it if the scratchpad has been cleared). At the user's request
+  `CLAUDE.md` now lists `AI_SEEDS.md` as an AI-maintained file, with a
+  "Seeds to watch" section and an end-of-session check;
+  `.github/copilot-instructions.md` updated to match.
 - Documentation, session start and session end rules are in `CLAUDE.md`. In
   short: edit only this file and `AI_QUERIES.md`, and say so if other
   documentation is out of date. The user may ask for the rules file to be
@@ -1066,6 +1108,115 @@ change; quick match check now 0-1.
 `SUBBUTEO_SIM_RULES.md`, `MODULES.md`, `AI_QUERIES.md` (Q77), this
 file. `USER_NOTES.md` was not changed. The `--variation` optional figures in "Next
 task" are now out of date. Next: candidate 2 (shot-line blocking).
+
+Second session on 2026-12-10 (LAPTOP, versions unchanged): all twelve
+start-of-session commands matched the baselines exactly (373 tests in
+133 s; ten scenario runs; match harness 15 goals, same scores and attack
+ends; run in four parallel groups, match harness 272 s with `--jobs 2`,
+attacker mean 431 / max 4532 ms, not comparable). No new answers in
+`AI_QUERIES.md`. `USER_NOTES.md`: attacks still look "nerfed" at times,
+the user will wait for traits before commenting further; new requests:
+a seeded replay viewer (**Q79**) and whether the session checks are
+worth their time (**Q80**).
+**Candidate 2 measured** (scratch
+`C:\Users\peers\AppData\Local\Temp\claude\s\382906078279\scratchpad\diag_shotline.py`,
+output `shotline_out.txt` there; seeds 0 to 19; wraps
+`sim_turns.plan_defender_block` and `sim_turns.flick_toward_target`, so
+results are unchanged; no project code changed). 79 shots: 20 goals, 21
+saves; goal mouth at the shot 58% keeper, 13% field pieces, 29% open;
+15 of 79 had any field-piece cover. Response before the shot: closing
+on the shot line 30, full pass-lane block 29, none 11, closing pass 5;
+shot line unreachable 64 of 79. Near-goal responses 660: shot line
+already blocked 165, blocked 129 (always when reachable), unreachable
+366. Unreachable per piece: cap 899, held for a pass lane (Q28) 553,
+legality / path 12; best piece's shortfall median 88 mm (quartiles 46 /
+124). `plan_block_flick` tries a full block on any route before
+`plan_closing_move`, so a pass-lane block beats closing on the shot
+line. Asked **Q78** (measure A shot-line closing first near goal, B free
+a pass-lane blocker, D both; C a larger shot-line cap only if needed).
+**Answers (user, in `AI_QUERIES.md`):** **Q78** as suggested (measure
+A, B and D with scratch patches, 20 seeds; C only if they do little;
+nothing kept until the user chooses). **Q80 A**: `CLAUDE.md` "Starting a
+session" step 1 changed at the user's request (tests and match harness
+in the background at the start; full set only on a machine change,
+outside code, or new Python / pygame); end-of-session runs unchanged.
+`.github/copilot-instructions.md` still has the old routine, if it
+holds one (not edited). **Q79**: the user asked what the viewer would
+give; answered in `AI_QUERIES.md`, waiting on A / B / C.
+**Q78 measured** (scratch `try_shotline.py` in the session scratchpad,
+`install(variant)` worker initializer patches
+`sim_turns.plan_defender_block`; a rebuilt "base" order matched the
+project code exactly on seeds 0 to 3; outputs `q78_*.txt`; seeds 0 to
+19, `--jobs 4`): today 33 goals, 33 saves, 55 stuck (17%); A (near
+goal: block shot, close shot, block lanes, close lanes) 33 goals, 38
+saves, 32 stuck (10%), attacker mean 262 ms; B (held pass-lane blocker
+may block the shot line) 32, 45 saves, 54 stuck, 340 ms; D (both) 31,
+40, 32 stuck, 356 ms. Goals do not move; A cuts stuck attacks. Asked
+**Q81** (suggested: keep A, then measure C on top).
+**Q79 answered B** (replay viewer after candidate 2). **Q81 answered B**
+and A built: `sim_ai_defence.SHOT_LINE_FIRST_NEAR_GOAL` (on), `_Budget`,
+`_blocks_over` and `_closing_over` (the search loops of
+`plan_block_flick` and `plan_closing_move`, now with a shared budget;
+results unchanged when the setting is off), `_shot_line_first` (block
+shot, close shot, block lanes, close lanes), called from
+`plan_defender_block` when `ball_near_shooting_area`. Tests: 2 new in
+`test_sim_ai_defence.py` (closing on the shot line beats a lane block,
+and the old order with the setting patched off; a reachable shot line
+is still blocked); `test_sim_match.test_goal_then_conceding_team_kicks_off`
+moved to seed 5 (seed 0 now scores first in the second half). 375 tests.
+The trial patched only the real response; the built planner is also
+used by the attacker's lookahead (`sim_ai_verify` `_ShotChecker`), so
+seeds differ from the trial but totals agree: seeds 0 to 19, 33 goals
+(1 own), 37 saves, stuck 34 (10%), blocked 87, attacker mean 307 ms
+(scratchpad `q81_built.txt`). Not linted (no pyflakes). Rules
+("Defender" priorities, "Defending") and `MODULES.md`
+(`sim_ai_defence`) are now out of date: tell the user. Next: C on top
+(scratch `try_shotcap.py BONUS`, shot-line moves only). **Measured** (on
+top of A, lookahead patched too; `q81_C10.txt`, `q81_C20.txt`): +10
+points 26 goals (9.8 per 30 min), 32 saves, blocked 93, stuck 52
+(15%), 2 illegal blocks; +20 17 goals (6.4), 17 saves, stuck 65 (19%),
+6 illegal. Asked **Q82** (suggested +10).
+Defender scenario runs with A built (100 seeds, home; would change
+again if Q82 keeps a bonus): 3 v 2 92%, 7.7, 806 (597 / 190 / 13 / 6),
+6 stuck, 2 `opponent_contact`, responses 706 (306 / 282 / 0 / 118); 4 v
+2 98%, 7.4, 747 (621 / 121 / 4 / 1), 1 stuck, 1 transfer, 647 (279 /
+200 / 0 / 168); 4 v 4 92%, 7.1, 721 (548 / 154 / 15 / 4), 4 stuck, 4
+`opponent_contact`, 621 (369 / 225 / 0 / 27); 4 v 4 keeper 60%, 8.0,
+958 (601 / 284 / 64 / 9), 20 saves, 9 stuck, 7 `opponent_contact`, 3
+transfer, 1 `flick_limit`, 858 (430 / 372 / 0 / 56). Per-attack goal
+rates rise (fewer stuck attacks); the scenario runs without defenders
+cannot change.
+**Q82 answered A** and built: `sim_ai_defence.SHOT_LINE_CAP_BONUS` =
+0.10; `_blocks_over` and `_closing_over` take `cap_bonus` (cap = min(1,
+cap + bonus)); `_shot_line_first` passes it for the shot-line steps only.
+The controller already allows a varied block-flick up to the planned
+strength (`max(cap, plan.strength)` in `sim_turns`). Test
+`test_shot_line_cap_bonus_turns_closing_in_into_a_block` (20 defence
+tests). Rules ("Strength cap", "Defender", "Defending") and `MODULES.md`
+out of date: tell the user. **Updated at the user's request** the same
+session (rules, `MODULES.md`, `.github/copilot-instructions.md` for
+Q80), then the replay viewer was built (Q79 B; see "Next task"), and at
+the user's request: the setup screen's REPLAY SEED row; `AI_SEEDS.md`
+(seed explanation and catalogue of seeds 0 to 19); `CLAUDE.md` and
+`.github/copilot-instructions.md` naming `AI_SEEDS.md` as AI-maintained
+("Seeds to watch"); `MODULES.md` and the rules for the replay viewer.
+The user asked that every harness report names seeds to replay (saved
+in "Working agreements" and in the agent memory). Candidate 3 measured
+(Q83); the user chose C (trace), then D (keep 10 mm); see "Next task".
+**Session ended with "EXECUTE ORDER 66"**: 396 tests pass (129 s), the
+two standard scenario runs unchanged (100%, 5.4, 540 (486 / 54) and 540
+(499 / 41)), the match harness seeds 0 to 9 as after Q82 (7 goals; the
+baselines table row corrected, it still showed the Q77 figures). The
+other eight scenario runs were last run after Q82 (defender runs) and
+cannot change from the viewer work.
+**Files changed in the second session of 2026-12-10:**
+`sim_ai_defence.py`, `sim_match_harness.py` (`build_match`),
+`demo_match.py`, new `sim_replay.py`; tests `test_sim_ai_defence.py`,
+`test_sim_match.py`, `test_sim_variation.py`, `test_demo_match.py`, new
+`test_sim_replay.py`; docs `SUBBUTEO_SIM_RULES.md`, `MODULES.md`,
+`CLAUDE.md`, `.github/copilot-instructions.md`, `AI_QUERIES.md` (Q78 to
+Q83), new `AI_SEEDS.md`, this file. `USER_NOTES.md` was edited by the
+user only.
 
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
@@ -2718,18 +2869,18 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of the end of 2026-12-10 (Q77 asked and answered that day) (see the status table at the top of `AI_QUERIES.md`):
+Open as of the end of the second session of 2026-12-10 (Q78 to Q83 asked and answered that day) (see the status table at the top of `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69 and Q71 to Q77; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69 and Q71 to Q83; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q78 at the time of writing; trait ideas go in the traits log as T14
+number, Q84 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

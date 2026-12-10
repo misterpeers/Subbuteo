@@ -1,10 +1,12 @@
 """Focused tests for the headless block-flick planner."""
 
 import unittest
+from unittest.mock import patch
 
 from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
     MIN_CLOSING_GAIN_MM,
+    SHOT_LINE_CAP_BONUS,
     BlockRoute,
     approach_routes,
     ball_near_shooting_area,
@@ -285,6 +287,84 @@ class BlockPlanTests(unittest.TestCase):
         plan = plan_closing_move(world, AWAY, routes, HOME)
 
         self.assertIsNotNone(plan)
+        self.assertEqual(plan.route.kind, "shot")
+
+    def test_near_goal_closing_on_the_shot_line_beats_a_pass_lane_block(
+        self,
+    ) -> None:
+        """Near goal, closing in on the shot line comes before a lane block.
+
+        The defender is near the ball, so its cap is small: it cannot get
+        across the shot line, but it can reach the pass lane beside it.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.82, 0.5)),
+                _piece("home-2", HOME, Vector2(0.84, 0.30)),
+                _piece("away-1", AWAY, Vector2(0.87, 0.37)),
+            ],
+            Vector2(0.84, 0.5),
+        )
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+        self.assertEqual(routes[0].kind, "shot")
+        lane_block = plan_block_flick(world, AWAY, routes, HOME)
+        self.assertIsNotNone(lane_block)
+        self.assertEqual(lane_block.route.kind, "pass")
+
+        with patch("sim_ai_defence.SHOT_LINE_FIRST_NEAR_GOAL", False):
+            old_order = plan_defender_block(world, AWAY, HOME, "home-1")
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertEqual(old_order.route.kind, "pass")
+        self.assertFalse(old_order.closing)
+        self.assertIsNotNone(plan)
+        self.assertTrue(plan.closing)
+        self.assertEqual(plan.route.kind, "shot")
+
+    def test_shot_line_cap_bonus_turns_closing_in_into_a_block(self) -> None:
+        """Near goal, the shot-line bonus lets a piece reach across the line.
+
+        Without the bonus the piece, about 100 mm from the ball, can only
+        close in at its 30% cap; with it, it blocks the shot line outright
+        with a flick above the normal cap and within the cap plus bonus.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.82, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.87, 0.40)),
+            ],
+            Vector2(0.84, 0.5),
+        )
+        piece = world.pieces[1]
+        cap = block_flick_cap(distance_between_mm(piece.position, world.ball.position))
+
+        with patch("sim_ai_defence.SHOT_LINE_CAP_BONUS", 0.0):
+            without = plan_defender_block(world, AWAY, HOME, "home-1")
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertTrue(without.closing)
+        self.assertLessEqual(without.strength, cap + 1e-9)
+        self.assertIsNotNone(plan)
+        self.assertFalse(plan.closing)
+        self.assertEqual(plan.route.kind, "shot")
+        self.assertGreater(plan.strength, cap)
+        self.assertLessEqual(plan.strength, cap + SHOT_LINE_CAP_BONUS + 1e-9)
+
+    def test_near_goal_a_reachable_shot_line_is_still_blocked(self) -> None:
+        """With the setting on, a full shot-line block still comes first."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.73, 0.5)),
+                _piece("home-2", HOME, Vector2(0.60, 0.25)),
+                _piece("away-1", AWAY, Vector2(0.85, 0.56)),
+            ],
+            Vector2(0.75, 0.5),
+        )
+
+        plan = plan_defender_block(world, AWAY, HOME, "home-1")
+
+        self.assertIsNotNone(plan)
+        self.assertFalse(plan.closing)
         self.assertEqual(plan.route.kind, "shot")
 
     def test_no_closing_move_when_every_route_is_already_blocked(self) -> None:

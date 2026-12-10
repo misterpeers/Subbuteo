@@ -27,6 +27,12 @@ Order of decisions (rules, "Defender", and Q28, Q38, Q39):
    must bring the piece at least ``MIN_CLOSING_GAIN_MM`` nearer the route.
 5. Only if no closing move exists either does the defender not move.
 
+Near goal (``SHOT_LINE_FIRST_NEAR_GOAL``, Q78 and Q81), the shot line is
+put before the pass lanes in steps 3 and 4 together: block the shot line,
+else close in on it, else block a pass lane, else close in on a pass lane.
+Pieces already blocking a route are still kept in place. Shot-line moves
+near goal get ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82).
+
 A stuck attacker's move (``plan_stuck_attacker_move``) uses steps 1 to 3
 only.
 """
@@ -70,8 +76,33 @@ MAX_BLOCK_STEPS = 600
 MIN_CLOSING_GAIN_MM = 10.0
 CLOSING_SPOTS_PER_PIECE = 3
 MAX_CLOSING_SIMULATIONS = 16
+# Near goal, closing in on the shot line ranks above a full block on a pass
+# lane (Q78 A, kept by Q81). Measured over 20 matches: stuck attacks 17% to
+# 10%, goals unchanged. A named setting for a later defensive trait (T6).
+SHOT_LINE_FIRST_NEAR_GOAL = True
+# Extra block-flick cap, as a fraction of a full flick, for shot-line
+# blocks and closing moves near goal only (Q82 A). Measured over 20
+# matches with the near-goal order: goals 33 to 26, stuck 10% to 15%.
+SHOT_LINE_CAP_BONUS = 0.10
 
 RouteKind = Literal["shot", "pass"]
+
+
+@dataclass
+class _Budget:
+    """A simulation budget shared by several searches of one decision.
+
+    Attributes:
+        limit: Most simulations allowed.
+        used: Simulations made so far.
+        exhausted: Whether a block search ran out of budget; later block
+            searches of the same decision then find nothing, as a single
+            search would.
+    """
+
+    limit: int
+    used: int = 0
+    exhausted: bool = False
 
 
 @dataclass(frozen=True)
@@ -523,20 +554,46 @@ def plan_closing_move(
         BlockPlan | None: The closing move (``closing=True``), or ``None``
             if no legal move brings a piece closer to any open route.
     """
-    ball = world.ball.position
     movers = _field_pieces(world, moving_team)
     protected_ids = _protected_ids(world, protected_team)
     open_routes, keepers = _open_routes(movers, routes)
-    open_routes.sort(key=lambda route: route.kind != "shot")
     candidates = [piece for piece in movers if piece.body_id not in keepers]
-    simulations = 0
-    for route in open_routes:
+    return _closing_over(
+        world, open_routes, candidates, protected_ids, _Budget(max_simulations)
+    )
+
+
+def _closing_over(
+    world: PhysicsWorld,
+    open_routes: list[BlockRoute],
+    candidates: list[Body],
+    protected_ids: set[str],
+    budget: _Budget,
+    cap_bonus: float = 0.0,
+) -> BlockPlan | None:
+    """Search closing moves over open routes, the shot line first.
+
+    Args:
+        world: The settled world; it is not modified.
+        open_routes: Routes no piece blocks yet.
+        candidates: Pieces that may move (not already blocking a route).
+        protected_ids: Bodies that must not be touched.
+        budget: Simulation budget, shared with other closing searches of
+            the same decision; updated in place.
+        cap_bonus: Added to each piece's block-flick cap (at most 1.0).
+
+    Returns:
+        BlockPlan | None: The closing move for the first route that has
+            one, or ``None``.
+    """
+    ball = world.ball.position
+    for route in sorted(open_routes, key=lambda route: route.kind != "shot"):
         spots = _route_spots(route)
         best: tuple[float, float, BlockPlan] | None = None
         for piece in candidates:
             start_gap = distance_to_route_mm(piece.position, route)
             ball_gap = distance_between_mm(piece.position, ball)
-            cap = block_flick_cap(ball_gap)
+            cap = min(1.0, block_flick_cap(ball_gap) + cap_bonus)
             nearest = sorted(
                 spots,
                 key=lambda spot: distance_between_mm(piece.position, spot),
@@ -550,9 +607,9 @@ def plan_closing_move(
                     world, piece, target, protected_ids
                 ):
                     continue
-                if simulations >= max_simulations:
+                if budget.used >= budget.limit:
                     break
-                simulations += 1
+                budget.used += 1
                 outcome = simulate_block_flick(
                     world, piece.body_id, target, strength, protected_ids
                 )
@@ -571,7 +628,7 @@ def plan_closing_move(
                             target,
                             strength,
                             route,
-                            simulations,
+                            budget.used,
                             closing=True,
                         ),
                     )
@@ -611,11 +668,46 @@ def plan_block_flick(
         (piece for piece in movers if piece.body_id not in keepers),
         key=lambda piece: distance_between_mm(piece.position, ball),
     )
-    simulations = 0
+    return _blocks_over(
+        world, open_routes, candidates, protected_ids, _Budget(max_simulations)
+    )
+
+
+def _blocks_over(
+    world: PhysicsWorld,
+    open_routes: list[BlockRoute],
+    candidates: list[Body],
+    protected_ids: set[str],
+    budget: _Budget,
+    cap_bonus: float = 0.0,
+) -> BlockPlan | None:
+    """Search full blocks over routes in order.
+
+    Args:
+        world: The settled world; it is not modified.
+        open_routes: Routes no piece blocks yet, most useful first.
+        candidates: Pieces that may move, closest to the ball first.
+        protected_ids: Bodies that must not be touched.
+        budget: Simulation budget, shared with other block searches of the
+            same decision; updated in place. Once it runs out, this and
+            later searches find nothing.
+        cap_bonus: Added to each piece's block-flick cap (at most 1.0).
+
+    Returns:
+        BlockPlan | None: The first legal block that ends across its route,
+            or ``None``.
+    """
+    ball = world.ball.position
+    if budget.exhausted:
+        return None
     for route in open_routes:
         spots = _route_spots(route)
         for piece in candidates:
-            cap = block_flick_cap(distance_between_mm(piece.position, ball))
+            cap = min(
+                1.0,
+                block_flick_cap(distance_between_mm(piece.position, ball))
+                + cap_bonus,
+            )
             reachable = [
                 (strength, spot)
                 for spot in spots
@@ -630,9 +722,10 @@ def plan_block_flick(
             ]
             reachable.sort(key=lambda item: item[0])
             for strength, spot in reachable[:MAX_SPOTS_PER_PIECE]:
-                if simulations >= max_simulations:
+                if budget.used >= budget.limit:
+                    budget.exhausted = True
                     return None
-                simulations += 1
+                budget.used += 1
                 outcome = simulate_block_flick(
                     world, piece.body_id, spot, strength, protected_ids
                 )
@@ -640,7 +733,7 @@ def plan_block_flick(
                     outcome.final_position, route
                 ):
                     return BlockPlan(
-                        piece.body_id, spot, strength, route, simulations
+                        piece.body_id, spot, strength, route, budget.used
                     )
     return None
 
@@ -659,16 +752,77 @@ def plan_defender_block(
         attacking_team: The team in possession.
         last_touch_id: The attacking piece that last touched the ball.
 
+    Near goal, with ``SHOT_LINE_FIRST_NEAR_GOAL``, a closing move on the
+    shot line comes before a full block on a pass lane (Q81).
+
     Returns:
         BlockPlan | None: The block-flick; a closing move (``closing=True``)
             when no piece can reach across a route (Q42); or ``None`` if no
             legal move does either.
     """
     routes = defender_routes(world, defending_team, attacking_team, last_touch_id)
+    if SHOT_LINE_FIRST_NEAR_GOAL and ball_near_shooting_area(
+        world.ball.position, defending_team
+    ):
+        return _shot_line_first(world, defending_team, routes, attacking_team)
     plan = plan_block_flick(world, defending_team, routes, attacking_team)
     if plan is not None:
         return plan
     return plan_closing_move(world, defending_team, routes, attacking_team)
+
+
+def _shot_line_first(
+    world: PhysicsWorld,
+    defending_team: str,
+    routes: list[BlockRoute],
+    attacking_team: str,
+) -> BlockPlan | None:
+    """Choose a near-goal response with the shot line before the pass lanes.
+
+    Order: block the shot line, close in on it, block a pass lane, close in
+    on a pass lane. Pieces already blocking any route stay in place (Q28).
+    The block searches share one budget of ``MAX_BLOCK_SIMULATIONS`` and the
+    closing searches one of ``MAX_CLOSING_SIMULATIONS``. Shot-line moves get
+    ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82); pass-lane moves
+    keep the usual cap.
+
+    Args:
+        world: The settled world; it is not modified.
+        defending_team: The team making the block-flick.
+        routes: Routes to protect, shot line first.
+        attacking_team: The team in possession.
+
+    Returns:
+        BlockPlan | None: The chosen move, or ``None`` if none is legal.
+    """
+    ball = world.ball.position
+    movers = _field_pieces(world, defending_team)
+    protected_ids = _protected_ids(world, attacking_team)
+    open_routes, keepers = _open_routes(movers, routes)
+    free = [piece for piece in movers if piece.body_id not in keepers]
+    nearest_first = sorted(
+        free, key=lambda piece: distance_between_mm(piece.position, ball)
+    )
+    shot = [route for route in open_routes if route.kind == "shot"]
+    lanes = [route for route in open_routes if route.kind != "shot"]
+    blocks = _Budget(MAX_BLOCK_SIMULATIONS)
+    closing = _Budget(MAX_CLOSING_SIMULATIONS)
+    order = (("block", shot), ("close", shot), ("block", lanes), ("close", lanes))
+    for kind, chosen in order:
+        if not chosen:
+            continue
+        bonus = SHOT_LINE_CAP_BONUS if chosen is shot else 0.0
+        if kind == "block":
+            plan = _blocks_over(
+                world, chosen, nearest_first, protected_ids, blocks, bonus
+            )
+        else:
+            plan = _closing_over(
+                world, chosen, free, protected_ids, closing, bonus
+            )
+        if plan is not None:
+            return plan
+    return None
 
 
 def plan_stuck_attacker_move(

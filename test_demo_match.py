@@ -36,6 +36,19 @@ from sim_match import (
 )
 from sim_physics import AWAY, HOME, Vector2
 from sim_turns import TurnEvent
+from demo_match import (
+    REPLAY_BUTTONS,
+    ReplayPlayer,
+    parse_arguments,
+    replay_button_labels,
+    replay_click,
+    replay_key,
+    replay_message,
+    replay_side_text,
+    seed_text_after_key,
+)
+from sim_match_harness import MatchSettings
+from sim_replay import MatchRecording, is_flick_event, is_key_event
 
 
 class ViewPositionTests(unittest.TestCase):
@@ -177,6 +190,9 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(screen.contains(rect))
             self.assertGreater(halves[0].top, formations[0].bottom)
             self.assertGreater(rects["start"].top, halves[0].bottom)
+            self.assertGreater(rects["seed"].top, rects["start"].bottom)
+            self.assertEqual(rects["seed"].top, rects["replay"].top)
+            self.assertLess(rects["seed"].right, rects["replay"].left)
 
     def test_formation_choices(self) -> None:
         """Line defence is the default; 2-2 is the other choice."""
@@ -263,6 +279,194 @@ class HalfTimeAndPlanningTests(unittest.TestCase):
         match.phase = "full_time"
         rects = draw_match(surface, match, "", False, (0, 0))
         self.assertEqual(panel_keys & set(rects), {"rematch", "full_time_menu"})
+
+
+
+class ReplayPlayerTests(unittest.TestCase):
+    """The replay viewer's playback (Q79), on one recorded short match."""
+
+    recording: MatchRecording
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Record seed 9 with 20-second halves (away scores) to full time."""
+        cls.recording = MatchRecording(9, MatchSettings(half_seconds=20.0))
+        cls.recording.record_all()
+
+    def setUp(self) -> None:
+        """Start a fresh player on the shared recording."""
+        self.player = ReplayPlayer(self.recording)
+        self.flicks = [f for f, e in self.recording.events if is_flick_event(e)]
+
+    def _play(self, seconds: float) -> None:
+        """Tick the player for some real time in 1/60 s steps."""
+        for _ in range(round(seconds * 60)):
+            self.player.tick(1.0 / 60.0)
+
+    def test_plays_at_the_chosen_speed(self) -> None:
+        """One second of real time moves one (or two) seconds of replay."""
+        self._play(1.0)
+        self.assertAlmostEqual(self.recording.replay_seconds(self.player.frame), 1.0, delta=0.05)
+        self.player.change_speed()
+        self.assertEqual(self.player.speed, 2.0)
+        start = self.recording.replay_seconds(self.player.frame)
+        self._play(1.0)
+        self.assertAlmostEqual(
+            self.recording.replay_seconds(self.player.frame) - start, 2.0, delta=0.1
+        )
+
+    def test_speed_wraps_round(self) -> None:
+        """Faster from 4X goes back to 0.5X, and slower the other way."""
+        self.player.change_speed(2)
+        self.assertEqual(self.player.speed, 4.0)
+        self.player.change_speed(1)
+        self.assertEqual(self.player.speed, 0.5)
+        self.player.change_speed(-1)
+        self.assertEqual(self.player.speed, 4.0)
+
+    def test_pause_holds_the_frame(self) -> None:
+        """While paused the frame does not move."""
+        self._play(0.5)
+        self.player.toggle_pause()
+        frame = self.player.frame
+        self._play(1.0)
+        self.assertEqual(self.player.frame, frame)
+        self.assertTrue(self.player.paused)
+
+    def test_next_flick_stops_just_before_it(self) -> None:
+        """NEXT FLICK plays on and pauses one frame before the next flick."""
+        self._play(0.5)
+        self.player.next_flick()
+        self._play(10.0)
+        self.assertTrue(self.player.paused)
+        target = next(f for f in self.flicks if f > 1)
+        self.assertEqual(self.player.frame, target - 1)
+        self.player.next_flick()
+        self._play(10.0)
+        self.assertEqual(self.player.frame, next(f for f in self.flicks if f > target) - 1)
+
+    def test_next_event_jumps_before_the_play_that_leads_to_it(self) -> None:
+        """NEXT EVENT moves to just before the flick that leads to the event."""
+        self._play(0.5)
+        start = self.player.frame
+        event_frame = self.recording.next_key_frame(start)
+        flick = self.recording.last_flick_frame_before(event_frame, start)
+        self.player.next_event()
+        self.player.tick(0.0)
+        self.assertEqual(self.player.frame, event_frame if flick is None else flick - 1)
+        self.assertFalse(self.player.paused)
+        # A second press moves on to a later event, not the same one again.
+        self.player.next_event()
+        self.player.tick(0.0)
+        self.assertGreater(self.player.frame, flick or event_frame)
+
+    def test_restart_goes_back_to_the_first_frame(self) -> None:
+        """FROM START plays again from frame 0."""
+        self._play(2.0)
+        self.player.toggle_pause()
+        self.player.restart()
+        self.assertEqual(self.player.frame, 0)
+        self.assertFalse(self.player.paused)
+
+    def test_message_follows_the_frame(self) -> None:
+        """The message line is the latest event message at the frame shown."""
+        self._play(0.5)
+        self.assertIn("kick off", self.player.message())
+        goal = next(f for f, e in self.recording.events if e.kind == "goal")
+        self.player._go_to(goal)
+        self.assertTrue(self.player.message().startswith("GOAL! Away"))
+        self.player._go_to(self.recording.frame_count - 1)
+        self.assertTrue(self.player.message().startswith("Full time"))
+        self.assertTrue(self.player.view().finished)
+
+    def test_keys_and_buttons(self) -> None:
+        """Keys and clicks drive the same actions; MENU is reported."""
+        self.assertTrue(replay_key(self.player, pygame.K_SPACE))
+        self.assertTrue(self.player.paused)
+        self.assertTrue(replay_key(self.player, pygame.K_UP))
+        self.assertEqual(self.player.speed, 2.0)
+        self.assertFalse(replay_key(self.player, pygame.K_a))
+        field = pygame.Rect(100, 100, 1000, 667)
+        rects = match_button_rects(field, REPLAY_BUTTONS)
+        self.assertIsNone(replay_click(self.player, field, rects["speed"].center))
+        self.assertEqual(self.player.speed, 4.0)
+        self.assertEqual(replay_click(self.player, field, rects["menu"].center), "menu")
+        labels = replay_button_labels(self.player)
+        self.assertEqual(tuple(labels), REPLAY_BUTTONS)
+        self.assertEqual(labels["speed"], "SPEED 4X")
+        self.assertEqual(replay_side_text(self.player), "Replay seed 9")
+
+    def test_draws_with_replay_buttons(self) -> None:
+        """A frame draws through ``draw_match`` with the replay buttons."""
+        pygame.init()
+        try:
+            surface = pygame.Surface((1280, 900))
+            self.player._go_to(self.recording.frame_count - 1)
+            rects = draw_match(
+                surface,
+                self.player.view(),
+                replay_message(self.player),
+                False,
+                (0, 0),
+                buttons=replay_button_labels(self.player),
+                side_text=replay_side_text(self.player),
+            )
+        finally:
+            pygame.quit()
+        for key in (*REPLAY_BUTTONS, "rematch", "full_time_menu"):
+            self.assertIn(key, rects)
+
+
+class ReplayWaitingTests(unittest.TestCase):
+    """Playing a recording that is still being made."""
+
+    def test_holds_at_the_last_frame_and_jumps_once_recorded(self) -> None:
+        """At the end of the frames so far it waits, then the jump is made."""
+        recording = MatchRecording(9, MatchSettings(half_seconds=20.0))
+        for _ in range(20):
+            recording.step()
+        player = ReplayPlayer(recording)
+        for _ in range(120):
+            player.tick(1.0 / 60.0)
+        self.assertEqual(player.frame, recording.frame_count - 1)
+        self.assertTrue(player.waiting)
+        self.assertTrue(replay_message(player).endswith("(recording...)"))
+        self.assertEqual(replay_side_text(player), "Replay seed 9 (recording)")
+        player.next_event()
+        while recording.next_key_frame(player.frame) is None and recording.step():
+            pass
+        recording.record_all()
+        player.tick(0.0)
+        keys = [f for f, e in recording.events if is_key_event(e) and f > 20]
+        self.assertLessEqual(player.frame, keys[0])
+        self.assertGreater(player.frame, 20)
+
+
+class SeedBoxTests(unittest.TestCase):
+    """Typing a seed on the setup screen."""
+
+    def test_digits_backspace_and_delete(self) -> None:
+        """Digits add, BACKSPACE removes one, DELETE clears, others ignored."""
+        self.assertEqual(seed_text_after_key("", pygame.K_4, "4"), "4")
+        self.assertEqual(seed_text_after_key("4", pygame.K_2, "2"), "42")
+        self.assertEqual(seed_text_after_key("42", pygame.K_BACKSPACE, ""), "4")
+        self.assertEqual(seed_text_after_key("42", pygame.K_DELETE, ""), "")
+        self.assertEqual(seed_text_after_key("42", pygame.K_a, "a"), "42")
+        self.assertEqual(seed_text_after_key("", pygame.K_0, "0"), "0")
+        self.assertEqual(seed_text_after_key("0", pygame.K_7, "7"), "7")
+        self.assertEqual(seed_text_after_key("123456", pygame.K_1, "1"), "123456")
+
+
+class ReplayArgumentTests(unittest.TestCase):
+    """The ``--replay`` command line."""
+
+    def test_defaults_and_replay(self) -> None:
+        """No arguments: no replay; ``--replay`` takes a seed and options."""
+        plain = parse_arguments([])
+        self.assertIsNone(plain.replay)
+        self.assertEqual((plain.half_minutes, plain.formation), (2.0, "line"))
+        replay = parse_arguments(["--replay", "4", "--half-minutes", "1", "--formation", "2-2"])
+        self.assertEqual((replay.replay, replay.half_minutes, replay.formation), (4, 1.0, "2-2"))
 
 
 if __name__ == "__main__":

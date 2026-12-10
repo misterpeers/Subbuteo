@@ -304,6 +304,31 @@ def format_event(event: MatchEvent, half_seconds: float) -> str:
     return " ".join(parts)
 
 
+def build_match(seed: int, settings: MatchSettings) -> Match:
+    """Create the headless match the harness plays for a seed.
+
+    The replay viewer (``sim_replay``) uses the same function, so it shows
+    exactly the match the harness reports.
+
+    Args:
+        seed: The match seed (coin toss and flick errors).
+        settings: The shared settings.
+
+    Returns:
+        Match: A match ready to play, planning in step (not in the
+            background), with the fixed per-decision clock allowance.
+    """
+    return Match(
+        seed=seed,
+        use_coin_toss=settings.use_coin_toss,
+        home_formation=FORMATIONS[settings.formation],
+        away_formation=FORMATIONS[settings.formation],
+        half_seconds=settings.half_seconds,
+        goalkeepers=settings.goalkeepers,
+        flick_variation=EQUAL_PLAYER_VARIATION if settings.variation else None,
+    )
+
+
 def run_match(seed: int, settings: MatchSettings) -> MatchResult:
     """Play one seeded match headless and summarise it.
 
@@ -320,15 +345,7 @@ def run_match(seed: int, settings: MatchSettings) -> MatchResult:
         MatchResult: The match summary.
     """
     started = time.perf_counter()
-    match = Match(
-        seed=seed,
-        use_coin_toss=settings.use_coin_toss,
-        home_formation=FORMATIONS[settings.formation],
-        away_formation=FORMATIONS[settings.formation],
-        half_seconds=settings.half_seconds,
-        goalkeepers=settings.goalkeepers,
-        flick_variation=EQUAL_PLAYER_VARIATION if settings.variation else None,
-    )
+    match = build_match(seed, settings)
     kick_off_team = match.toss.kick_off_team
     events = play_match(match)
     run_seconds = time.perf_counter() - started

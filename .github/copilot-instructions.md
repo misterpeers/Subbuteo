@@ -7,7 +7,7 @@
 
 ## Documentation and Code Changes
 - Do not create or modify documentation unless the user explicitly instructs you to. This includes [SUBBUTEO_SIM_RULES.md](../SUBBUTEO_SIM_RULES.md), README files, and other documentation or specification files.
-- The only exceptions are [AI_QUERIES.md](../AI_QUERIES.md) and [AI_NOTES.md](../AI_NOTES.md), which you maintain as described in "Open queries" and "Project plan and notes" below. If other documentation falls out of date, tell the user instead of editing it.
+- The only exceptions are [AI_QUERIES.md](../AI_QUERIES.md), [AI_NOTES.md](../AI_NOTES.md) and [AI_SEEDS.md](../AI_SEEDS.md), which you maintain as described in "Open queries", "Project plan and notes" and "Seeds to watch" below. If other documentation falls out of date, tell the user instead of editing it.
 - This restriction does not prevent code changes: when implementing a requested coding task, create or modify the necessary source, test, configuration, or other implementation files. Do not update documentation as a side effect unless explicitly asked.
 
 ## Open queries
@@ -21,6 +21,12 @@
 - Update it as work progresses, not only at the end: when a plan step is finished, started or changed, when the user makes a decision, when you learn something that affects the plan, and when baseline figures (test count, harness results) change.
 - Keep its question list consistent with [AI_QUERIES.md](../AI_QUERIES.md); do not keep a second, different list.
 
+## Seeds to watch
+
+- [AI_SEEDS.md](../AI_SEEDS.md) explains what seeds are and lists the match harness seeds (0 to 19, harness settings) with what happens in each match, so the user can pick one to watch in the replay viewer.
+- After any change that alters matches (rules, AI, physics, settings), refresh its listing, totals, "good seeds to start with" table and code-state line, by playing seeds 0 to 19 with the harness settings.
+- Whenever you report harness results (tuning, testing, tracing), recommend seeds for the user to replay: the seed number, the settings if they are not the harness defaults, and roughly when the moment happens.
+
 ## Starting a session
 This is the only place the start-of-session procedure is written.
 
@@ -30,7 +36,7 @@ Every session, before any project-specific work:
 - In your first response, confirm which files you read and mention any questions the user has answered since [AI_NOTES.md](../AI_NOTES.md) was last updated.
 
 When the user's message is "HELLO THERE" (any capitalisation), also do the following, in order:
-1. Run the full test suite and the scenario harness using the commands in the "Next task" section of [AI_NOTES.md](../AI_NOTES.md), and say whether the results match the baselines recorded there.
+1. Start the full test suite and the match harness (commands and baselines in the "Next task" section of [AI_NOTES.md](../AI_NOTES.md)) in the background, and begin the work while they run; say whether the results match the baselines once they finish. Run the full set of commands (the test suite, every scenario harness run and the match harness) instead only when the machine has changed, a pull brought code changes made outside these sessions, or the Python or pygame version differs from the "Machines" table.
 2. Summarise where the project stands in a few lines.
 3. Plan out the task described in "Next task". Respect its stopping points; in particular, wait for the user's approval before implementing when it says to.
 4. If the user adds text after the phrase, follow that text in preference to the task, and say so.
@@ -39,6 +45,7 @@ When the user's message is "HELLO THERE" (any capitalisation), also do the follo
 ## Ending a session
 When the user says "EXECUTE ORDER 66" or a clear equivalent, do a final review of [AI_NOTES.md](../AI_NOTES.md) before replying:
 - If code changed during the session, run the full test suite and the scenario harness and update the recorded baselines.
+- If matches changed during the session, check that [AI_SEEDS.md](../AI_SEEDS.md) has been refreshed for the final code.
 - Rewrite "Next task" so the next session can start from it with no other context: the task, the commands, and the current baselines.
 - Bring the plan, the user's decisions, the known issues and the open-questions table up to date, and make them agree with [AI_QUERIES.md](../AI_QUERIES.md).
 - Note any other documentation (rules, module guide) that is now out of date, without editing it unless the user asks.
