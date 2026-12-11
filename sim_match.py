@@ -78,14 +78,25 @@ from sim_physics import (
     goalkeeper_body,
     opposing_team,
 )
-from sim_turns import DEFAULT_FLICK_DELAY_SECONDS, TurnController, TurnEvent
+from sim_turns import TurnController, TurnEvent
 from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 
 HALF_SECONDS = 15.0 * 60.0
 DEFAULT_STEP_SECONDS = 1.0 / 60.0
 ATTACK_DECISION_SECONDS = 0.2
 DEFENCE_DECISION_SECONDS = 0.05
-GOAL_RESTART_SECONDS = 2.0
+# Q86 (2026-12-11): the pause after a goal, counted once the ball has
+# stopped, before the kick-off (was 2 s, counted from the goal).
+GOAL_RESTART_SECONDS = 5.0
+# Q86, parked until the simulation is fully tuned: slide the pieces,
+# goalkeepers and ball back to their kick-off spots over the pause (as a
+# player slides them back by hand), with a longer pause (about 10 s for
+# 5-a-side). Off: everything stays put and jumps to its spot at kick-off.
+GOAL_RESET_SLIDE = False
+# Q84 (2026-12-11): the pause after each settled flick in a match, on the
+# match clock. It changes pace only: the same flicks are played, fewer of
+# them fit in a half. The AI tester keeps its own delay.
+MATCH_FLICK_DELAY_SECONDS = 2.0
 KICK_OFF_AREA_MARGIN_MM = 20.0
 KICK_OFF_TAKER_GAP_MM = 2.0
 CENTRE_CIRCLE_RADIUS_MM = 120.0
@@ -615,8 +626,9 @@ class Match:
         home_formation: Formation = FORMATION_LINE_DEFENCE,
         away_formation: Formation = FORMATION_LINE_DEFENCE,
         half_seconds: float = HALF_SECONDS,
-        flick_delay_seconds: float = DEFAULT_FLICK_DELAY_SECONDS,
+        flick_delay_seconds: float = MATCH_FLICK_DELAY_SECONDS,
         goal_restart_seconds: float = GOAL_RESTART_SECONDS,
+        goal_reset_slide: bool = GOAL_RESET_SLIDE,
         attack_decision_seconds: float = ATTACK_DECISION_SECONDS,
         defence_decision_seconds: float = DEFENCE_DECISION_SECONDS,
         half_time_break: bool = False,
@@ -636,7 +648,11 @@ class Match:
             half_seconds: Length of each half on the match clock.
             flick_delay_seconds: Pause between a settled flick and the next.
             goal_restart_seconds: Pause after a goal before the kick-off,
-                counted once the ball has stopped.
+                counted once the ball has stopped; the board slides back
+                to its kick-off spots over it if ``goal_reset_slide``.
+            goal_reset_slide: Whether the board slides back to its
+                kick-off spots during the pause after a goal (Q86,
+                parked: off by default).
             attack_decision_seconds: Headless clock allowance per attacking
                 decision (Q46).
             defence_decision_seconds: Headless clock allowance per defender
@@ -667,6 +683,7 @@ class Match:
         self.seed = seed
         self.half_seconds = half_seconds
         self.goal_restart_seconds = goal_restart_seconds
+        self.goal_reset_slide = goal_reset_slide
         self.attack_decision_seconds = attack_decision_seconds
         self.defence_decision_seconds = defence_decision_seconds
         self.half_time_break = half_time_break
@@ -695,6 +712,7 @@ class Match:
         self.hand_overs = 0
         self._restart_team: str | None = None
         self._restart_remaining = 0.0
+        self._reset_slide: dict[str, tuple[Vector2, Vector2]] | None = None
         self._scores_at_time_up: tuple[int, int] | None = None
         self._pending_events: list[MatchEvent] = []
         self._kick_off(self.toss.kick_off_team)
@@ -836,16 +854,7 @@ class Match:
                 * self.defence_decision_seconds
             )
         elif self.phase == "goal":
-            self.world.step(step)
-            self._restart_remaining = max(0.0, self._restart_remaining - step)
-            if self._restart_remaining == 0.0 and self._world_is_settled():
-                team = self._restart_team
-                assert team is not None
-                self._restart_team = None
-                self.phase = "play"
-                self._kick_off(team)
-                events.extend(self._pending_events)
-                self._pending_events = []
+            self._advance_goal_restart(step, events)
 
         if wall_seconds is None:
             self.clock_seconds += step + allowance
@@ -884,6 +893,99 @@ class Match:
         self.phase = "goal"
         self._restart_team = conceding_team
         self._restart_remaining = self.goal_restart_seconds
+        self._reset_slide = None
+
+    @property
+    def resetting(self) -> bool:
+        """Whether the pause after a goal has started (the ball has stopped).
+
+        With ``goal_reset_slide`` the board slides back to its kick-off
+        spots during it (Q86).
+        """
+        return self._reset_slide is not None
+
+    def _advance_goal_restart(
+        self, step: float, events: list[MatchEvent]
+    ) -> None:
+        """Run the pause after a goal, then take the kick-off (Q86).
+
+        Until the ball and every piece have stopped the world is stepped as
+        usual. Then the pause of ``goal_restart_seconds`` starts. With
+        ``goal_reset_slide`` every field piece, goalkeeper and the ball
+        slide during it in a straight line from where they stopped to their
+        kick-off spots, as a player slides the pieces back by hand; they are
+        placed, not simulated, so nothing collides on the way. Otherwise
+        they stay put. At the end the kick-off places them exactly.
+
+        Args:
+            step: Simulated time to advance.
+            events: The update's event list, extended in place.
+        """
+        team = self._restart_team
+        assert team is not None
+        if self._reset_slide is None:
+            self.world.step(step)
+            if not self._world_is_settled():
+                return
+            self._reset_slide = {
+                body.body_id: (body.position, target)
+                for body, target in self._kick_off_targets(team)
+            }
+            self._restart_remaining = self.goal_restart_seconds
+            step = 0.0
+        self._restart_remaining = max(0.0, self._restart_remaining - step)
+        done = (
+            1.0
+            if self.goal_restart_seconds <= 0.0
+            else 1.0 - self._restart_remaining / self.goal_restart_seconds
+        )
+        bodies = {body.body_id: body for body in self.world.pieces}
+        bodies[self.world.ball.body_id] = self.world.ball
+        slides = self._reset_slide.items() if self.goal_reset_slide else ()
+        for body_id, (start, end) in slides:
+            body = bodies[body_id]
+            body.position = Vector2(
+                start.x + (end.x - start.x) * done,
+                start.y + (end.y - start.y) * done,
+            )
+            body.velocity = Vector2(0.0, 0.0)
+        if self._restart_remaining > 0.0:
+            return
+        self._reset_slide = None
+        self._restart_team = None
+        self.phase = "play"
+        self._kick_off(team)
+        events.extend(self._pending_events)
+        self._pending_events = []
+
+    def _kick_off_targets(self, team: str) -> list[tuple[Body, Vector2]]:
+        """Return each body and its spot for a kick-off by a team.
+
+        Field pieces go to their kick-off spots (the kicking team's taker
+        behind the ball and its line closing the gap), each goalkeeper to
+        the centre of its goal, and the ball to the centre spot. Any other
+        body (a dummy goalkeeper) is left out.
+
+        Args:
+            team: The team kicking off.
+
+        Returns:
+            list[tuple[Body, Vector2]]: The bodies and their kick-off spots.
+        """
+        other = opposing_team(team)
+        positions = {
+            **kick_off_positions(self.formations[team], team, kicking=True),
+            **kick_off_positions(self.formations[other], other),
+        }
+        targets: list[tuple[Body, Vector2]] = []
+        for piece in self.world.pieces:
+            position = positions.get(piece.body_id)
+            if position is not None:
+                targets.append((piece, position))
+            elif piece.kind == "goalkeeper" and piece.team is not None:
+                targets.append((piece, goalkeeper_body(piece.team).position))
+        targets.append((self.world.ball, Vector2(0.5, 0.5)))
+        return targets
 
     def _hand_over(self, events: list[MatchEvent]) -> None:
         """Give the ball to the other team after a sequence ended without one.
@@ -915,17 +1017,9 @@ class Match:
         Args:
             team: The team kicking off.
         """
-        other = opposing_team(team)
-        positions = {
-            **kick_off_positions(self.formations[team], team, kicking=True),
-            **kick_off_positions(self.formations[other], other),
-        }
+        for body, position in self._kick_off_targets(team):
+            body.position = position
         for piece in self.world.pieces:
-            position = positions.get(piece.body_id)
-            if position is not None:
-                piece.position = position
-            elif piece.kind == "goalkeeper" and piece.team is not None:
-                piece.position = goalkeeper_body(piece.team).position
             piece.velocity = Vector2(0.0, 0.0)
         self.world.reset_ball()
         self.controller.reset(
@@ -948,6 +1042,7 @@ class Match:
         """
         self.clock_seconds = self.half_seconds
         self._restart_team = None
+        self._reset_slide = None
         self._scores_at_time_up = (self.world.home_score, self.world.away_score)
         self.phase = "time_up"
         events.append(self._event("time_up", None))

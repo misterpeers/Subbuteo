@@ -15,14 +15,17 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (confirmed at the end of the second session
-of 2026-12-10, after Q81 and Q82 (near-goal shot-line order and cap
-bonus) and the replay viewer; scenario runs
-100 seeds from 0, home team; times on LAPTOP, one run at a time):
+**Commands and baselines** (confirmed at the end of the session of
+2026-12-11, after Q84 (2 s flick delay), Q86 (5 s goal pause) and Q88 C
+(smaller aim error close to the ball); test count 401; the two standard
+scenario runs rerun, unchanged; the other eight scenario runs use exact
+flicks with no pause, so these changes cannot affect them (last run
+after Q82); scenario runs 100 seeds from 0, home team; times on LAPTOP,
+one run at a time):
 
 | Command | Expected |
 |---|---|
-| `python -m unittest discover -p "test_*.py"` | 396 tests passing (about 50 to 140 s; 129 s at the end of 2026-12-10) |
+| `python -m unittest discover -p "test_*.py"` | 401 tests passing (about 50 to 140 s; 107 s on 2026-12-11) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goals, 5.4 flicks per goal, 540 decisions (486 planned / 54 sampled), 0 `no_plan`, 0 `flick_limit` (about 12 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100%, 5.4, 540 (499 / 41) (about 16 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100%, 5.7, 567 (504 / 63) (about 20 s) |
@@ -33,7 +36,7 @@ bonus) and the replay viewer; scenario runs
 | `python sim_scenarios.py --count 100 --seed 0 --team home --goalkeeper` | 98%, 5.5, 557 (491 / 64, 2 no move), 2 `no_plan` (seeds 59, 68) (about 23 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --goalkeeper` | 100%, 5.5, 555 (508 / 47) (about 29 s) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 42%, 10.6, 1188 (724 / 348 / 98 last resort, 18 no move), 24 `save`, 18 `stuck`, 12 `opponent_contact`, 3 `possession_transfer`, 1 `flick_limit` (first seeds 0, 2, 3, 4, 5, 6, 7, 8, 9, 10); 1088 responses: 685 / 299 / 0 / 104 |
-| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 7 goals (home 3, away 4, no own goals), 0 to 2 a match, 5.2 per 30 min; scores 1-1, 1-0, 0-0, 0-0, 0-0, 1-1, 0-0, 0-0, 0-1, 0-1; 164 attacks, 1003 flicks; ends: goal 7, save 15, blocked 44, missed 12, illegal contact 9, teammate contact 5, stuck 32, goal-line transfer 20, time up 20; saves home 10 / away 5; 1039 decisions (planned 594 / sampled 336 / last resort 73 / goalkeeper 4 / no move 32); play-outs 2 knocks, 2 dummy flicks; 887 responses (496 / 265 / 0 / 126) (after Q82, 2026-12-10; about 190 s with `--jobs 2`) |
+| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 9 goals (home 3, away 6, no own goals), 0 to 2 a match, 6.8 per 30 min; scores 0-1, 0-0, 0-2, 1-0, 0-0, 0-0, 0-0, 0-1, 1-1, 1-1; 108 attacks, 702 flicks; ends: goal 9, save 10, blocked 31, missed 8, illegal contact 12, teammate contact 5, stuck 7, goal-line transfer 7, time up 19; saves home 5 / away 5; 710 decisions (planned 463 / sampled 198 / last resort 41 / goalkeeper 1 / no move 7); play-outs 0 knocks, 1 dummy flick; 615 responses (355 / 197 / 2 / 61) (after Q84, Q86 and Q88 C; 2026-12-11; attacker mean 257 / max 4488 ms) |
 
 Updated 2026-12-05 for Q65 (the last-resort flick): the four runs with
 defenders changed; the other six are unchanged (no responding defence,
@@ -89,8 +92,8 @@ opposing pieces, the goalkeeper or the turn controller. A quick headless
 match check: `python -c "import sim_match as m;
 mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt);
 print(mt.home_score, mt.away_score)"` gives **0-0** in about 15 s (line
-defence, goalkeepers, seeded flick variation on by default, seed 0; 0-1
-before Q81 and Q82, 1-1 before Q77, 2-1 before Q66).
+defence, goalkeepers, seeded flick variation on by default, seed 0; also
+0-0 after Q84, Q86 and Q88 C; 0-1 before Q81 and Q82, 1-1 before Q77, 2-1 before Q66).
 Optional extra harness runs (Q77 error limits, 2026-12-10):
 `--variation` gives 67%, 5.5, 521 (456 / 64, 1 no move) with 3 pieces,
 and 17%, 6.8, 771 (545 / 193 / 25 last resort, 8 no move) with
@@ -103,70 +106,51 @@ through the candidates in the user's order (decided 2026-12-10), one at
 a time, measured with the match harness before anything is kept: 60 or
 more seeds (`--jobs 4`; split runs so each background command stays
 under 10 minutes; scratch scripts patch a setting in a worker
-initializer, as `try_gain.py` did). Changing a setting sends matches a
-different way from the first changed decision, so differences of a
-fifth or less on 20 to 40 short matches can be chance (Q83); trace the
-cause before recommending a change.** Candidates 1 (flick error, Q77),
-2 (shot-line blocking, Q78, Q81, Q82) and 3 (closing-move gain, Q83:
-kept at 10 mm) are done, and the seeded replay viewer (Q79 B) is built.
-**Next: candidate 4, the flick delay (pace only): measure and report,
-nothing kept until the user approves.** In every report, name seeds for
+initializer, as `try_gain.py` and `try_close.py` did). Changing a
+setting sends matches a different way from the first changed decision,
+so differences of a fifth or less on 20 to 60 short matches can be
+chance (Q83); trace the cause before recommending a change.**
+Candidates 1 to 4 are done (flick error Q77; shot-line blocking Q78,
+Q81, Q82; closing-move gain Q83, kept at 10 mm; flick delay Q84, 2 s,
+with the goal pause Q86, 5 s, slide parked). The missed-flick work
+(Q85, Q87, Q88) ended with **Q88 C built and kept** (the user asked for
+the docs to be updated for it): a flick at the ball has its aim error
+scaled by distance / 100 mm (`FlickVariation.close_range_mm`).
+**Next: candidate 5, attacker decision time** (measure first: mean
+about 250 to 300 ms, p95 about 0.7 s, max about 4.5 s; mostly
+play-outs, last resorts and sampled fallbacks; it costs real match time
+in the view, not in the harness). Before or alongside it, offer the user
+a trace of the **seed 11 loop** (harness settings, 02:51 to the end:
+Home stuck, then Away's flick sends the ball onto its own goal line in
+the goal-area span, possession passes back; 14 stuck attacks, 12
+transfers); it belongs to candidate 6. In every report, name seeds for
 the user to replay (see "Working agreements", and `AI_SEEDS.md`).
-State at the end of the second session of 2026-12-10:
+State at the end of the session of 2026-12-11:
 
 - **Standing principle (user, Q77, 2026-12-10):** a realistic simulator
   that is still entertaining. Do not lower scoring by weakening the
   attacker's decision-making ("not nerfing attacks"); prefer better
   defending, and report each candidate's effect on goals and on how
-  attacks end before it is kept.
-- **Where tuning stands** (match harness, 2-minute halves, after Q82):
-  seeds 0 to 9, 7 goals (5.2 per 30 min); seeds 0 to 19, 26 goals (9.8
-  per 30 min, 32 saves, 52 stuck, 15%); seeds 20 to 39, 38 goals (40
-  stuck). Seeds 0 to 19 attacks end blocked 26%, stuck 15%, missed
-  12%, goal-line transfer 12%, time up 11%, save 9%, fouls 8%, goal 7%.
-  The 2 to 8 guide (Q45) is a guide only: never restrict the game to
-  reach it.
-- **Candidate 2 done:** near goal the defender blocks the shot line,
-  else closes in on it, before any pass lane (`SHOT_LINE_FIRST_NEAR_GOAL`),
-  and shot-line moves near goal get +10 points of cap
-  (`SHOT_LINE_CAP_BONUS`). Seeds 0 to 19: 33 goals to 26, stuck 17% to
-  15% (10% with the order alone), saves 33 to 32, blocked 74 to 93.
-- **Candidate 3 done (Q83 D, keep 10 mm):** `MIN_CLOSING_GAIN_MM`
-  measured at 0, 5, 10, 20 and 40 mm (scratch `try_gain.py`); lowering
-  changes nothing, 40 mm showed fewer stuck attacks (92 to 70 over
-  seeds 0 to 39) but the trace (`trace_closing.py`: 1,075 closing moves,
-  only 24 under 40 mm, none followed by a stuck attack) showed that was
-  match divergence, i.e. chance.
-- **Replay viewer (Q79 B), built 2026-12-10, not yet seen in a window
-  by the user:** setup screen REPLAY SEED box (type digits; REPLAY or
-  ENTER; uses the formation and half length chosen) or `python
-  demo_match.py --replay SEED [--half-minutes 2] [--formation
-  line|2-2]`. `sim_replay.MatchRecording` plays
-  `sim_match_harness.build_match(seed, settings)` on a background
-  thread and records each update as a frame; `demo_match.ReplayPlayer`
-  plays it (pause, NEXT FLICK, NEXT EVENT, speed 0.5x to 4x, FROM
-  START). A recording repeats `run_match` event for event. Details in
-  `MODULES.md`.
-- **`AI_SEEDS.md` (new, user's request):** what seeds are (sample
-  matches, not tests), the three kinds, how to replay, and harness seeds
-  0 to 19 with what happens in each, for the code after Q82 (still
-  current: Q83 changed nothing). `CLAUDE.md` and
-  `.github/copilot-instructions.md` now name it as AI-maintained, with a
-  "Seeds to watch" section: refresh it after any change that alters
-  matches (scratch `seed_catalogue.py 0 20`; rewrite if the scratchpad
-  is cleared), and name seeds to replay in every report.
-- **Remaining candidates, in order:** 4 the flick delay (pace only); 5
-  attacker decision time (mean about 250 to 375 ms, max about 3 to 7 s,
-  mostly play-outs and last resorts; real match time in the view); 6
-  the smaller issues: occasional illegal block-flicks (2 in seeds 0 to
-  19), the ball squeezed behind the keeper ("Known issues"), stuck
+  attacks end before it is kept. Q85 and Q87 were dropped for this
+  reason.
+- **Where tuning stands** (match harness, 2-minute halves, current
+  code): seeds 0 to 9, 9 goals (6.8 per 30 min); seeds 0 to 19, 19
+  goals (about 7 per 30 min), 18 saves; seeds 0 to 59 (scratch
+  `c100_*`), 61 goals (5 own), 50 saves, 62 missed, 78 stuck, 62 fouls,
+  attacker mean 304 ms. Scoring is at the top of the 2 to 8 guide (Q45),
+  which is a guide only: never restrict the game to reach it.
+- **Remaining candidates, in order:** 5 attacker decision time; 6 the
+  smaller issues: illegal block-flicks (3 in seeds 0 to 19), the ball
+  squeezed behind the keeper ("Known issues"), the seed 11 loop, stuck
   attacks after lone runs (Q71 B, look two touches ahead, or accept).
-- **Not yet seen in a window by the user:** the replay viewer and the
-  setup screen's replay row, the dummy goalkeeper resting beside each
-  goal and sliding in and out (seed 16 has a knock and a dummy flick at
-  02:53 and 02:55), the larger Q77 flick error, plus the older items.
-  The user noted on 2026-12-08 that attacks sometimes look "nerfed";
-  ask after a window check whether Q77 made that worse.
+- **Parked (Q86):** the 10 s goal pause with the pieces sliding back
+  (`GOAL_RESET_SLIDE`, built, off), to settle when tuning is finished,
+  with a pause that scales with the number of pieces for 11-a-side.
+- **Replay viewer:** the user has used it (seed 18, 2026-12-11). Not
+  yet seen in a window by the user: the dummy goalkeeper sliding in and
+  out (seed 16: knock 01:12, dummy flick 01:21), the 2 s pace and the
+  5 s goal pause. The user noted that attacks sometimes look "nerfed";
+  ask after a window check.
 - Then stage 6, traits (equal players are the **average** baseline).
 
 At the start of the session:
@@ -178,12 +162,12 @@ At the start of the session:
 2. Read `USER_NOTES.md` and act on new findings first. The colour-scheme
    note is for later (demonstration files only; never touch the design
    code).
-3. Ask whether the user has tried the replay viewer; then plan and
-   measure candidate 4. Ask new questions as Q84 onward.
+3. Ask whether to trace the seed 11 loop first; then plan and measure
+   candidate 5. Ask new questions as Q89 onward.
 4. Open questions: Q70 (league matches per event, nothing waits on it)
    and the traits log (G1 to G4, T1 to T13). All docs are up to date
    (rules, `MODULES.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
-   `AI_SEEDS.md`).
+   `AI_SEEDS.md`) as of the end of 2026-12-11.
 
 If the user gives a different instruction, follow it.
 
@@ -1217,6 +1201,157 @@ cannot change from the viewer work.
 `CLAUDE.md`, `.github/copilot-instructions.md`, `AI_QUERIES.md` (Q78 to
 Q83), new `AI_SEEDS.md`, this file. `USER_NOTES.md` was edited by the
 user only.
+
+Session on 2026-12-11 (LAPTOP, versions unchanged; no outside code):
+start-of-session runs (Q80 A) matched exactly: 396 tests (165 s), match
+harness seeds 0 to 9 the same 7 goals, scores, attack ends, decisions,
+play-outs and responses (249 s with `--jobs 2`; attacker mean 384 /
+max 4136 ms). No new answers in `AI_QUERIES.md`; nothing new in
+`USER_NOTES.md`. **Candidate 4, the flick delay, measured** (no project
+code changed; scratch
+`C:\Users\peers\AppData\Local\Temp\claude\s\288799592529\scratchpad\try_delay.py
+DELAY FIRST COUNT JOBS` wraps `sim_match_harness.build_match` in a
+worker initializer to pass `flick_delay_seconds` (a module constant
+patch would not work: `Match` binds it as a default argument);
+`same_play.py` and an inline half-by-half check; `sum_delay.py` adds
+the outputs `d{1,2,3}_{0,20,40}.txt`). Found: `DEFAULT_FLICK_DELAY_SECONDS`
+= 1.0 (`sim_turns`) is set after each settled flick, block-flick,
+no-move and loss; after an attacking flick with the defence active it is
+replaced by the 0.10 s window, so per attacking flick the clock gains
+about window + one delay. The delay changes **pace only**: seed 3 (60 s
+halves) plays an identical first half at 1 s and 2 s (2 s just stops
+sooner, 45 of 64 events); the second half differs from its first flick
+because the match's flick generator continues from where the first half
+stopped. Seeds 0 to 59 (1 s reproduces 26 goals on 0 to 19 and 38 on
+20 to 39): 1 s 90 goals (11.2 per 30 min), 100 flicks a match, 2.4 s
+of clock per flick; 2 s 65 (8.1), 71, 3.4 s; 3 s 42 (5.2), 55, 4.4 s.
+Attack-end shares unchanged within chance apart from time up (12 / 17 /
+21%). Asked **Q84** (suggested B, 2 s, if the slower pace looks right
+in the view; else A).
+**User watched seed 18 in the replay viewer** (first window use of the
+viewer): away pieces right next to the ball miss it at about 01:27 and
+02:27. Traced (scratch `trace_miss.py SEED`, hooks
+`TurnController._finish_attack_planning` and `_vary`, re-simulates the
+plan exact and varied): all five missed flicks in seed 18 were planned
+razor-thin cuts, aim line 17.8 to 20.1 mm from the ball centre (contact
+< 20.25 mm); exact replays all touch and keep the ball, varied ones
+(0.44 to 0.92 deg) miss. Cause: `_ball_contact_plan` accepts
+`alignment > 0.25` (approach up to about 75 deg off the ball's line).
+Seeds 0 to 19 (`edge_stats.py`): 2,001 attacking flicks, 42 missed;
+202 flicks (10%) aimed 17 mm or more off centre, 24 of them missed (12%,
+57% of all misses); under 14 mm, 13 of 1,642. Of the 202: planned 164
+(advance 106, pass 25, setup 21, shot 12), last resort 38. Asked
+**Q85** (suggested A: planned flicks' aim within 16 mm of the ball
+centre, named setting, last resort exempt; measure on 60 seeds first).
+**Answers (user, in `AI_QUERIES.md`):** **Q84 B** (2 s) and "perhaps a
+longer delay after goals" (asked as **Q86**: suggested 10 s, with the
+pieces sliding back to formation in the view). **Q85:** the user asked
+whether accuracy should depend on skill and on the piece's distance
+from the ball; answered there (the error is an angle, so distance
+already counts; these misses had 0.15 to 0.35 mm margin, so the cause
+is the flick chosen; distance-dependent error noted under T3), still
+waiting on A / B / C. **Q84 built:** `sim_match.MATCH_FLICK_DELAY_SECONDS
+= 2.0` (comment; `Match` default; the `DEFAULT_FLICK_DELAY_SECONDS`
+import dropped). The AI tester keeps `TRAINING_FLICK_DELAY_SECONDS`;
+the scenario harness has no pause. Three tests needed a goal in a short
+match and moved seed: `test_sim_match.test_goal_then_conceding_team_kicks_off`
+seed 5 to 19 (home goal at about 37 s; seed 5's old goal was 11 s into
+the second half), `test_sim_replay` `SEED` 9 to 7 and
+`test_demo_match.ReplayPlayerTests` 9 to 7 (20 s halves, an away goal
+at 02:00 + 11.8 s), with its "Replay seed 7" label. 396 tests pass; the
+two standard scenario runs unchanged; match harness seeds 0 to 9 10
+goals (was 7; seeds 0 to 59 trial 8.1 per 30 min); quick check 0-0.
+`AI_SEEDS.md` refreshed (scratch `seed_catalogue.py 0 20` from the
+2026-12-10 scratchpad; output `catalogue_q84.txt` in this session's):
+16 goals, 20 saves, 4 play-outs, no illegal blocks. The rules ("Match
+flow (headless)", "Match harness" reference result, the per-decision
+clock) are out of date for Q84: tell the user. Not linted (no
+pyflakes).
+**Q86 answered A with D, built, then revised by the user** ("A with D
+later once the simulation is built and fully tuned, for now go for 5
+seconds"; in session: "park the long pause"). Built in `sim_match`:
+`GOAL_RESTART_SECONDS` = 5.0 (was 2.0), counted once the ball and every
+piece have stopped (was counted from the goal, concurrently; the rules
+already said "once the ball has stopped"); `GOAL_RESET_SLIDE` = False
+and `Match(goal_reset_slide=)`: when on, every field piece, keeper and
+the ball slide linearly to their kick-off spots over the pause (placed,
+not simulated; `_advance_goal_restart`, `_kick_off_targets` (shared
+with `_kick_off`), `_reset_slide`, property `resetting` = the pause has
+started); time up clears it. Tests: new `test_sim_match.GoalResetTests`
+(slide switched on: halfway positions, exact kick-off spots; default:
+board stays put, pause = 5 s of clock; time up during the pause). 399
+pass; harness seeds 0 to 9 the same scores as with the 2 s goal pause
+(705 flicks); quick check 0-0; `AI_SEEDS.md` refreshed (16 goals, 19
+saves, 5 play-outs; output `catalogue_q86.txt`). The user's question
+(is 10 s enough for 10 pieces?) answered in `AI_QUERIES.md`: about 2.5
+s per piece per team; settle when the slide is unparked.
+**Q85 A measured** (scratch `try_cut.py LIMIT FIRST COUNT JOBS` wraps
+`sim_ai_brain._ball_contact_plan` and refuses plans whose aim passes
+the ball centre by more than LIMIT; `plan_last_resort_flick` exempt via
+a flag, also patched in `sim_turns`; `sum_runs.py PREFIX...` totals the
+`PREFIX_{0,20,40}.txt` outputs). Both runs on the 10 s goal pause code
+(the 5 s edit landed after the last 16 mm group had started; checked by
+file times). Seeds 0 to 59: today 56 goals (2 own), 63 saves, 71
+missed, 45 fouls, sampled 1,296, mean 290 ms; 16 mm 41 (3), 45, 39, 64,
+1,537, 318 ms. Not kept (weakens the attack). Seed 15 traced: misses
+also from sampled flicks 250 to 390 mm out aimed 14 mm off centre, and
+one 554 mm flick that fell short. Asked **Q87** (A: risky if aim offset
+> 20.25 - distance x tan(1.5 deg); ranked below safe flicks of the same
+kind, not refused; planned and sampled; one named setting; measure on
+60 seeds).
+**Q87 answered A and measured** (scratch `try_margin.py ERROR_DEG FIRST
+COUNT JOBS`: wraps `_rank_key` and `_sampled_rank_key` to insert a
+"risky" element after the category, and `plan_verified_team_flick` (in
+`sim_ai_verify` and `sim_turns`) to keep a stack of the boards planned
+on; 0 deg reproduces the harness exactly). Seeds 0 to 59, current code
+(2 s pause, 5 s goal pause): today 58 goals (2 own), 62 saves, 71
+missed, 62 stuck, mean 288 ms; 1.5 deg 44 (4), 42, 64, 85, 286 ms. Not
+kept. Asked **Q88** (A: leave misses to traits; B: mark only aims with
+under 1 mm to spare; C: bring a distance-dependent aim error forward for
+equal players, smaller within about 100 mm of the ball; suggested C,
+else A).
+**Q88 answered C (session) and built:** `sim_variation.FlickVariation`
+gains `close_range_mm` (100; 0 turns it off) and
+`close_range_aim_factor(variation, distance_mm)` (distance / range, at
+most 1); `TurnController._vary(..., at_ball=True)` scales the aim error
+for the attacking flick (kick-off included) and the dummy flick, by the
+piece's centre distance from the ball; block-flicks unchanged. Tests:
+`CloseRangeAimTests` (3) and defaults / bad-settings checks. Measured
+(scratch `try_close.py CLOSE_MM FIRST COUNT JOBS`, `edge_dist.py`;
+outputs `c100_*` against `m0_*`): seeds 0 to 59, goals 58 (2 own) to 61
+(5), saves 62 to 50, missed 71 to 62, stuck 62 to 78, fouls 49 to 62,
+attacker mean 288 to 304 ms: within chance. Misses within 100 mm, seeds
+0 to 19: 2 of 693 to 1 of 689; misses are mostly flicks from 250 mm or
+more (19 of 300). Three `test_sim_match` tests needed a goal early in a
+120 s half and moved from seed 19 to seed 8 (home goal at about 22 s).
+Match harness and `AI_SEEDS.md` refreshed (19 goals, 18 saves, 3
+play-outs, 3 illegal block-flicks). **Seen:** seed 11 (harness
+settings) loops from 02:51 to the end: Home stuck, then Away's flick
+sends the ball onto its own goal line inside the goal-area span
+(possession passes back), 14 stuck attacks and 12 transfers. Not traced
+yet; a candidate 6 item. The rules ("Flick accuracy"; also "Match flow
+(headless)", "Match harness" and the goal pause for Q84 and Q86) and
+`MODULES.md` (`sim_variation`, `sim_turns`, `sim_match`) are out of
+date: tell the user.
+**Docs updated at the user's request (end of 2026-12-11):** rules
+"Flick accuracy" (new "Close to the ball" item), "Implementation status"
+("Flick accuracy", "Match flow (headless)": the 2 s pause between
+flicks and the 5 s goal pause, slide parked; "Match harness" reference
+result for the current code; "Tuning for realistic play"); `MODULES.md`
+(`sim_turns` flick variation, `sim_variation` `close_range_mm` and
+`close_range_aim_factor`, `sim_match` goal pause, slide and flick delay,
+the tests rows for `test_sim_variation`, `test_sim_match`,
+`test_demo_match` and `test_sim_replay`). All docs are up to date.
+**Session ended with "EXECUTE ORDER 66"**: after the last code change
+the suite (401 tests), the two standard scenario runs (unchanged: 100%,
+5.4, 540 (486 / 54) and 540 (499 / 41)), the quick check (0-0) and the
+match harness (seeds 0 to 9, the row in "Next task") were run;
+`AI_SEEDS.md` is for the final code.
+**Files changed on 2026-12-11:** `sim_match.py`, `sim_turns.py`,
+`sim_variation.py`; tests `test_sim_match.py`, `test_sim_variation.py`,
+`test_sim_replay.py`, `test_demo_match.py`; docs
+`SUBBUTEO_SIM_RULES.md`, `MODULES.md`, `AI_QUERIES.md` (Q84 to Q88, T3
+note), `AI_SEEDS.md`, this file. `USER_NOTES.md` was not changed.
 
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
@@ -2869,24 +3004,30 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of the end of the second session of 2026-12-10 (Q78 to Q83 asked and answered that day) (see the status table at the top of `AI_QUERIES.md`):
+Open as of the end of the session of 2026-12-11 (Q84 to Q88 asked and answered that day) (see the status table at the top of `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69 and Q71 to Q83; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69 and Q71 to Q88; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q84 at the time of writing; trait ideas go in the traits log as T14
+number, Q89 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.
 
 ## Known issues and notes
 
+- (2026-12-11) **Seed 11 loop** (harness settings, after Q88 C): from
+  02:51 to full time Home is stuck, then Away's flick sends the ball
+  onto its own goal line inside the goal-area span, possession passes
+  back, and it repeats about every 4 s (14 stuck attacks, 12 goal-line
+  transfers). Not traced; candidate 6. Possibly the ball rests where
+  only Away can reach it and every Away flick touches its goal line.
 - (2026-12-07, later session on LAPTOP) `claude_project_template/`
   (untracked; a generic copy of this project's working method for new
   projects) was updated at the user's request to include the standards

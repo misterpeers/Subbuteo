@@ -18,6 +18,12 @@ Decided so far:
   closing moves and the stuck attacker's move all vary; a block-flick's
   varied strength never exceeds its cap. The goalkeeper's slide is exact.
 - **Q63:** a match owns one seeded generator, so a seed replays the match.
+- **Q88 C (2026-12-11):** a flick meant to strike the ball (an attacking
+  flick, the kick-off, the dummy goalkeeper's flick) has a smaller aim
+  error when the piece is close to the ball: within ``close_range_mm`` of
+  the ball (centre to centre) the drawn angle is scaled by the distance
+  over ``close_range_mm`` (``close_range_aim_factor``), so a piece touching
+  the ball has about a fifth of the error. The draws are unchanged.
 
 Everything here is headless; positions are normalized and the arithmetic is
 done in millimetres.
@@ -42,11 +48,16 @@ class FlickVariation:
             planned strength either way (0.045 is 4.5%).
         spread: The standard deviation of each error as a fraction of its
             limit (Q61: 0.5).
+        close_range_mm: Within this distance of the ball (centre to
+            centre) a flick meant to strike the ball has its aim error
+            scaled down in proportion to the distance (Q88 C); 0 turns the
+            scaling off.
     """
 
     aim_limit_deg: float = 1.5
     strength_limit: float = 0.045
     spread: float = 0.5
+    close_range_mm: float = 100.0
 
     def __post_init__(self) -> None:
         """Check the settings.
@@ -55,8 +66,15 @@ class FlickVariation:
             ValueError: If a limit or the spread is negative, or the strength
                 limit is 1.0 or more (the flick could vanish).
         """
-        if min(self.aim_limit_deg, self.strength_limit, self.spread) < 0.0:
-            raise ValueError("Variation limits and spread must not be negative.")
+        if min(
+            self.aim_limit_deg,
+            self.strength_limit,
+            self.spread,
+            self.close_range_mm,
+        ) < 0.0:
+            raise ValueError(
+                "Variation limits, spread and close range must not be negative."
+            )
         if self.strength_limit >= 1.0:
             raise ValueError("The strength limit must be below 100%.")
 
@@ -118,6 +136,29 @@ def draw_flick_error(variation: FlickVariation, rng: Random) -> FlickError:
     aim = _bounded_normal(rng, variation.aim_limit_deg, variation.spread)
     strength = _bounded_normal(rng, variation.strength_limit, variation.spread)
     return FlickError(aim, 1.0 + strength)
+
+
+def close_range_aim_factor(
+    variation: FlickVariation, ball_distance_mm: float
+) -> float:
+    """Return the factor on the aim error for a flick at the ball (Q88 C).
+
+    A short flick from close to the ball is more precise than its angle
+    alone gives: within ``close_range_mm`` the aim error shrinks in
+    proportion to the distance, reaching the full error at
+    ``close_range_mm`` and beyond.
+
+    Args:
+        variation: The error sizes, with ``close_range_mm``.
+        ball_distance_mm: Distance from the flicking piece's centre to the
+            ball's centre.
+
+    Returns:
+        float: A factor from 0.0 to 1.0 for the aim angle.
+    """
+    if variation.close_range_mm <= 0.0:
+        return 1.0
+    return max(0.0, min(1.0, ball_distance_mm / variation.close_range_mm))
 
 
 def apply_flick_error(

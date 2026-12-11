@@ -107,6 +107,11 @@ you. The last column says what is waiting on each one.
 | Q81 | Q78 measured: keep shot line first near goal (A)? | Answered: B; A built 2026-12-10, C being measured | Candidate 2 |
 | Q82 | Shot-line cap bonus near goal (C): keep +10, +20 or none? | Answered: A, +10 built 2026-12-10 | Nothing |
 | Q83 | Closing-move gain (tuning candidate 3): keep 10 mm or raise it? | Answered: C (traced), then D, keep 10 mm | Nothing |
+| Q84 | The flick delay (tuning candidate 4, pace only): keep 1 s or slow the game? | Answered: B, 2 s; built 2026-12-11; goal pause in Q86 | Nothing |
+| Q85 | Missed flicks from a piece right next to the ball (razor-thin cuts) | Answered: A, measured (see Q87); distance idea at traits (T3) | Q87 |
+| Q86 | How long a pause after a goal (and slide the pieces back in the view?) | Answered: 5 s now; 10 s with the slide parked until fully tuned | Later (the slide) |
+| Q87 | Razor-thin cuts: the 16 mm limit cost goals; try a distance-based margin instead? | Answered: A, measured: not kept (cost a quarter of the goals) | Q88 |
+| Q88 | What to do about the misses now: traits, a narrow mark, or a smaller error close in | Answered (session): C; measured, built and kept 2026-12-11 | Nothing (traits T3 later) |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q70 (for later
@@ -2702,6 +2707,361 @@ rather know the reason first, C.
 > 10 mm; no code change. Candidate 3 is closed; next is candidate 4,
 > the flick delay, measured on 60 or more seeds.
 
+### Q84 — The flick delay: keep 1 s or slow the game? (tuning candidate 4, 2026-12-11)
+
+After every flick has settled (and after each block-flick and change of
+possession) play pauses for **1 second** before the next flick. The
+pause counts on the match clock. Today a match averages one attacking
+flick every **2.4 seconds** of match clock: about 1 s of pause, about
+1 s of pieces moving, and the fixed thinking allowance (0.2 s for the
+attacker, 0.05 s for the defender).
+
+**The pause changes pace only, not play.** Checked on seed 3: with 1 s
+and 2 s the first half plays exactly the same flicks with the same
+errors; with 2 s the half simply ends sooner. (The second half then
+differs, because the random flick errors carry on from wherever the
+first half stopped.) So a longer pause means fewer flicks in a half,
+and each attack is played just as before.
+
+Measured on 2026-12-11: 60 seeded matches (seeds 0 to 59, 2-minute
+halves, full-match settings), only the pause changed:
+
+| Pause | 1 s (now) | 2 s | 3 s |
+|---|---|---|---|
+| Match clock per attacking flick | 2.4 s | 3.4 s | 4.4 s |
+| Flicks per 4-minute match | 100 | 71 | 55 |
+| Goals (own goals) | 90 (6) | 65 (3) | 42 (1) |
+| Goals per 30 minutes | 11.2 | 8.1 | 5.2 |
+| Attacks | 992 | 700 | 565 |
+| Goal / save / blocked | 8% / 9% / 28% | 9% / 9% / 29% | 7% / 8% / 29% |
+| Missed / fouls / stuck | 11% / 8% / 12% | 10% / 8% / 9% | 8% / 9% / 11% |
+| Goal-line transfer | 10% | 9% | 6% |
+| Time up | 12% | 17% | 21% |
+
+How attacks end hardly moves (within chance); only "time up" grows,
+because every half still ends one attack and there are fewer attacks.
+Goals per 30 minutes fall about in line with the number of flicks.
+
+In the match view the clock is real time, so the AI's thinking (about
+0.3 s on average) is added too: today about one flick every 2.7 s of
+real time.
+
+Options:
+
+- **A.** Keep 1 s.
+- **B.** 2 s (about 8 goals per 30 minutes, the top of your 2 to 8
+  guide).
+- **C.** 3 s (about 5 per 30 minutes).
+- **D.** Other: a different figure, or pauses that differ (for example
+  a longer pause after a change of possession than between flicks of
+  the same attack).
+
+Points to weigh: this lowers scoring without touching the attack or the
+defence at all, so it fits "not nerfing attacks", but it does so by
+making the game slower, not by making defending better. The right figure
+is how long a real player takes to line up a flick, which is your call.
+A longer pause also makes the match view slower to watch. Only the match
+and the match view change (the scenario harness has no pause), and a
+few tests that rely on match timing may need new seeds.
+
+Suggested: **B**, if a slower, more deliberate pace looks right to you
+in the match view; otherwise **A**, and leave scoring to the remaining
+candidates and traits.
+
+**Your response: B and perhaps a longer delay after goals to simulate the player piece resetting their pieces to their formation. **
+
+> **AI note (2026-12-11):** Recorded and built: in a match the pause
+> after each settled flick is now 2 seconds
+> (`MATCH_FLICK_DELAY_SECONDS` in `sim_match.py`). The AI tester keeps
+> its own pause. The longer pause after a goal is asked in Q86. The
+> rules' "Match flow (headless)" and harness reference figures will need
+> updating when you ask.
+
+### Q85 — Missed flicks from a piece right next to the ball (from your replay of seed 18, 2026-12-11)
+
+You saw away pieces very close to the ball miss it completely in seed 18,
+at about 01:27 and 02:27. Traced: every missed flick in that match was
+planned as a **razor-thin cut**. To send the ball off at a sharp angle,
+the piece was aimed to pass the ball's centre at 17.8 to 20.1 mm; it
+touches the ball only if it passes within 20.25 mm (the piece and ball
+radii added). With perfect aim, as the AI plans it, each one works (a
+re-run without error touches the ball and keeps it every time). With
+the normal flick error, 0.4 to 0.9 degrees here, the piece slides past:
+
+- 01:27, away-2: 28 mm from the ball, aimed 19.9 mm off centre (0.35 mm
+  to spare); a 0.44 degree error misses.
+- 02:27, away-3: 56 mm from the ball, aimed 20.1 mm off centre (0.15 mm
+  to spare); a 0.92 degree error misses.
+
+The planner accepts an approach up to about 75 degrees off the line the
+ball should take, which can need a contact even thinner than the edge;
+simulation then keeps the ones that just touch with perfect aim.
+
+Over 20 matches (seeds 0 to 19), 2,001 attacking flicks:
+
+| Aim passes the ball centre at | Flicks | Missed |
+|---|---|---|
+| under 14 mm | 1,642 | 13 (0.8%) |
+| 14 to 17 mm | 157 | 5 (3%) |
+| 17 mm or more | 202 (10%) | 24 (12%) |
+
+So a tenth of flicks are these fine cuts, and they cause more than half
+of all missed flicks (24 of 42). (Some others will have sent the ball
+the wrong way rather than missing it: a fine cut is also very sensitive
+in direction.) A real player would not try to clip the very edge of the
+ball from close range.
+
+Options (none weakens the attack; each should make it miss less):
+
+- **A. Limit how fine a cut the AI plans:** the piece's aim must pass
+  within, for example, **16 mm** of the ball's centre (a cut of at most
+  about 50 degrees). A planned flick finer than that is not offered;
+  the AI finds another piece or contact. One named setting, so an
+  accuracy or intelligence trait (T1, T3) can change it later. The
+  last-resort flick keeps its fine contacts (it exists to reach a ball
+  wedged against the goalkeeper), and its use is rare.
+- **B. Check for a margin by simulation:** before using a flick, the AI
+  re-simulates it with the aim turned by the error limit each way and
+  ranks a flick that would then miss lower. Closer to how a player
+  judges a risky flick, but it means the AI allows for its own error,
+  which Q62 left for the traits stage; slower decisions.
+- **C. Leave it** until the traits stage: misses are realistic, about 2
+  in 100 flicks.
+
+Suggested: **A** at 16 mm, measured on 60 seeds (goals, misses, how
+attacks end, stuck attacks, decision time) before anything is kept.
+
+**Your response: In the two examples I referenced the player piece was very close to the ball, should accuracy be based on a) player skills but also b) player piece position to the ball? Surely if I'm very close to the ball my chances of missing are slimmer.**
+
+> **AI note (2026-12-11, answering your question):** Both make sense,
+> and (b) already partly holds:
+>
+> - **(a) Skill:** yes, that is the accuracy trait (T3) at the traits
+>   stage: a better player gets a smaller error.
+> - **(b) Distance:** the error is an **angle**, so the closer the piece,
+>   the smaller the sideways slip at the ball. A 1 degree error moves the
+>   piece's path about 0.5 mm at the ball 28 mm away, but about 10 mm
+>   600 mm away. So a close piece already misses much less often than a
+>   far one for the same flick.
+>
+> The two misses you saw happened anyway because the AI left itself
+> almost **no margin**: 0.35 mm and 0.15 mm. Even a much smaller error
+> close in would still miss some of those, and any margin that thin
+> would look implausible to a real player, who would not try to clip
+> the very edge of the ball. So the cause is the choice of flick, not
+> the size of the error.
+>
+> Suggested: still **A** (the AI does not plan cuts finer than about
+> 16 mm off the ball's centre), measured on 60 seeds first. Making the
+> error depend on distance as well (a short, gentle flick from close
+> being more precise than its angle alone gives) can be added with the
+> accuracy trait (noted under T3); it would not fix these misses on its
+> own. Reply A, B or C above, or "A and the distance idea at the traits
+> stage".
+
+**Your response: A and the distance idea at the traits stage.**
+
+> **AI note (2026-12-11):** Recorded: A, measured first. The 16 mm limit
+> is being measured on 60 seeds (planned flicks only; the last resort
+> keeps its fine contacts) against today's code, with the goal pause of
+> Q86 in place; nothing is kept until you have seen the figures. The
+> distance idea is noted under T3.
+
+### Q86 — How long a pause after a goal? (follow-up to Q84, 2026-12-11)
+
+Today, after a goal, play waits until the ball has stopped and then
+pauses **2 seconds** before the kick-off; the pieces jump back to their
+formation at the kick-off. You suggested a longer pause, as a real
+player would take time to put the pieces back. The pause counts on the
+match clock.
+
+- **A. 10 seconds.**
+- **B. 15 seconds.**
+- **C. Other** (give the seconds).
+
+And in the match view, while the pause runs:
+
+- **D. Slide the pieces back to their formation spots** over the pause
+  (drawing only, as the dummy goalkeeper slides), so you can see the
+  reset.
+- **E. Keep the jump at the kick-off** (no drawing change).
+
+Goals are about one per 4-minute match today, so even 15 s changes the
+scoring very little; it mainly takes time out of the match after each
+goal, as in a real game.
+
+Suggested: **A with D later once the simulation is built and fully tuned, for now go for 5 seconds.**.
+
+**Your response: A with D. In real Subbuteo a player will slide their pieces, they don't lift them off the pitch. Is 10 seconds sufficient time? Seems fine for 5 a side but will it be enough for 10 players? I guess they don't have to line up exactly how they would at the start of the half, within a similar formation shape would be acceptable, a real player wouldn't fuss over exact placements.**
+
+> **AI note (2026-12-11):** Recorded and built: after a goal, once the
+> ball has stopped, every field piece, both goalkeepers and the ball
+> slide in a straight line to their kick-off spots over 10 seconds of
+> match time (`GOAL_RESTART_SECONDS` in `sim_match.py`), and then the
+> kick-off is taken. The match view and the replay viewer show the
+> slide. (Before, the 2-second pause started at the goal; now the pause
+> starts once the ball has stopped, as the rules already say.) The
+> pieces are placed, not simulated, so they may pass over each other on
+> the way; nothing is decided during the slide.
+>
+> On your questions:
+>
+> - **10 field pieces:** probably not enough. Both players reset at the
+>   same time, so the time grows with one team's pieces: about 2.5 s a
+>   piece gives 10 s for 4 pieces and about 25 s for 10. Suggested: keep
+>   10 s now, and make it scale with the number of pieces at the
+>   11-a-side step (noted there).
+> - **Exact placement:** the kick-off spots stay exact for now, because
+>   the rules place the pieces on their formation spots. A small, seeded
+>   untidiness in the reset (pieces near, not on, their spots) could be
+>   added later if you want it; it would change the kick-off rule, so it
+>   would need your decision then.
+
+> **AI note (2026-12-11, your revised answer: "A with D later once the
+> simulation is built and fully tuned, for now go for 5 seconds"; in the
+> session: "park the long pause for now, it doesn't add value"):**
+> Done. The pause after a goal is now **5 seconds**, counted once the
+> ball has stopped (`GOAL_RESTART_SECONDS`), and the pieces jump to their
+> kick-off spots at the kick-off, as before. The slide is kept in the code
+> but switched off (`GOAL_RESET_SLIDE = False`), parked until the
+> simulation is fully tuned, with the longer pause and the 11-a-side
+> scaling to settle then.
+
+### Q87 — Razor-thin cuts: the 16 mm limit cost goals (follow-up to Q85, 2026-12-11)
+
+Measured as you chose in Q85: 60 seeded matches (seeds 0 to 59, 2-minute
+halves, full-match settings, with the 2-second flick pause and a 10-second
+goal pause; both runs on the same code), planned flicks refused if their
+aim passes more than 16 mm from the ball's centre, the last resort
+exempt:
+
+| | Today | 16 mm limit |
+|---|---|---|
+| Missed flicks | 71 (11% of attacks) | 39 (6%) |
+| Goals (own goals) | 56 (2) | 41 (3) |
+| Saves | 63 | 45 |
+| Fouls | 45 | 64 |
+| Exploratory (sampled) decisions | 1,296 | 1,537 |
+| Attacker decision time, mean | 290 ms | 318 ms |
+
+Misses nearly halve, but goals fall by about a quarter, saves fall (fewer
+shots), and fouls rise. Refusing every fine cut also refuses the good
+ones (some shots, and advances that set up a shot), so the AI falls back
+to exploratory flicks more often, and those foul more. That weakens the
+attack, against your "not nerfing attacks" principle, so I would not keep
+it.
+
+Seed 15 (today's code, 2-minute halves) shows the misses: fine cuts at
+01:10 (a piece 137 mm from the ball aimed 18.7 mm off centre) and 03:13 (a
+pass aimed 19.6 mm off centre); and exploratory flicks from 250 to 390 mm
+away aimed 14 mm off centre at 00:21 and 00:53, which a small error over
+that distance also turns into a miss.
+
+A better-aimed version uses your distance idea. The margin a flick needs
+is how far its aim can drift at the ball: the error limit (1.5 degrees)
+times the distance to the ball. A flick is **risky** if its aim passes
+the ball's centre closer to the 20.25 mm edge than that margin. For
+example, from 40 mm away the margin is about 1 mm, so a cut up to about
+19 mm off centre is fine; from 400 mm away it is about 10 mm, so only
+flicks within about 10 mm of centre are safe.
+
+Options:
+
+- **A. Distance-based margin, ranked not refused:** risky flicks (planned
+  and exploratory) rank below every safe flick of the same kind, but stay
+  available when nothing safe exists, so no shot or move is lost
+  outright. One named setting (a later accuracy trait, T3, sets it per
+  team). Measure on 60 seeds before keeping.
+- **B. Simulation check:** as Q85 B (re-simulate with the aim turned each
+  way); more exact, slower.
+- **C. Keep today's behaviour** and leave the misses to the traits stage.
+
+Suggested: **A**, measured first.
+
+**Your response: A.**
+
+> **AI note (2026-12-11, measured):** 60 seeded matches (seeds 0 to 59,
+> today's code with the 2-second flick pause and 5-second goal pause;
+> only the ranking changed). Risky flicks (planned and exploratory) were
+> ranked below every safe flick of the same kind, never refused:
+>
+> | | Today | 1.5 degree margin, ranked lower |
+> |---|---|---|
+> | Missed flicks | 71 | 64 |
+> | Goals (own goals) | 58 (2) | 44 (4) |
+> | Saves | 62 | 42 |
+> | Stuck attacks | 62 | 85 |
+> | Attacker decision time, mean | 288 ms | 286 ms |
+>
+> It does not work: misses hardly fall, and goals and saves fall by a
+> quarter to a third, with more stuck attacks. At shooting distance the
+> margin is several millimetres, so many useful shots and advances count
+> as risky and give way to weaker choices; the misses that remain come
+> from flicks chosen anyway (nothing safe was left) or from other causes
+> (long flicks falling short). Not kept. See Q88.
+
+### Q88 — What to do about the misses now (follow-up to Q87, 2026-12-11)
+
+Both fixes tried so far (Q85's 16 mm limit and Q87's distance margin)
+lower scoring by about a quarter. The fine, edgy flicks are part of what
+makes an attack dangerous, so steering the AI away from them weakens it,
+against your "not nerfing attacks" principle.
+
+- **A. Keep today's behaviour** and handle misses at the traits stage:
+  the accuracy trait (T3), with your idea of a smaller error for a
+  short flick from close, would make the near-ball misses rarer
+  without changing what the AI chooses. About 1 attack in 10 ends with
+  a miss today.
+- **B. A narrow version:** mark only the extreme cases as risky, the
+  ones you saw, where the aim leaves under 1 mm to spare at any
+  distance. It touches far fewer flicks, so it should cost far less,
+  but it may also save few misses. Measure on 60 seeds.
+- **C. Bring the distance-dependent error forward now** (equal players,
+  before traits): the aim error shrinks for short flicks from close to
+  the ball, for example scaled down within 100 mm of the ball. The AI's
+  choices stay the same; only the real flick changes, as with Q77. This
+  makes close misses rarer and slightly helps the attack. Measure on
+  60 seeds.
+
+Suggested: **C** if you want the close misses gone now (it matches your
+point that a piece next to the ball should rarely miss), otherwise **A**.
+
+**Your response (given in the session on 2026-12-11):** C.
+
+> **AI note (2026-12-11):** Recorded: for equal players the aim error of
+> a flick meant to strike the ball shrinks when the piece is close to the
+> ball (within about 100 mm), so a piece right next to the ball rarely
+> misses; the AI's choices are unchanged. Measured on 60 seeds and
+> reported before it is kept. This brings forward part of the distance
+> idea noted under T3.
+
+> **AI note (2026-12-11, measured and built, on):** 60 seeded matches
+> (seeds 0 to 59, 2-minute halves, today's code with the 2-second flick
+> pause and 5-second goal pause). Only flicks meant to strike the ball
+> (attacking flicks, the kick-off, the dummy goalkeeper's flick) are
+> scaled: the aim error is multiplied by the piece's distance from the
+> ball divided by 100 mm, up to 1. Block-flicks are unchanged.
+>
+> | | Today | Smaller error within 100 mm |
+> |---|---|---|
+> | Goals (own goals) | 58 (2) | 61 (5) |
+> | Saves | 62 | 50 |
+> | Missed flicks | 71 | 62 |
+> | Stuck attacks | 62 | 78 |
+> | Fouls | 49 | 62 |
+> | Attacker decision time, mean | 288 ms | 304 ms |
+>
+> Misses by distance from the ball (seeds 0 to 19, today and with C):
+> under 60 mm 1 of 410 and 0 of 379; 60 to 100 mm 1 of 283 and 1 of
+> 310; 100 to 250 mm 3 of 416 and 4 of 408; 250 mm or more 19 of 300
+> and 13 of 300. So close misses were already rare (the error is an
+> angle) and C removes them; most misses are long flicks, which C
+> leaves alone. The match totals move within chance (Q83). It does not
+> weaken the attack, so it is in the code (`FlickVariation.close_range_mm`
+> = 100 in `sim_variation.py`; 0 switches it off), to keep unless you
+> say otherwise. A later accuracy trait (T3) can set it per team. The
+> rules' "Flick accuracy" section should change when you ask.
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -2792,7 +3152,11 @@ the code. "Equal players today" says what both AI players do until then.
   real flick, never inside the planner's simulation); a trait would set
   `aim_limit_deg` per team.
 - Equal players today: the same bell-shaped aim error for both, at most
-  1 degree (Q61).
+  1 degree (Q61; 1.5 degrees since Q77).
+- Your idea (Q85, 2026-12-11): accuracy could also depend on the piece's
+  distance from the ball, a short flick from close being more precise
+  than its angle alone gives (the error is an angle, so distance already
+  counts in part).
 
 **Keep / change / remove: TBD**
 

@@ -96,6 +96,7 @@ from sim_variation import (
     FlickError,
     FlickVariation,
     apply_flick_error,
+    close_range_aim_factor,
     draw_flick_error,
 )
 
@@ -1074,7 +1075,10 @@ class TurnController:
         else:
             self.world.add_dummy_goalkeeper(plan.team, plan.start)
             target, strength, error = self._vary(
-                plan.start, plan.target, plan.strength
+                plan.start,
+                plan.target,
+                plan.strength,
+                at_ball=True,
             )
             flick_toward_target(self.world, plan.piece_id, target, strength)
             kind = "dummy_flick"
@@ -1168,6 +1172,8 @@ class TurnController:
         target: Vector2,
         strength: float,
         max_strength: float = 1.0,
+        *,
+        at_ball: bool = False,
     ) -> tuple[Vector2, float, FlickError | None]:
         """Apply the flick variation to a real flick, if it is on.
 
@@ -1180,6 +1186,10 @@ class TurnController:
             strength: The planned strength.
             max_strength: The highest strength allowed (a block-flick's
                 cap, Q62).
+            at_ball: Whether the flick is meant to strike the ball (an
+                attacking flick or the dummy goalkeeper's flick). If so,
+                the aim error shrinks when the piece is close to the ball
+                (Q88 C, ``close_range_aim_factor``).
 
         Returns:
             tuple[Vector2, float, FlickError | None]: The target and
@@ -1189,6 +1199,13 @@ class TurnController:
         if self.flick_variation is None or self.flick_rng is None:
             return target, strength, None
         error = draw_flick_error(self.flick_variation, self.flick_rng)
+        if at_ball:
+            factor = close_range_aim_factor(
+                self.flick_variation,
+                distance_between_mm(origin, self.world.ball.position),
+            )
+            if factor < 1.0:
+                error = replace(error, aim_deg=error.aim_deg * factor)
         if error == NO_ERROR:
             return target, strength, error
         varied_target, varied_strength = apply_flick_error(
@@ -1367,7 +1384,7 @@ class TurnController:
         self.active_piece_id = piece.body_id
 
         target, strength, error = self._vary(
-            piece.position, plan.piece_target, plan.strength
+            piece.position, plan.piece_target, plan.strength, at_ball=True
         )
         if not flick_toward_target(
             self.world,

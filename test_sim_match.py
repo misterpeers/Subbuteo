@@ -4,6 +4,7 @@ import unittest
 
 from sim_match import (
     ATTACK_DECISION_SECONDS,
+    GOAL_RESTART_SECONDS,
     FORMATION_2_2,
     FORMATION_LINE_DEFENCE,
     Formation,
@@ -362,6 +363,95 @@ class TimeUpPlayOutTests(unittest.TestCase):
         )
 
 
+class GoalResetTests(unittest.TestCase):
+    """After a goal the board slides back to its kick-off spots (Q86)."""
+
+    def test_board_slides_back_over_the_pause(self) -> None:
+        """Once the ball stops, everything slides to its spot, then kick-off.
+
+        The slide is parked (off by default), so it is switched on here.
+        Seed 8 (no coin toss, 120-second halves) scores at about 22 s.
+        The slide starts once everything has stopped and lasts
+        ``GOAL_RESTART_SECONDS`` of match time; halfway, each body is
+        halfway along its straight line; at the end the kick-off is taken
+        by the conceding team with every body on its kick-off spot.
+        """
+        match = Match(
+            seed=8,
+            use_coin_toss=False,
+            half_seconds=120.0,
+            goal_reset_slide=True,
+        )
+        events = _run_until(match, "goal")
+        goal = next(event for event in events if event.kind == "goal")
+        while not match.resetting:
+            self.assertEqual(match.update(STEP), [])
+        start = {
+            body.body_id: body.position
+            for body in [*match.world.pieces, match.world.ball]
+        }
+        targets = {
+            body.body_id: spot
+            for body, spot in match._kick_off_targets(match._restart_team)
+        }
+        self.assertEqual(set(targets), set(start))
+        slid = 0.0
+        while slid < GOAL_RESTART_SECONDS / 2 - STEP / 2:
+            self.assertEqual(match.update(STEP), [])
+            slid += STEP
+        for body in [*match.world.pieces, match.world.ball]:
+            a, b = start[body.body_id], targets[body.body_id]
+            self.assertAlmostEqual(body.position.x, (a.x + b.x) / 2, places=6)
+            self.assertAlmostEqual(body.position.y, (a.y + b.y) / 2, places=6)
+            self.assertEqual(body.velocity.length, 0.0)
+        events = _run_until(match, "kick_off", GOAL_RESTART_SECONDS)
+        kick_off = next(event for event in events if event.kind == "kick_off")
+        self.assertNotEqual(kick_off.team, goal.team)
+        self.assertFalse(match.resetting)
+        self.assertEqual(match.phase, "play")
+        for body in match.world.pieces:
+            self.assertEqual(body.position, targets[body.body_id])
+        self.assertEqual(match.world.ball.position, Vector2(0.5, 0.5))
+        self.assertIsNone(match.world.ball_in_net)
+
+    def test_board_stays_put_without_the_slide(self) -> None:
+        """By default the board waits where it stopped, then kicks off.
+
+        The pause lasts ``GOAL_RESTART_SECONDS`` of match time from the
+        moment everything has stopped, and nothing moves during it.
+        """
+        match = Match(seed=8, use_coin_toss=False, half_seconds=120.0)
+        self.assertFalse(match.goal_reset_slide)
+        _run_until(match, "goal")
+        while not match.resetting:
+            match.update(STEP)
+        bodies = [*match.world.pieces, match.world.ball]
+        start = {body.body_id: body.position for body in bodies}
+        clock = match.clock_seconds
+        waited = 0.0
+        while waited < GOAL_RESTART_SECONDS / 2:
+            self.assertEqual(match.update(STEP), [])
+            waited += STEP
+        for body in bodies:
+            self.assertEqual(body.position, start[body.body_id])
+        events = _run_until(match, "kick_off", GOAL_RESTART_SECONDS)
+        self.assertEqual(events[-1].kind, "kick_off")
+        self.assertAlmostEqual(
+            match.clock_seconds - clock, GOAL_RESTART_SECONDS, delta=2 * STEP
+        )
+
+    def test_time_up_during_the_slide_stops_it(self) -> None:
+        """Time up during the slide ends the half where the board stands."""
+        match = Match(seed=8, use_coin_toss=False, half_seconds=120.0)
+        _run_until(match, "goal")
+        while not match.resetting:
+            match.update(STEP)
+        match.clock_seconds = match.half_seconds - STEP / 2
+        events = _run_until(match, "half_time", 1.0)
+        self.assertFalse(match.resetting)
+        self.assertNotIn("kick_off", [event.kind for event in events[:-1]])
+
+
 class MatchFlowTests(unittest.TestCase):
     """Kick-offs, goals, halves and the clock."""
 
@@ -376,11 +466,13 @@ class MatchFlowTests(unittest.TestCase):
     def test_goal_then_conceding_team_kicks_off(self) -> None:
         """After a goal, the board is reset and the other team kicks off.
 
-        Seed 5 scores first (about 8 s, not an own goal) since the
-        near-goal shot-line order (Q81); seed 0 was used with the Q77
-        flick error limits, and seed 5 before them.
+        Seed 8 scores first (about 22 s, not an own goal) since the
+        smaller close-range aim error (Q88 C); seed 19 with the
+        2-second flick delay (Q84); seed 5 was used after the near-goal
+        shot-line order (Q81), seed 0 with the Q77 flick error limits,
+        and seed 5 before them.
         """
-        match = Match(seed=5, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=8, use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
         conceding = AWAY if goal.team == HOME else HOME

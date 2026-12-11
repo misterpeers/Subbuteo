@@ -496,6 +496,14 @@ with a small random error:
   never goes past the limit. (Raised from 1 degree and 3% after match
   testing; the attacking AI's choices are unchanged, only the real
   flick varies more.)
+- **Close to the ball:** a flick meant to strike the ball (an attacking
+  flick, the kick-off, the dummy goalkeeper's flick) is more precise
+  when the piece is close to it: within **100 mm** of the ball the aim
+  error shrinks in proportion to the distance (at 25 mm it is a quarter
+  of the usual error), so a piece right next to the ball rarely misses.
+  The strength error is unchanged, and block-flicks keep the full error.
+  (Added after match testing showed pieces beside the ball missing it;
+  the error is an angle, so a long flick still slips most at the ball.)
 - It applies to attacking flicks (the kick-off included), defensive
   block-flicks and closing moves, and a stuck attacker's move. A
   block-flick's strength never exceeds its cap. The goalkeeper's slide is
@@ -950,7 +958,10 @@ turn controller.
   bell-shaped error, at most 1.5 degrees of aim and 4.5% of strength, drawn
   from a seeded generator for each real flick as it is applied (so
   planning in the background does not change the draws), with
-  block-flicks kept within their cap. The match turns it on by default
+  block-flicks kept within their cap, and the aim error of a flick at
+  the ball scaled down within 100 mm of it (one named setting). Measured
+  over 60 seeded matches, misses from within 100 mm of the ball almost
+  vanish and the match totals change only within chance. The match turns it on by default
   with a generator seeded from the match seed; the scenario harness and
   the AI tester keep exact flicks unless asked.
 - **Turn controller:** Touch counts, touch resets on a pass to a teammate, goal
@@ -1013,8 +1024,14 @@ turn controller.
   (0.2 s per attacking decision, 0.05 s per defender response), so a
   seeded match repeats exactly on any machine. Every real flick has its
   seeded error (see "Flick accuracy"), so different seeds give different
-  matches. A goal is followed by a
-  2-second pause, once the ball has stopped, before the kick-off.
+  matches. After each flick has settled (and after each block-flick and
+  change of possession) play pauses for **2 seconds** on the match clock
+  before the next flick, about the time a player takes to line up a
+  flick; the pause sets only the pace, not how a match plays. A goal is
+  followed by a **5-second** pause, counted once the ball and every piece
+  have stopped, then the pieces go back to their kick-off spots and the
+  kick-off is taken. (Sliding the pieces back over a longer pause, as a
+  player would, is built but switched off until tuning is finished.)
 - **Match harness:** Seeded headless matches between the two equal AI
   players, with the full-match settings (coin toss, line defence,
   goalkeepers, flick accuracy, the fixed per-decision clock
@@ -1029,24 +1046,24 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
-  (0 to 2 a match, no own goals), about 5 per 30 minutes; 164 attacks,
-  ending blocked by a defender 27% of the time, stuck 20%, a goal-line
-  transfer 12%, time up 12%, a save 9%, a foul 8%, a missed flick 7%
-  and a goal 4%; four goalkeeper play-outs (two knocks, two dummy
-  flicks); no short kick-off and no illegal block-flick. Seeds 0 to 19
-  gave 26 goals, about 10 per 30 minutes, so ten short matches are only
-  a rough guide. Before the near-goal shot-line order and bonus, seeds 0
-  to 19 gave 33 goals (about 12 per 30 minutes), with fewer attacks
-  blocked (74 against 93) and about the same number of saves. With the
-  earlier flick error (1 degree, 3%) seeds 0 to 19 gave 42 goals,
-  about 16 per 30 minutes, against 33 now: the larger error ends more
-  attacks with a miss or a foul, and saves fall slightly because fewer
-  shots are on target. Own goals fell from 12
-  to 1 in 30 matches once the attacker stopped accepting flicks that
-  its own simulation showed going into its own goal.
-  (With the earlier 20% to 60% block-flick cap: 43 goals, about 32 per
-  30 minutes.)
+  matches from seed 0 with 2-minute halves (4 minutes each): 9 goals
+  (0 to 2 a match, no own goals), about 7 per 30 minutes; 108 attacks,
+  ending blocked by a defender 29% of the time, time up 18%, a foul
+  16%, a save 9%, a goal 8%, a missed flick 7%, stuck 6% and a
+  goal-line transfer 6%; one goalkeeper play-out (a dummy flick); no
+  short kick-off and two illegal block-flicks. Seeds 0 to 19 gave 19
+  goals, about 7 per 30 minutes; ten short matches are only a rough
+  guide. Over 60 matches (seeds 0 to 59), the 2-second pause between
+  flicks brought scoring from about 11 to about 8 goals per 30 minutes
+  (it was 1 second), with how attacks end unchanged apart from more
+  ending at time up. Earlier steps: the near-goal shot-line order and
+  bonus took seeds 0 to 19 from 33 goals to 26 with more attacks
+  blocked; the larger flick error (1.5 degrees, 4.5%, was 1 degree,
+  3%) from 42 to 33, by ending more attacks with a miss or a foul; and
+  own goals fell from 12 to 1 in 30 matches once the attacker stopped
+  accepting flicks that its own simulation showed going into its own
+  goal. (With the earlier 20% to 60% block-flick cap: 43 goals, about
+  32 per 30 minutes.)
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
 - **Match view:** A window shows a demo match between the two equal AI
   players. Before it starts, the formation for both teams is chosen (4-0
@@ -1109,10 +1126,12 @@ turn controller.
   piece's footprint. The attacker anticipates the defender's block-flick
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
-- **Tuning for realistic play:** Scoring is still far above the 2 to 8
-  goals a realistic 30-minute match usually has (a guide, not a
-  requirement; see "Match harness"), so tuning for more realistic play
-  is still to come. Tuning is done at 5-a-side, where matches are quick
+- **Tuning for realistic play:** Scoring is now about 7 to 8 goals per
+  30 minutes, at the top of the 2 to 8 a realistic match usually has (a
+  guide, not a requirement; see "Match harness"). Tuning continues: the
+  AI's decision time, occasional illegal block-flicks, a ball squeezed
+  behind the goalkeeper, and attacks that loop (one side stuck, the
+  other sending the ball onto its own goal line beside the goal). Tuning is done at 5-a-side, where matches are quick
   to measure; 11-a-side (10 field pieces) is a later step and the
   target the tuning should work for.
 - **No-move outcome:** With no opposing field pieces on the pitch (the

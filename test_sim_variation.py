@@ -1,4 +1,4 @@
-"""Tests for seeded flick variation (step 5.6 part 1, Q52, Q61 to Q63)."""
+"""Tests for seeded flick variation (step 5.6 part 1, Q52, Q61 to Q63, Q88)."""
 
 import unittest
 from math import atan2, degrees, hypot
@@ -28,6 +28,7 @@ from sim_variation import (
     FlickError,
     FlickVariation,
     apply_flick_error,
+    close_range_aim_factor,
     draw_flick_error,
 )
 from test_sim_turns import STEP_SECONDS, _piece, _run_until_finished, _world
@@ -75,6 +76,7 @@ class FlickVariationSettingsTests(unittest.TestCase):
         self.assertEqual(EQUAL_PLAYER_VARIATION.aim_limit_deg, 1.5)
         self.assertEqual(EQUAL_PLAYER_VARIATION.strength_limit, 0.045)
         self.assertEqual(EQUAL_PLAYER_VARIATION.spread, 0.5)
+        self.assertEqual(EQUAL_PLAYER_VARIATION.close_range_mm, 100.0)
 
     def test_bad_settings_are_refused(self) -> None:
         """Negative figures, or a strength limit of 100%, are refused."""
@@ -84,6 +86,8 @@ class FlickVariationSettingsTests(unittest.TestCase):
             FlickVariation(spread=-0.1)
         with self.assertRaises(ValueError):
             FlickVariation(strength_limit=1.0)
+        with self.assertRaises(ValueError):
+            FlickVariation(close_range_mm=-1.0)
 
     def test_errors_stay_within_the_limits_and_are_bell_shaped(self) -> None:
         """Errors never pass the limit; most are well inside it."""
@@ -168,6 +172,62 @@ class ApplyFlickErrorTests(unittest.TestCase):
             Vector2(0.5, 0.5), Vector2(0.6, 0.5), 0.99, FlickError(strength_factor=1.03)
         )
         self.assertEqual(strength, 1.0)
+
+
+class CloseRangeAimTests(unittest.TestCase):
+    """Q88 C: a flick at the ball from close has a smaller aim error."""
+
+    def test_factor_grows_with_distance_up_to_the_close_range(self) -> None:
+        """The factor is distance over the close range, at most 1."""
+        variation = FlickVariation()
+        self.assertAlmostEqual(close_range_aim_factor(variation, 20.25), 0.2025)
+        self.assertAlmostEqual(close_range_aim_factor(variation, 50.0), 0.5)
+        self.assertEqual(close_range_aim_factor(variation, 100.0), 1.0)
+        self.assertEqual(close_range_aim_factor(variation, 300.0), 1.0)
+        off = FlickVariation(close_range_mm=0.0)
+        self.assertEqual(close_range_aim_factor(off, 20.25), 1.0)
+
+    def _first_flick_error(self, gap_mm: float, variation: FlickVariation):
+        """Return the error of the first flick by a piece at a distance.
+
+        Args:
+            gap_mm: Centre-to-centre distance from the piece to the ball,
+                along the pitch.
+            variation: The flick variation to use.
+
+        Returns:
+            FlickError: The error the ``flick`` event carries.
+        """
+        controller = TurnController(
+            _world(
+                [_piece("home-1", HOME, Vector2(0.5 - gap_mm / PITCH_LENGTH_MM, 0.5))],
+                Vector2(0.5, 0.5),
+            ),
+            HOME,
+            flick_delay_seconds=0.0,
+            flick_variation=variation,
+            flick_rng=FixedGaussRandom(1.0),
+        )
+        flick = next(
+            event
+            for event in controller.update(STEP_SECONDS)
+            if event.kind == "flick"
+        )
+        return flick.error
+
+    def test_attacking_flick_close_to_the_ball_is_more_precise(self) -> None:
+        """Touching distance scales the aim error; far away it is full.
+
+        A fixed draw of one standard deviation gives 0.75 degrees of aim
+        (half the 1.5 degree limit). The strength error is unchanged.
+        """
+        near = self._first_flick_error(25.0, EQUAL_PLAYER_VARIATION)
+        far = self._first_flick_error(250.0, EQUAL_PLAYER_VARIATION)
+        self.assertAlmostEqual(far.aim_deg, 0.75, places=6)
+        self.assertAlmostEqual(near.aim_deg, 0.75 * 0.25, places=3)
+        self.assertEqual(near.strength_factor, far.strength_factor)
+        off = self._first_flick_error(25.0, FlickVariation(close_range_mm=0.0))
+        self.assertAlmostEqual(off.aim_deg, 0.75, places=6)
 
 
 class ControllerVariationTests(unittest.TestCase):

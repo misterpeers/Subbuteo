@@ -1,6 +1,6 @@
 """Tests for ``sim_replay``: recording the harness match for a seed (Q79).
 
-One short match (seed 9, 20-second halves, a goal for away) is recorded
+One short match (seed 7, 20-second halves, a goal for away) is recorded
 once and shared by the tests.
 """
 
@@ -11,7 +11,7 @@ from sim_match_harness import MatchSettings, format_event, run_match
 from sim_physics import DUMMY_GOALKEEPER_KIND
 from sim_replay import MatchRecording, is_flick_event, is_key_event
 
-SEED = 9
+SEED = 7
 SETTINGS = MatchSettings(half_seconds=20.0)
 
 
