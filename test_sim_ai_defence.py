@@ -6,6 +6,7 @@ from unittest.mock import patch
 from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
     MIN_CLOSING_GAIN_MM,
+    PASS_LANE_REACH_MM,
     SHOT_LINE_CAP_BONUS,
     BlockRoute,
     approach_routes,
@@ -26,6 +27,7 @@ from sim_physics import (
     HOME,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
+    PITCH_WIDTH_MM,
     Body,
     PhysicsWorld,
     Vector2,
@@ -58,6 +60,27 @@ def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
     """
     ball = Body("ball", ball_position, BALL_RADIUS_MM, 2.7, kind="ball")
     return PhysicsWorld(pieces, ball)
+
+
+def _board_mm(
+    pieces: list[tuple[str, str, float, float]], ball_mm: tuple[float, float]
+) -> PhysicsWorld:
+    """Create a world from millimetre positions.
+
+    Args:
+        pieces: ``(body_id, team, x_mm, y_mm)`` for each piece.
+        ball_mm: The ball's ``(x_mm, y_mm)``.
+
+    Returns:
+        PhysicsWorld: The world.
+    """
+    def at(x_mm: float, y_mm: float) -> Vector2:
+        return Vector2(x_mm / PITCH_LENGTH_MM, y_mm / PITCH_WIDTH_MM)
+
+    return _world(
+        [_piece(body_id, team, at(x, y)) for body_id, team, x, y in pieces],
+        at(*ball_mm),
+    )
 
 
 def _protected(world: PhysicsWorld, team: str) -> set[str]:
@@ -127,6 +150,32 @@ class RouteTests(unittest.TestCase):
                 Vector2(1.0 - 381.0 / PITCH_LENGTH_MM, 0.5), AWAY
             )
         )
+
+    def test_pass_lanes_out_of_reach_are_left_out(self) -> None:
+        """Q90 C: no lane to a piece more than PASS_LANE_REACH_MM away."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.50, 0.5)),
+                _piece("home-2", HOME, Vector2(0.40, 0.5)),
+                _piece("home-3", HOME, Vector2(0.05, 0.5)),
+                _piece("away-1", AWAY, Vector2(0.8, 0.5)),
+            ],
+            Vector2(0.65, 0.5),
+        )
+        self.assertGreater(
+            distance_between_mm(world.pieces[2].position, world.ball.position),
+            PASS_LANE_REACH_MM,
+        )
+
+        routes = defender_routes(world, AWAY, HOME, "home-1")
+        with patch("sim_ai_defence.PASS_LANES_IN_REACH_ONLY", False):
+            every = defender_routes(world, AWAY, HOME, "home-1")
+
+        self.assertEqual(
+            [(route.kind, route.target_piece_id) for route in routes],
+            [("pass", "home-2"), ("shot", None)],
+        )
+        self.assertIn(("pass", "home-3"), [(r.kind, r.target_piece_id) for r in every])
 
     def test_home_defender_protects_the_goal_at_x_zero(self) -> None:
         """Directions mirror: the home team defends the goal at X = 0."""
@@ -366,6 +415,50 @@ class BlockPlanTests(unittest.TestCase):
         self.assertIsNotNone(plan)
         self.assertFalse(plan.closing)
         self.assertEqual(plan.route.kind, "shot")
+
+    def test_a_lane_blocker_leaves_its_lane_to_block_the_shot(self) -> None:
+        """Q90 C: the exact match's 00:59 board (home defending X = 0).
+
+        Every home piece already blocks a pass lane, so before Q90 none may
+        move and the open shot line gets nothing. With the far lanes left
+        out (B) home-4 is free and closes in; with A as well, home-3, the
+        last defender beside the ball, leaves its lane to block the shot.
+        """
+        world = _board_mm(
+            [
+                ("home-1", HOME, 823, 309),
+                ("home-2", HOME, 859, 184),
+                ("home-3", HOME, 206, 448),
+                ("home-4", HOME, 472, 363),
+                ("away-1", AWAY, 250, 465),
+                ("away-2", AWAY, 900, 307),
+                ("away-3", AWAY, 912, 169),
+                ("away-4", AWAY, 266, 409),
+            ],
+            (158, 496),
+        )
+
+        with patch("sim_ai_defence.FREE_LANE_BLOCKER_FOR_SHOT", False), patch(
+            "sim_ai_defence.PASS_LANES_IN_REACH_ONLY", False
+        ):
+            before = plan_defender_block(world, HOME, AWAY, "away-1")
+        with patch("sim_ai_defence.FREE_LANE_BLOCKER_FOR_SHOT", False):
+            lanes_only = plan_defender_block(world, HOME, AWAY, "away-1")
+        plan = plan_defender_block(world, HOME, AWAY, "away-1")
+
+        self.assertIsNone(before)
+        self.assertEqual(
+            (lanes_only.piece_id, lanes_only.route.kind, lanes_only.closing),
+            ("home-4", "shot", True),
+        )
+        self.assertEqual(
+            (plan.piece_id, plan.route.kind, plan.closing), ("home-3", "shot", False)
+        )
+        outcome = simulate_block_flick(
+            world, plan.piece_id, plan.spot, plan.strength, _protected(world, AWAY)
+        )
+        self.assertTrue(outcome.legal)
+        self.assertTrue(piece_blocks_route(outcome.final_position, plan.route))
 
     def test_no_closing_move_when_every_route_is_already_blocked(self) -> None:
         """A piece already across the only route stays; nothing else can move."""

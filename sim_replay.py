@@ -5,7 +5,8 @@ match the harness reports. This module plays the harness's own match for a
 seed (``sim_match_harness.build_match``: the same settings, the fixed
 per-decision clock allowance, planning in step) and records every update as a
 frame: where each body is, the clock, the score, which way the picture
-faces, the piece to play and any dummy goalkeeper slide, plus the match
+faces, the piece to play and its touches used, the team in possession
+and any dummy goalkeeper slide, plus the match
 events and the frame each came in. The viewer (``demo_match --replay``)
 only draws these frames; it never runs the match itself, so what it shows
 is exactly the harness match, whatever the speed or jumps.
@@ -52,9 +53,23 @@ _META_FIELDS = (
     "active_index",
     "goal_count",
     "finished",
+    "home_attacking",
+    "active_touches",
 )
 _META = len(_META_FIELDS)
-_REPLAY, _CLOCK, _HALF, _HOME, _AWAY, _RIGHT, _ACTIVE, _GOALS, _FINISHED = range(_META)
+(
+    _REPLAY,
+    _CLOCK,
+    _HALF,
+    _HOME,
+    _AWAY,
+    _RIGHT,
+    _ACTIVE,
+    _GOALS,
+    _FINISHED,
+    _HOME_ATTACKING,
+    _TOUCHES,
+) = range(_META)
 
 # Event kinds a viewer may jump to: the start of play, the end of each
 # attack, and the other moments the match view reports.
@@ -167,10 +182,17 @@ class _ReplayWorld:
 
 @dataclass
 class _ReplayController:
-    """The controller state a view draws: the piece to play, a dummy slide."""
+    """The controller state a view draws.
+
+    The piece to play, a dummy slide, and for the score bug's touch
+    indicator (Q89) the team in possession and the touches the piece to
+    play has used (``touch_counts`` holds that one piece only).
+    """
 
     active_piece_id: str | None
     dummy_slide: DummySlide | None
+    attacking_team: str | None = None
+    touch_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -184,7 +206,8 @@ class ReplayFrame:
         index: The frame number.
         replay_seconds: Playback time of the frame.
         world: The board (``pieces`` and ``ball``).
-        controller: ``active_piece_id`` and ``dummy_slide``.
+        controller: ``active_piece_id``, ``dummy_slide``,
+            ``attacking_team`` and ``touch_counts`` (the piece to play's).
         home_attacks_right: Which way the picture faces.
         match_clock_seconds: The match timer.
         half: 1 or 2.
@@ -296,7 +319,9 @@ class MatchRecording:
         slide = match.controller.dummy_slide
         if slide is not None:
             self._slides[frame] = slide
-        active = None if match.finished else match.controller.active_piece_id
+        controller = match.controller
+        active = None if match.finished else controller.active_piece_id
+        touches = controller.touch_counts.get(active, 0) if active else 0
         self._meta.extend(
             (
                 replay_seconds,
@@ -308,6 +333,8 @@ class MatchRecording:
                 float(self._index.get(active, -1)) if active else -1.0,
                 float(len(match.goals)),
                 1.0 if match.finished else 0.0,
+                1.0 if controller.attacking_team == HOME else 0.0,
+                float(touches),
             )
         )
 
@@ -384,11 +411,15 @@ class MatchRecording:
         active_index = int(meta[_ACTIVE])
         active = self.bodies[active_index].body_id if active_index >= 0 else None
         goal_count = int(meta[_GOALS])
+        attacking = HOME if meta[_HOME_ATTACKING] > 0.5 else AWAY
+        touch_counts = {active: int(meta[_TOUCHES])} if active is not None else {}
         return ReplayFrame(
             index=index,
             replay_seconds=meta[_REPLAY],
             world=_ReplayWorld(pieces, ball),
-            controller=_ReplayController(active, self._slides.get(index)),
+            controller=_ReplayController(
+                active, self._slides.get(index), attacking, touch_counts
+            ),
             home_attacks_right=meta[_RIGHT] > 0.5,
             match_clock_seconds=meta[_CLOCK],
             half=int(meta[_HALF]),

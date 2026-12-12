@@ -38,6 +38,9 @@ FLICK (RIGHT: play on and stop before the next attacking flick), NEXT EVENT
 (N: jump to the play before the next goal, save, foul, stuck attack, change
 of possession or other key event), SPEED 0.5X to 4X (UP and DOWN) and FROM
 START (R). The clock is the harness's, so decisions show as short pauses.
+EXACT on the setup screen (or ``--exact``) plays the exact match instead:
+no flick error and no coin toss, so the AI and physics with no randomness;
+there is one such match for each formation and half length.
 
 Seed (step 5.6, Q63): every new match (START, RESTART, REMATCH) gets a new
 seed, shown at the right of the lower frame. It seeds the flick variation,
@@ -72,7 +75,7 @@ from sim_physics import (
 from sim_pitch import FRAME_BORDER_MM, PITCH_LENGTH_MM, draw_pitch
 from sim_match_harness import FORMATIONS, MatchSettings
 from sim_replay import MatchRecording, ReplayFrame
-from sim_scorebug import draw_match_timer, draw_scorebug
+from sim_scorebug import MAX_TOUCHES, draw_match_timer, draw_scorebug
 
 WINDOW_SIZE = (1280, 900)
 MIN_WINDOW_SIZE = (640, 480)
@@ -311,7 +314,8 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
         dict[str, pygame.Rect]: ``"formation-<key>"`` for each formation
             choice in a row, ``"half-<minutes>"`` for each half-length
             choice in the row below, ``"start"`` under them, and the replay
-            row at the bottom: the ``"seed"`` box and ``"replay"``.
+            row at the bottom: the ``"seed"`` box, ``"replay"`` and
+            ``"exact"`` (the exact match, no randomness).
     """
     width, height = size
     button_width = min(120, max(80, width // 9))
@@ -351,11 +355,14 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
     )
     replay_top = rects["start"].bottom + 58
     seed_width, replay_width, replay_height = 150, 130, 40
-    row_width = seed_width + gap + replay_width
+    row_width = seed_width + 2 * (gap + replay_width)
     left = (width - row_width) // 2 + REPLAY_LABEL_WIDTH // 2
     rects["seed"] = pygame.Rect(left, replay_top, seed_width, replay_height)
     rects["replay"] = pygame.Rect(
         left + seed_width + gap, replay_top, replay_width, replay_height
+    )
+    rects["exact"] = pygame.Rect(
+        rects["replay"].right + gap, replay_top, replay_width, replay_height
     )
     return rects
 
@@ -633,11 +640,13 @@ def _draw_replay_row(
     seed_text: str,
     mouse_position: tuple[int, int],
 ) -> None:
-    """Draw the setup screen's replay row: label, seed box, REPLAY and a hint.
+    """Draw the setup screen's replay row: label, seed box, REPLAY, EXACT
+    and a hint.
 
     Args:
         surface: The surface to draw on.
-        rects: The setup screen's rectangles (``"seed"`` and ``"replay"``).
+        rects: The setup screen's rectangles (``"seed"``, ``"replay"`` and
+            ``"exact"``).
         seed_text: The digits typed so far.
         mouse_position: Cursor position, for the hover highlight.
     """
@@ -660,9 +669,10 @@ def _draw_replay_row(
         font_size=20,
         disabled=not seed_text,
     )
+    _draw_button(surface, rects["exact"], "EXACT", mouse_position, font_size=20)
     hint = _ui_font(15).render(
-        "Watch exactly the match the harness plays for a seed, "
-        "with the formation and half length above.",
+        "REPLAY: a seed's harness match. EXACT: no randomness. "
+        "Both use the formation and half length above.",
         True,
         TEXT_COLOR,
     )
@@ -851,6 +861,31 @@ def _draw_ball(
     pygame.draw.circle(surface, BALL_COLOR, center, radius)
 
 
+def touch_indicator(match: Match) -> tuple[str, int] | None:
+    """Return the score bug's touch indicator for a match or replay frame (Q89).
+
+    The team in possession and the touches its piece in play (the ringed
+    piece, ``active_piece_id``) has left: 3 before its first touch, 0 after
+    its third. ``None`` (no indicator) at half time, at full time and when
+    there is no team in possession.
+
+    Args:
+        match: A match, or a replay frame shaped like one.
+
+    Returns:
+        tuple[str, int] | None: ``(team, touches_left)`` or ``None``.
+    """
+    if match.finished or match.at_half_time:
+        return None
+    controller = match.controller
+    team = getattr(controller, "attacking_team", None)
+    if team is None:
+        return None
+    active = controller.active_piece_id
+    used = controller.touch_counts.get(active, 0) if active is not None else 0
+    return team, max(0, MAX_TOUCHES - used)
+
+
 def draw_match(
     surface: pygame.Surface,
     match: Match,
@@ -862,8 +897,8 @@ def draw_match(
 ) -> dict[str, pygame.Rect]:
     """Draw the match screen.
 
-    Order: pitch, pieces, ball, then the upper frame (timer, score bug, half)
-    and the lower frame (buttons, message).
+    Order: pitch, pieces, ball, then the upper frame (timer, score bug with
+    its touch indicator, half) and the lower frame (buttons, message).
 
     Args:
         surface: The surface to draw on.
@@ -903,6 +938,7 @@ def draw_match(
         top=row_top,
         height=row_height,
     )
+    indicator = touch_indicator(match)
     draw_scorebug(
         surface,
         home_name=TEAM_NAMES[HOME],
@@ -914,6 +950,8 @@ def draw_match(
         center_x=field.centerx,
         top=row_top,
         height=row_height,
+        possession=None if indicator is None else indicator[0],
+        touches_left=MAX_TOUCHES if indicator is None else indicator[1],
     )
     period = _ui_font(max(12, min(18, row_height // 2))).render(
         half_label(match), True, TEXT_COLOR
@@ -1248,7 +1286,44 @@ def replay_side_text(player: ReplayPlayer) -> str:
             the recording has not reached full time.
     """
     suffix = "" if player.recording.done else " (recording)"
+    if is_exact(player.recording.settings):
+        return f"Exact match, no randomness{suffix}"
     return f"Replay seed {player.recording.seed}{suffix}"
+
+
+def exact_settings(half_minutes: float, formation_key: str) -> MatchSettings:
+    """Return the harness settings for the exact match (no randomness).
+
+    No flick error and no coin toss: home kicks off attacking left to
+    right, as in the demo match. With nothing random left, every seed
+    plays the same match, so there is one exact match for each formation
+    and half length.
+
+    Args:
+        half_minutes: Length of each half in minutes.
+        formation_key: ``"line"`` or ``"2-2"``.
+
+    Returns:
+        MatchSettings: The settings, with variation and coin toss off.
+    """
+    return MatchSettings(
+        half_seconds=half_minutes * 60.0,
+        formation=formation_key,
+        variation=False,
+        use_coin_toss=False,
+    )
+
+
+def is_exact(settings: MatchSettings) -> bool:
+    """Return whether harness settings give the exact match (no randomness).
+
+    Args:
+        settings: The match settings.
+
+    Returns:
+        bool: True when both the flick error and the coin toss are off.
+    """
+    return not settings.variation and not settings.use_coin_toss
 
 
 REPLAY_KEYS = {
@@ -1343,24 +1418,37 @@ def replay_message(player: ReplayPlayer) -> str:
     return text
 
 
+EXACT_SEED = 0
+
+
 def new_replay(
-    seed: int, half_minutes: float, formation_key: str
+    seed: int, half_minutes: float, formation_key: str, exact: bool = False
 ) -> ReplayPlayer:
     """Start recording a harness match and return a player for it (Q79).
 
     The match is the one ``sim_match_harness`` plays for the seed with
     these settings (coin toss, goalkeepers, flick variation, the fixed
-    decision allowance), recorded on a background thread.
+    decision allowance), recorded on a background thread. With ``exact``
+    it is the exact match instead: no flick error and no coin toss (see
+    ``exact_settings``); the seed then changes nothing, and
+    ``EXACT_SEED`` is used.
 
     Args:
-        seed: The match seed.
+        seed: The match seed (ignored when ``exact``).
         half_minutes: Length of each half in minutes.
         formation_key: ``"line"`` or ``"2-2"``.
+        exact: Whether to play the exact match, with no randomness.
 
     Returns:
         ReplayPlayer: A player at the first frame.
     """
-    settings = MatchSettings(half_seconds=half_minutes * 60.0, formation=formation_key)
+    if exact:
+        seed = EXACT_SEED
+        settings = exact_settings(half_minutes, formation_key)
+    else:
+        settings = MatchSettings(
+            half_seconds=half_minutes * 60.0, formation=formation_key
+        )
     recording = MatchRecording(seed, settings)
     recording.start()
     return ReplayPlayer(recording)
@@ -1380,7 +1468,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     Returns:
         argparse.Namespace: ``replay`` (a seed or ``None``),
-            ``half_minutes`` and ``formation``.
+            ``half_minutes``, ``formation`` and ``exact``.
     """
     parser = argparse.ArgumentParser(description="Subbuteo match view.")
     parser.add_argument(
@@ -1399,7 +1487,15 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--formation",
         choices=sorted(FORMATIONS),
         default="line",
-        help="formation for --replay (default line)",
+        help="formation for --replay or --exact (default line)",
+    )
+    parser.add_argument(
+        "--exact",
+        action="store_true",
+        help=(
+            "watch the exact match: no flick error and no coin toss, so the "
+            "AI and physics with no randomness (any --replay seed is ignored)"
+        ),
     )
     return parser.parse_args(argv)
 
@@ -1439,8 +1535,13 @@ def main(argv: list[str] | None = None) -> None:
     running = True
     replay: ReplayPlayer | None = None
     seed_text = "" if arguments.replay is None else str(arguments.replay)
-    if arguments.replay is not None:
-        replay = new_replay(arguments.replay, arguments.half_minutes, arguments.formation)
+    if arguments.replay is not None or arguments.exact:
+        replay = new_replay(
+            arguments.replay or EXACT_SEED,
+            arguments.half_minutes,
+            arguments.formation,
+            exact=arguments.exact,
+        )
         screen_mode = REPLAY_SCREEN
 
     while running:
@@ -1523,6 +1624,12 @@ def main(argv: list[str] | None = None) -> None:
                             half_minutes = minutes
                     if rects["replay"].collidepoint(event.pos) and seed_text:
                         replay = new_replay(int(seed_text), half_minutes, formation_key)
+                        screen_mode = REPLAY_SCREEN
+                        clock.tick(60)
+                    elif rects["exact"].collidepoint(event.pos):
+                        replay = new_replay(
+                            EXACT_SEED, half_minutes, formation_key, exact=True
+                        )
                         screen_mode = REPLAY_SCREEN
                         clock.tick(60)
                     if rects["start"].collidepoint(event.pos):

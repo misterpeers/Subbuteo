@@ -13,7 +13,9 @@ Order of decisions (rules, "Defender", and Q28, Q38, Q39):
    line from the ball to the goal-mouth centre comes first. Then the pass
    lanes from the ball to each uncontrolled attacking piece (every attacking
    field piece except the one that last touched the ball), nearest first.
-   Away from goal the shot line is kept as the last route.
+   Away from goal the shot line is kept as the last route. With
+   ``PASS_LANES_IN_REACH_ONLY`` (Q90), lanes to pieces more than
+   ``PASS_LANE_REACH_MM`` from the ball are left out.
 2. A route that a defending piece already blocks is skipped, and that piece
    is kept where it is; the next route is blocked with a different piece.
 3. For a route, the defending piece closest to the ball that can reach a
@@ -30,8 +32,10 @@ Order of decisions (rules, "Defender", and Q28, Q38, Q39):
 Near goal (``SHOT_LINE_FIRST_NEAR_GOAL``, Q78 and Q81), the shot line is
 put before the pass lanes in steps 3 and 4 together: block the shot line,
 else close in on it, else block a pass lane, else close in on a pass lane.
-Pieces already blocking a route are still kept in place. Shot-line moves
-near goal get ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82).
+Pieces already blocking a route are still kept in place, except that with
+``FREE_LANE_BLOCKER_FOR_SHOT`` (Q90) a piece holding a pass lane may leave
+it to block the shot line when no free piece can. Shot-line moves near goal
+get ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82).
 
 A stuck attacker's move (``plan_stuck_attacker_move``) uses steps 1 to 3
 only.
@@ -84,6 +88,19 @@ SHOT_LINE_FIRST_NEAR_GOAL = True
 # blocks and closing moves near goal only (Q82 A). Measured over 20
 # matches with the near-goal order: goals 33 to 26, stuck 10% to 15%.
 SHOT_LINE_CAP_BONUS = 0.10
+# Near goal, when no free piece can block an open shot line, a piece held
+# in place because it already blocks a pass lane may leave it to block the
+# shot line (Q90 C, part A; was Q78 B). A named setting for a later
+# defensive trait (T6).
+FREE_LANE_BLOCKER_FOR_SHOT = True
+# Only pass lanes to attacking pieces within ``PASS_LANE_REACH_MM`` of the
+# ball count as routes (Q90 C, part B): a full-strength flick carries the
+# ball about 680 mm at most, so a lane to a piece farther away cannot be a
+# pass, and pieces near it are not held for it. Measured with part A over
+# 120 matches: goals 117 to 87 (7.3 to 5.4 per 30 minutes), saves 100 to
+# 72, stuck attacks 127 to 117.
+PASS_LANES_IN_REACH_ONLY = True
+PASS_LANE_REACH_MM = 700.0
 
 RouteKind = Literal["shot", "pass"]
 
@@ -269,6 +286,9 @@ def defender_routes(
         last_touch_id: The attacking piece that last touched the ball; it is
             not an uncontrolled piece, so no lane to it is blocked.
 
+    With ``PASS_LANES_IN_REACH_ONLY`` (Q90), lanes to pieces farther than
+    ``PASS_LANE_REACH_MM`` from the ball are left out.
+
     Returns:
         list[BlockRoute]: The shot line and pass lanes in priority order.
     """
@@ -281,6 +301,10 @@ def defender_routes(
             key=lambda piece: distance_between_mm(piece.position, ball),
         )
         if piece.body_id != last_touch_id
+        and (
+            not PASS_LANES_IN_REACH_ONLY
+            or distance_between_mm(piece.position, ball) <= PASS_LANE_REACH_MM
+        )
     ]
     if ball_near_shooting_area(ball, defending_team):
         return [shot, *lanes]
@@ -780,7 +804,10 @@ def _shot_line_first(
     """Choose a near-goal response with the shot line before the pass lanes.
 
     Order: block the shot line, close in on it, block a pass lane, close in
-    on a pass lane. Pieces already blocking any route stay in place (Q28).
+    on a pass lane. Pieces already blocking any route stay in place (Q28),
+    except that with ``FREE_LANE_BLOCKER_FOR_SHOT`` (Q90), when no free
+    piece can block the shot line, a piece holding a pass lane may leave it
+    to block the shot line (a full block only, before any closing move).
     The block searches share one budget of ``MAX_BLOCK_SIMULATIONS`` and the
     closing searches one of ``MAX_CLOSING_SIMULATIONS``. Shot-line moves get
     ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82); pass-lane moves
@@ -807,12 +834,26 @@ def _shot_line_first(
     lanes = [route for route in open_routes if route.kind != "shot"]
     blocks = _Budget(MAX_BLOCK_SIMULATIONS)
     closing = _Budget(MAX_CLOSING_SIMULATIONS)
-    order = (("block", shot), ("close", shot), ("block", lanes), ("close", lanes))
+    held = sorted(
+        (piece for piece in movers if piece.body_id in keepers),
+        key=lambda piece: distance_between_mm(piece.position, ball),
+    )
+    order = (
+        ("block", shot),
+        ("block_held", shot),
+        ("close", shot),
+        ("block", lanes),
+        ("close", lanes),
+    )
     for kind, chosen in order:
         if not chosen:
             continue
         bonus = SHOT_LINE_CAP_BONUS if chosen is shot else 0.0
-        if kind == "block":
+        if kind == "block_held":
+            if not FREE_LANE_BLOCKER_FOR_SHOT or not held:
+                continue
+            plan = _blocks_over(world, chosen, held, protected_ids, blocks, bonus)
+        elif kind == "block":
             plan = _blocks_over(
                 world, chosen, nearest_first, protected_ids, blocks, bonus
             )

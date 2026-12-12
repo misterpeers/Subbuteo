@@ -181,11 +181,33 @@ information over the pitch:
   subordinate to the score numerals. Use the bundled fonts in `assets/fonts/`.
 - **Sizing:** Use a score-bug row height of up to 38 pixels, reduced as needed
   to fit the board frame while preserving clear spacing and alignment.
+- **Touch indicator:** While a team is in possession, show a small tab
+  centred just under the score pill: dark green (`RGB 7, 82, 43`), with
+  no outline. At the end of the tab nearest the team in possession (left
+  for the home team, whose name is on the left of the score bug; right
+  for the away team) draw a yellow (`RGB 255, 205, 63`) possession
+  triangle pointing toward that team. Beside it draw three
+  circular pips with a thin white outline showing how many touches the
+  piece in play (the piece ringed on the pitch) has left: all three lit
+  yellow before its first touch, and one fewer after each touch, the pip
+  farthest from the triangle emptying first (an empty pip is dark green,
+  `RGB 32, 74, 52`). When the ball reaches a teammate, the indicator
+  refills to three for the new piece. The middle pip sits on the pitch's
+  halfway line (the centre of the score bug) and the tab keeps the same
+  size and place for both teams, so on a change of possession nothing
+  moves but the triangle, which swaps ends. Scale the tab with the score-bug
+  row height. Do not show it at half time or full time. It must not
+  widen the score-bug row, so it never meets the timer pill at small
+  window sizes. Leave a small gap (3 pixels) between the score pill and
+  the tab so they never overlap. At the smallest window sizes the frame
+  is too shallow for it, and the tab overlaps the top of the pitch; its
+  dark-green fill keeps it readable there.
 - **Integration:** Keep score-bug drawing in the reusable `sim_scorebug.py`
   module, separate from match rules and state. The match view should render
   the pitch first, then call this module with scores, team names and colors,
-  and remaining match time from match state. Keep `demo_scorebug.py` as a
-  standalone visual preview, not the match implementation.
+  and remaining match time from match state, and the team in possession
+  and its touches left for the touch indicator. Keep `demo_scorebug.py`
+  as a standalone visual preview, not the match implementation.
 
 ### Match setup piece rendering standard
 
@@ -432,8 +454,9 @@ match for both teams, with the line defence as the default.
   so that it can block on a later turn. It does not move only when no
   legal block-flick or closing move exists. Near goal (the ball within
   380 mm of its goal line) the shot line comes before every pass lane:
-  if no piece can block the shot line, the defender closes in on it
-  rather than blocking a pass lane.
+  if no free piece can block the shot line, a piece guarding a pass
+  lane may leave it to block the shot line; otherwise the defender
+  closes in on it rather than blocking a pass lane.
 - The block-flick action must not cause the defending piece to contact the
   ball or an attacking figure. An illegal block-flick is invalidated: every
   piece and the ball are put back where they were before it, play returns
@@ -742,7 +765,10 @@ continues.
 3. **Intercept passes:** Otherwise, position a figure between the ball and
    the nearest uncontrolled attacking figure. Every attacking field piece
    except the one that last touched the ball counts as uncontrolled; they
-   are taken in order of distance from the ball.
+   are taken in order of distance from the ball. Only figures within
+   700 mm of the ball count: a full-strength flick carries the ball about
+   680 mm at most, so a lane to a figure farther away cannot be a pass,
+   and no defending figure is held back to guard it.
 
 In each case, move the piece closest to the ball that can legally reach the
 blocking position within its strength cap. If a piece already blocks that
@@ -759,9 +785,14 @@ cap").
 **Near goal, the shot line first:** with the ball within 380 mm of the
 defended goal line, the order is: block the shot line; otherwise close in
 on it; otherwise block a pass lane; otherwise close in on a pass lane.
-Pieces already blocking a route stay where they are. Measured in
-matches, this ends fewer attacks with the attacker boxed in (stuck) and
-more with a save, a block or the ball over the goal line.
+Pieces already blocking a route stay where they are, with one
+exception: if no free piece can block the open shot line, a piece that
+is guarding a pass lane may leave it to block the shot line (a full
+block, not a closing move). Measured in matches, the shot line first
+ends fewer attacks with the attacker boxed in (stuck) and more with a
+save, a block or the ball over the goal line; freeing a lane guard for
+the shot, with only pass lanes in reach counted, took scoring from
+about 7.3 to 5.4 goals per 30 minutes over 120 matches.
 
 ### Clear lanes and bank passes
 
@@ -899,9 +930,11 @@ turn controller.
 - **Defending:** After every attacking flick that keeps possession, the
   defending player makes one block-flick: the shot line first when the ball
   is within 380 mm of its goal line, otherwise the pass lanes to the
-  uncontrolled attackers, nearest first, then the shot line. A route already
+  uncontrolled attackers within 700 mm of the ball (beyond that a pass
+  cannot reach them), nearest first, then the shot line. A route already
   blocked keeps its piece in place and the next route is blocked with a
-  different piece. The piece closest to the ball that can reach a blocking
+  different piece; near goal, if no free piece can block the open shot
+  line, a piece guarding a pass lane may leave it to block the shot line. The piece closest to the ball that can reach a blocking
   spot within its distance-based cap (30% of a full flick within 100 mm of
   the ball, rising to 70% at 400 mm) moves. Each block-flick is simulated
   first, so it never touches the ball or an attacking piece; the real one is
@@ -986,15 +1019,15 @@ turn controller.
   of them the goal rate stays at 100% (5.7 flicks per goal with three
   pieces and with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 78% goals with three attackers
-  against two defenders, 82% with four against two, and 77% with four
-  against four (about 8.7 to 9.8 flicks per goal); failed attacks end
+  that block-flick (and close in): 69% goals with three attackers
+  against two defenders, 74% with four against two, and 66% with four
+  against four (about 10.6 to 12.2 flicks per goal); failed attacks end
   about equally with the attacker stuck or with the ball hitting a
   defender. An option adds the opposing goalkeeper (off by default): 98%
   with three pieces and 100% with four (it stays central, as with no
-  defenders there is no response window), and 42% with four against
-  four defenders and the goalkeeper (10.6 flicks per goal), with 24
-  attacks ending in a save and 18 stuck.
+  defenders there is no response window), and 34% with four against
+  four defenders and the goalkeeper (11.5 flicks per goal), with 17
+  attacks ending in a save and 21 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -1046,14 +1079,18 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 9 goals
-  (0 to 2 a match, no own goals), about 7 per 30 minutes; 108 attacks,
-  ending blocked by a defender 29% of the time, time up 18%, a foul
-  16%, a save 9%, a goal 8%, a missed flick 7%, stuck 6% and a
-  goal-line transfer 6%; one goalkeeper play-out (a dummy flick); no
-  short kick-off and two illegal block-flicks. Seeds 0 to 19 gave 19
-  goals, about 7 per 30 minutes; ten short matches are only a rough
-  guide. Over 60 matches (seeds 0 to 59), the 2-second pause between
+  matches from seed 0 with 2-minute halves (4 minutes each): 8 goals
+  (0 to 2 a match, no own goals), about 6 per 30 minutes; 111 attacks,
+  ending blocked by a defender 27% of the time, time up 18%, a foul
+  13%, stuck 10%, a goal-line transfer 10%, a missed flick 9%, a goal
+  7% and a save 5%; one goalkeeper play-out (a knock); no short
+  kick-off and one illegal block-flick. Seeds 0 to 19 gave 16 goals,
+  about 6 per 30 minutes; ten short matches are only a rough
+  guide. Over 120 matches (seeds 0 to 119), letting a lane guard block
+  the shot line near goal and counting only pass lanes within reach
+  took scoring from about 7.3 to 5.4 goals per 30 minutes, with fewer
+  saves (more shots meet a field piece first) and fewer stuck attacks.
+  Over 60 matches (seeds 0 to 59), the 2-second pause between
   flicks brought scoring from about 11 to about 8 goals per 30 minutes
   (it was 1 second), with how attacks end unchanged apart from more
   ending at time up. Earlier steps: the near-goal shot-line order and
@@ -1074,8 +1111,9 @@ turn controller.
   goalkeepers as rectangles in the same colours, each team's dummy
   goalkeeper resting in the frame beside its own goal (sliding into the
   net and back when it plays the ball out), the
-  ball, the score bug, the timer counting up through the match, the
-  period, and a message line for kick-offs, goals, time up, half time,
+  ball, the score bug with its touch indicator (the team in possession
+  and the touches its piece in play has left), the timer counting up
+  through the match, the period, and a message line for kick-offs, goals, time up, half time,
   full time, possession changes (including saves), fouls and the
   goalkeeper playing the ball out. In the second half the
   picture is turned round, as if seen from the other side of the table.
@@ -1103,6 +1141,12 @@ turn controller.
   possession, goalkeeper play-out, kick-off or time up), speed 0.5x to
   4x, and from the start. It draws only; it changes no rule or result.
   `AI_SEEDS.md` lists the harness seeds and what happens in each.
+  **EXACT** (beside REPLAY on the setup screen, or `python demo_match.py
+  --exact`) shows the exact match instead: no flick error and no coin
+  toss (home kicks off attacking left to right), so the AI and physics
+  with no randomness at all. Every seed then plays the same match, so
+  there is one exact match for each formation and half length. The
+  replay viewer shows the score bug's touch indicator too.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode
@@ -1126,8 +1170,8 @@ turn controller.
   piece's footprint. The attacker anticipates the defender's block-flick
   only before a final touch (see "Defender lookahead on a final touch");
   otherwise it does not predict where defenders will move.
-- **Tuning for realistic play:** Scoring is now about 7 to 8 goals per
-  30 minutes, at the top of the 2 to 8 a realistic match usually has (a
+- **Tuning for realistic play:** Scoring is now about 5 to 6 goals per
+  30 minutes, within the 2 to 8 a realistic match usually has (a
   guide, not a requirement; see "Match harness"). Tuning continues: the
   AI's decision time, occasional illegal block-flicks, a ball squeezed
   behind the goalkeeper, and attacks that loop (one side stuck, the

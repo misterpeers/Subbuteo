@@ -37,8 +37,12 @@ from sim_match import (
 from sim_physics import AWAY, HOME, Vector2
 from sim_turns import TurnEvent
 from demo_match import (
+    EXACT_SEED,
     REPLAY_BUTTONS,
     ReplayPlayer,
+    exact_settings,
+    is_exact,
+    new_replay,
     parse_arguments,
     replay_button_labels,
     replay_click,
@@ -46,6 +50,7 @@ from demo_match import (
     replay_message,
     replay_side_text,
     seed_text_after_key,
+    touch_indicator,
 )
 from sim_match_harness import MatchSettings
 from sim_replay import MatchRecording, is_flick_event, is_key_event
@@ -193,6 +198,8 @@ class LayoutTests(unittest.TestCase):
             self.assertGreater(rects["seed"].top, rects["start"].bottom)
             self.assertEqual(rects["seed"].top, rects["replay"].top)
             self.assertLess(rects["seed"].right, rects["replay"].left)
+            self.assertEqual(rects["exact"].top, rects["replay"].top)
+            self.assertLess(rects["replay"].right, rects["exact"].left)
 
     def test_formation_choices(self) -> None:
         """Line defence is the default; 2-2 is the other choice."""
@@ -396,6 +403,17 @@ class ReplayPlayerTests(unittest.TestCase):
         self.assertEqual(labels["speed"], "SPEED 4X")
         self.assertEqual(replay_side_text(self.player), "Replay seed 7")
 
+    def test_frames_carry_the_touch_indicator(self) -> None:
+        """The kick-off taker has 3 touches left, then 2 after its flick."""
+        kick_off = next(e for _, e in self.recording.events if e.kind == "kick_off")
+        self.assertEqual(touch_indicator(self.recording.frame(0)), (kick_off.team, 3))
+        first_flick = self.flicks[0]
+        self.assertEqual(
+            touch_indicator(self.recording.frame(first_flick)), (kick_off.team, 2)
+        )
+        last = self.recording.frame(self.recording.frame_count - 1)
+        self.assertIsNone(touch_indicator(last))
+
     def test_draws_with_replay_buttons(self) -> None:
         """A frame draws through ``draw_match`` with the replay buttons."""
         pygame.init()
@@ -467,6 +485,52 @@ class ReplayArgumentTests(unittest.TestCase):
         self.assertEqual((plain.half_minutes, plain.formation), (2.0, "line"))
         replay = parse_arguments(["--replay", "4", "--half-minutes", "1", "--formation", "2-2"])
         self.assertEqual((replay.replay, replay.half_minutes, replay.formation), (4, 1.0, "2-2"))
+        self.assertFalse(plain.exact)
+        self.assertFalse(replay.exact)
+        exact = parse_arguments(["--exact", "--formation", "2-2"])
+        self.assertTrue(exact.exact)
+        self.assertIsNone(exact.replay)
+        self.assertEqual(exact.formation, "2-2")
+
+
+class ExactMatchTests(unittest.TestCase):
+    """The exact match: no flick error and no coin toss."""
+
+    def test_settings(self) -> None:
+        """Variation and coin toss off; formation and half length kept."""
+        settings = exact_settings(1, "2-2")
+        self.assertFalse(settings.variation)
+        self.assertFalse(settings.use_coin_toss)
+        self.assertEqual((settings.half_seconds, settings.formation), (60.0, "2-2"))
+        self.assertTrue(is_exact(settings))
+        self.assertFalse(is_exact(MatchSettings()))
+        self.assertFalse(is_exact(MatchSettings(variation=False)))
+
+    def test_every_seed_plays_the_same_match(self) -> None:
+        """With no randomness the seed changes nothing; home kicks off."""
+        settings = exact_settings(10.0 / 60.0, "line")
+        first = MatchRecording(0, settings)
+        second = MatchRecording(5, settings)
+        first.record_all()
+        second.record_all()
+        self.assertEqual(first.frame_count, second.frame_count)
+        # Bytes, because absent dummies are stored as NaN (never equal).
+        self.assertEqual(first._positions.tobytes(), second._positions.tobytes())
+        self.assertEqual(
+            [e.kind for _, e in first.events], [e.kind for _, e in second.events]
+        )
+        kick_off = next(e for _, e in first.events if e.kind == "kick_off")
+        self.assertEqual(kick_off.team, HOME)
+
+    def test_new_replay_and_side_text(self) -> None:
+        """``exact`` ignores the seed and labels the replay as exact."""
+        player = new_replay(42, 1, "line", exact=True)
+        try:
+            self.assertEqual(player.recording.seed, EXACT_SEED)
+            self.assertTrue(is_exact(player.recording.settings))
+            self.assertTrue(replay_side_text(player).startswith("Exact match"))
+        finally:
+            player.recording.stop()
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 """Pygame score bug and match timer rendering utilities.
 
 The score bug draws the live score, team names, and piece badges in a compact HUD
-layout suitable for overlaying on the pitch preview.
+layout suitable for overlaying on the pitch preview. Optionally it also draws
+the touch indicator (Q89): a small tab centred under the score pill with a
+yellow possession triangle at the end nearest the team in possession, pointing
+toward it, and three pips showing how many touches the piece in play has left.
 """
 
 from functools import lru_cache
@@ -14,6 +17,11 @@ Color = tuple[int, int, int]
 PANEL_WHITE = (255, 255, 255)
 TEXT_GREEN = (7, 82, 43)
 TEXT_WHITE = (255, 255, 255)
+TOUCH_YELLOW = (255, 205, 63)
+PIP_EMPTY = (32, 74, 52)
+MAX_TOUCHES = 3
+POSSESSION_SIDES = ("home", "away")
+TOUCH_TAB_GAP = 3  # pixels between the score pill and the touch tab
 SCORE_FONT_PATH = (
     Path(__file__).resolve().parent
     / "assets"
@@ -142,6 +150,8 @@ def draw_scorebug(
     center_x: int,
     top: int,
     height: int,
+    possession: str | None = None,
+    touches_left: int = MAX_TOUCHES,
 ) -> pygame.Rect:
     """Draw the match score bug and return the combined bounds of the HUD elements.
 
@@ -156,11 +166,21 @@ def draw_scorebug(
         center_x: Horizontal center used to position the pill within the surface.
         top: Top-most Y coordinate of the score bug.
         height: Height budget available for the score bug.
+        possession: ``"home"`` or ``"away"`` to draw the touch indicator
+            under the pill for that team (home is the left-hand side of the
+            bug); ``None`` (the default) draws no indicator.
+        touches_left: Touches the piece in play has left, 0 to 3 (clamped).
 
     Returns:
-        pygame.Rect: The union rectangle covering the score pill, badges, and team
-        labels. If the available space is too small, an empty rect is returned.
+        pygame.Rect: The union rectangle covering the score pill, badges, team
+        labels and, if drawn, the touch indicator. If the available space is
+        too small, an empty rect is returned.
+
+    Raises:
+        ValueError: If ``possession`` is not ``None``, ``"home"`` or ``"away"``.
     """
+    if possession is not None and possession not in POSSESSION_SIDES:
+        raise ValueError(f"Unknown possession side: {possession!r}")
     max_width = max(0, surface.get_width() - 48)
     if max_width < 112 or height < 16:
         return pygame.Rect(center_x, top, 0, 0)
@@ -255,12 +275,107 @@ def draw_scorebug(
     surface.blit(home_name_surface, left_name_rect)
     surface.blit(away_name_surface, right_name_rect)
 
-    return (
+    bounds = (
         left_name_rect.union(home_badge_rect)
         .union(pill)
         .union(away_badge_rect)
         .union(right_name_rect)
     )
+    if possession is not None:
+        bounds = bounds.union(
+            draw_touch_indicator(
+                surface,
+                possession=possession,
+                touches_left=touches_left,
+                center_x=center_x,
+                top=pill.bottom + TOUCH_TAB_GAP,
+                row_height=row_height,
+            )
+        )
+    return bounds
+
+
+def touch_indicator_pips(possession: str, touches_left: int) -> list[bool]:
+    """Return which pips are lit, from the triangle outward (Q89).
+
+    The pips show touches left: all three lit before the piece's first
+    touch, one fewer after each touch, the pip farthest from the triangle
+    emptying first.
+
+    Args:
+        possession: ``"home"`` or ``"away"`` (only checked).
+        touches_left: Touches left; clamped to 0 to 3.
+
+    Returns:
+        list[bool]: Three flags, nearest the triangle first.
+
+    Raises:
+        ValueError: If ``possession`` is not ``"home"`` or ``"away"``.
+    """
+    if possession not in POSSESSION_SIDES:
+        raise ValueError(f"Unknown possession side: {possession!r}")
+    left = max(0, min(MAX_TOUCHES, touches_left))
+    return [index < left for index in range(MAX_TOUCHES)]
+
+
+def draw_touch_indicator(
+    surface: pygame.Surface,
+    *,
+    possession: str,
+    touches_left: int,
+    center_x: int,
+    top: int,
+    row_height: int,
+) -> pygame.Rect:
+    """Draw the touch indicator tab and return its bounds (Q89).
+
+    A dark-green tab (no outline) with three pips, lit for each touch left
+    (see ``touch_indicator_pips``), and the yellow possession triangle
+    beside them at the end nearest the team in possession (left for home,
+    right for away), pointing toward it. The middle pip is always at
+    ``center_x`` (the pitch's halfway line in the match view) and the tab
+    is the same size and place for both teams, so on a change of
+    possession nothing moves but the triangle, which swaps ends.
+
+    Args:
+        surface: The surface to draw on.
+        possession: ``"home"`` or ``"away"``.
+        touches_left: Touches the piece in play has left (clamped to 0 to 3).
+        center_x: Horizontal centre of the tab and of its middle pip.
+        top: Top of the tab (just under the score pill).
+        row_height: The score bug's row height; the tab scales with it.
+
+    Returns:
+        pygame.Rect: The tab's rectangle.
+
+    Raises:
+        ValueError: If ``possession`` is not ``"home"`` or ``"away"``.
+    """
+    lit = touch_indicator_pips(possession, touches_left)
+    radius = max(3, round(row_height * 0.14))
+    spacing = radius * 3
+    marker = max(7, round(row_height * 0.28))
+    padding = radius + 3
+    marker_gap = max(6, radius + 1)
+    tab_height = 2 * radius + 4
+    # From the middle pip's centre to the outer end of a triangle; the tab
+    # leaves room for a triangle at both ends so it never shifts.
+    reach = spacing + radius + marker_gap + marker
+    tab = pygame.Rect(center_x - reach - padding, top, 2 * (reach + padding) + 1, tab_height)
+    pygame.draw.rect(surface, TEXT_GREEN, tab, border_radius=tab_height // 2)
+    center_y = tab.centery
+    half = marker // 2
+    side = -1 if possession == "home" else 1
+    tip = center_x + side * reach
+    base = tip - side * marker
+    triangle = [(tip, center_y), (base, center_y - half), (base, center_y + half)]
+    pygame.draw.polygon(surface, TOUCH_YELLOW, triangle)
+    # Nearest the triangle first: the outer pip on the triangle's side.
+    for index, filled in enumerate(lit):
+        center = (center_x + side * (1 - index) * spacing, center_y)
+        pygame.draw.circle(surface, TOUCH_YELLOW if filled else PIP_EMPTY, center, radius)
+        pygame.draw.circle(surface, PANEL_WHITE, center, radius, 1)
+    return tab
 
 
 def draw_match_timer(

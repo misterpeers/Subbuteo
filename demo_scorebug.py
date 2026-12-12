@@ -1,7 +1,8 @@
 """Minimal score bug demo for the Subbuteo HUD overlay.
 
 This script renders the pitch with a compact timer and score panel so the visual
-behaviour of the scorebug widget can be previewed independently.
+behaviour of the scorebug widget can be previewed independently. The sample
+shows the touch indicator (Q89) with home in possession and two touches left.
 """
 
 import pygame
@@ -51,6 +52,8 @@ def draw_demo(surface: pygame.Surface) -> None:
         center_x=field.centerx,
         top=scorebug_top,
         height=scorebug_height,
+        possession="home",
+        touches_left=2,
     )
 
 

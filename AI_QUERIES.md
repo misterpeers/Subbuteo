@@ -112,6 +112,9 @@ you. The last column says what is waiting on each one.
 | Q86 | How long a pause after a goal (and slide the pieces back in the view?) | Answered: 5 s now; 10 s with the slide parked until fully tuned | Later (the slide) |
 | Q87 | Razor-thin cuts: the 16 mm limit cost goals; try a distance-based margin instead? | Answered: A, measured: not kept (cost a quarter of the goals) | Q88 |
 | Q88 | What to do about the misses now: traits, a narrow mark, or a smaller error close in | Answered (session): C; measured, built and kept 2026-12-11 | Nothing (traits T3 later) |
+| Q89 | Touch count on the score bug: what to show and where | Answered (session): D reversed, pips show touches left; built 2026-12-12 | Nothing |
+| Q90 | A defender held on a pass lane while the shot line is open (exact match, 01:00) | Answered: C; measured on 120 seeds and kept 2026-12-12 | Nothing |
+| Q91 | Team logos: a logo studio and a logo spec others can recreate | Answered: deferred until the simulator is built and teams are developed | Later team development |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q70 (for later
@@ -3061,6 +3064,198 @@ point that a piece next to the ball should rarely miss), otherwise **A**.
 > = 100 in `sim_variation.py`; 0 switches it off), to keep unless you
 > say otherwise. A later accuracy trait (T3) can set it per team. The
 > rules' "Flick accuracy" section should change when you ask.
+
+### Q89 — Touch count on the score bug (your idea, 2026-12-12)
+
+You asked whether the score bug could show the touch count, as NFL
+score bugs show the down and distance. The match view already rings the
+piece to play in yellow, but not which touch it is on. Points to settle:
+
+1. **Whose count.** Suggested: the attacking team's active piece (the
+   one that last touched the ball, ringed on the pitch): touches used,
+   0 to 3. A pass resets the receiver to 0. The defending team shows
+   nothing, since it has no touches to count; a possession marker on
+   the attacking side (as NFL bugs mark the team with the ball) makes
+   it clear who is attacking.
+2. **Form.**
+   - **A. Three pips** beside the attacking team's badge, filled for
+     each touch used (empty, one, two or three filled), plus the
+     possession marker. Compact and readable at a glance.
+   - **B. Text**, for example `TOUCH 2/3`, in a small pill on the
+     attacking team's side, with fixed-width digits.
+   - **C. A strip under the score pill** with the touch count and
+     other in-game information (for example "Home: 2nd touch"), closer
+     to an NFL lower bar. Needs more height than the 80 mm frame gives
+     at small window sizes.
+3. **Where it applies.** The match view and the replay viewer. The
+   replay frames do not record touch counts yet, so the recording would
+   store one small number per frame.
+
+This changes the score bug, whose look is a design standard in the
+rules ("Score bug rendering standard"), so the rules would gain a
+"touch indicator" item when you decide. `demo_scorebug.py` would show
+it too. Suggested: **A**, with the possession marker, in the match view
+and the replay viewer.
+
+> **AI note (2026-12-12):** Mock-ups of A, B and C were made (scratch
+> renders over the real score bug). A and B collide with the match timer
+> on the home side at 640 x 480; C fits but covers a little of the pitch
+> top. At your request a fourth option was mocked up:
+>
+> - **D. A and C combined:** a small tab centred under the score pill
+>   holding the yellow possession triangle, at the end nearest the team
+>   in possession and pointing toward it, and the three pips, filling
+>   from the triangle outward. Fits at both window sizes.
+
+**Your response (given in the session on 2026-12-12):** D, but
+reversed: the pips start full and one empties with each touch.
+
+> **AI note (2026-12-12):** Recorded: option D showing **touches left**.
+> All three pips are lit when the piece has not yet touched the ball;
+> each touch empties one, the pip farthest from the triangle first, so
+> the lit pips stay next to the triangle. Mock-up re-rendered. Not
+> built yet; building it changes `sim_scorebug.py` (the design
+> standard), the match view and the replay viewer (which must record
+> touch counts), and the rules' "Score bug rendering standard" needs a
+> touch indicator item when you ask.
+
+> **AI note (2026-12-12, built):** At your request it was built in
+> `sim_scorebug.py` (`draw_scorebug(..., possession=, touches_left=)`),
+> the match view, the replay viewer (frames now record the team in
+> possession and the touches used) and the `demo_scorebug.py` preview,
+> and the rules' "Score bug rendering standard" gained a "Touch
+> indicator" item.
+
+### Q90 — A defender held on a pass lane while the shot line is open (from your exact-match screenshot, 2026-12-12)
+
+In the exact match (line defence, 2-minute halves), at 00:59 Away's
+away-1 has advanced the ball to 158 mm from Home's goal line. Home's
+response is **no move**, and Away scores from there at 01:02. Traced:
+
+- **The shot line is open:** no Home piece stands between the ball and
+  the goal.
+- **Every Home field piece counts as already blocking a pass lane**,
+  and Q28 keeps such pieces where they are: home-3 (68 mm from the
+  ball, the last defender) shields the lane to away-4; home-1, home-2
+  and home-4 sit across the lanes to away-2 and away-3. So no piece is
+  free to move, and the defender does nothing.
+- **home-3 could have blocked the shot:** a 39% flick (its near-goal
+  cap is 40%) takes it to 116, 470 mm, across the shot line, legally.
+- **The lanes to away-2 and away-3 are not real threats:** both are
+  about 740 mm from the ball, beyond the 600 mm a full flick can reach,
+  yet they hold three Home pieces.
+
+Options (each one named setting, measured on 60 seeds before keeping):
+
+- **A. Free a lane blocker for the shot line near goal:** with the ball
+  within 380 mm of goal and no free piece able to block the shot line,
+  a piece that is holding a pass lane may leave it to block the shot.
+  This is Q78 B. Measured then (20 seeds, before the +10 shot-line cap
+  bonus): the most saves (45 against 33), goals the same, stuck attacks
+  the same, decisions slower.
+- **B. Only count pass lanes to receivers within flick range** (600 mm
+  of the ball, or the receiver's real reach). Pieces near far-off,
+  harmless lanes are then free to move. It would not have freed home-3
+  here (away-4 is 138 mm from the ball), so it does not fix this case
+  alone.
+- **C. A and B together.**
+- **D. Leave it:** a defender shielding the nearest pass is a fair
+  choice, and the attack is not weakened.
+
+Suggested: **C**, measured first. A fixes the case you saw; B stops
+pieces being tied up by lanes that cannot be used. It improves the
+defending without weakening the attack.
+
+**Your response: Agree C.**
+
+> **AI note (2026-12-12):** Recorded: C, measured before it is kept.
+> Built behind two settings in `sim_ai_defence.py`, off until measured:
+> `FREE_LANE_BLOCKER_FOR_SHOT` (A) and `PASS_LANES_IN_REACH_ONLY` with
+> `PASS_LANE_REACH_MM` = 700 (B; a full-strength flick carries the ball
+> about 680 mm at most). On the 00:59 board both together have home-3
+> block the shot line (A alone the same; B alone frees home-4, which
+> closes in on it). Now measuring 60 seeds against the current code.
+
+> **AI note (2026-12-12, measured):** 60 seeded matches (seeds 0 to 59,
+> 2-minute halves, full-match settings), today's code against C:
+>
+> | | Today | C |
+> |---|---|---|
+> | Goals (own goals) | 61 (5) | 48 (3) |
+> | Goals per 30 minutes | 7.6 | 6.0 |
+> | Saves | 50 | 33 |
+> | Stuck attacks | 78 (11%) | 62 (10%) |
+> | Blocked by a defender | 193 (28%) | 183 (29%) |
+> | Missed flick | 62 | 67 |
+> | Attacks | 686 | 628 |
+> | Defender: no move | 355 | 398 |
+> | Attacker decision mean | 304 ms | 278 ms |
+>
+> Scoring falls by about a fifth through the defending (the attacker is
+> unchanged); saves fall because more shots meet a field piece before
+> the keeper; stuck attacks fall. A fifth on 60 short matches can still
+> be partly chance (Q83). The exact match with C: still 1-1, but the
+> first goal comes at 01:31 instead of 01:02 (the 00:59 shot is
+> blocked).
+
+> **AI note (2026-12-12, confirmed on 60 more seeds, at your request):**
+> seeds 60 to 119: goals 56 (4 own) to 39 (5), saves 50 to 39, stuck
+> 49 to 55, blocked 198 to 197, attacks 660 to 624. All 120 seeds: goals
+> 117 to 87 (7.3 to 5.4 per 30 minutes), saves 100 to 72, stuck 127 to
+> 117. The drop holds in both sets, so it is not chance. The defender
+> makes no move more often (311 to 428 in seeds 60 to 119): with far-off
+> lanes left out, it sometimes has nothing worth doing.
+
+> **AI note (2026-12-12, your decision in the session: "keep C and
+> update the docs"):** Both settings are now on
+> (`FREE_LANE_BLOCKER_FOR_SHOT`, `PASS_LANES_IN_REACH_ONLY` in
+> `sim_ai_defence.py`), with tests. The rules ("Defensive
+> block-flicks", "Intercept passes", "Near goal, the shot line first",
+> "Defending") and `MODULES.md` were updated at your request.
+
+### Q91 — Team logos: a design studio and an exportable spec (your idea, 2026-12-12)
+
+Four draft templates were rendered (roundel, shield crest, varsity
+letter, hexagon). You suggested a design studio where you design logos
+and export the details, so an agent or code can recreate them. Proposed
+shape, in phases (each built only when you approve it):
+
+1. **A logo spec and a renderer.** A logo is a small JSON file (format
+   version, template or shape, colours, texts, pattern, emblem,
+   outlines). A headless `sim_logos.py` turns a spec into a picture,
+   always the same picture for the same spec, with tests. The four
+   drafts become presets.
+2. **The studio** (`demo_logo_studio.py`, pygame): pick a shape,
+   pattern, emblem and colours, type the texts, and see it live, large
+   and at score-bug size; save and load the JSON; export PNG; a
+   randomise button.
+3. **Exports for others:** the JSON spec (the source of truth), PNGs at
+   set sizes, a short human-readable spec sheet, and perhaps SVG for use
+   outside the simulator.
+4. **Use in the game:** a team file (name, colours, logo) used by the
+   setup screen, the half-time and full-time panels, later the score
+   bug (a design standard change) and a league.
+
+Points to decide:
+
+- **A.** Studio in pygame (one renderer, matches the project), or **B.**
+  a web page studio (easier colour pickers and SVG, but a second
+  renderer that must match the Python one).
+- Fixed templates with options, or a layered builder (shape, pattern,
+  border rings, text slots, emblem), with templates as presets.
+- How far to go now: phase 1 only, 1 and 2, or all four.
+
+Suggested default: **A**, the layered builder with the four drafts as
+presets, phases 1 and 2 first. Fictional club names and badges only.
+
+**Your response (given in the session on 2026-12-12):** This is a step
+for once the simulator is built and I'm ready to develop teams; add it
+as a future idea.
+
+> **AI note (2026-12-12):** Recorded as a future idea in `AI_NOTES.md`
+> ("Later ideas"), with the phases and points above to settle when team
+> development starts. Nothing is built now; the drafts stay as scratch
+> renders.
 
 ## Player traits (later stage)
 
