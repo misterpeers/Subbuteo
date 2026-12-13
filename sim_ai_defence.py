@@ -101,6 +101,27 @@ FREE_LANE_BLOCKER_FOR_SHOT = True
 # 72, stuck attacks 127 to 117.
 PASS_LANES_IN_REACH_ONLY = True
 PASS_LANE_REACH_MM = 700.0
+# Q92 A (kept 2026-12-13): a shot-line spot, or a piece already on the
+# shot line, counts only if the piece's centre is at least
+# ``SHOT_BLOCK_MIN_DEPTH_MM`` (the goal-area line) from the defended goal
+# line. A piece parked beside its own goalkeeper covers little of the goal
+# the keeper does not, so it no longer holds the shot line, and another
+# piece moves up. Measured over 120 matches: goals 87 to 80 (within
+# chance), saves 72 to 122, stuck attacks 117 to 156.
+SHOT_BLOCK_OUTSIDE_GOAL_AREA = True
+SHOT_BLOCK_MIN_DEPTH_MM = 60.0
+# Q92 refinement (measured, not kept; off): with the ball itself inside
+# that depth the whole shot line is too, so A leaves it to the keeper; this
+# lifts A's limit for such a ball. Over 120 matches it took saves back to
+# today's level (75) with goals unchanged; kept as a named setting for a
+# later defensive trait (T6).
+SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS = False
+# Q92 B (measured, not kept; off): full shot-line blocks try the spots
+# nearest the ball first (they cover more of the goal mouth), not the
+# cheapest flick first. Over 60 matches goals rose (48 to 54) and illegal
+# block-flicks doubled: spots by the ball are harder to reach in one capped
+# flick, and a flick ending beside the ball touches it more often.
+SHOT_SPOTS_NEAR_BALL_FIRST = False
 
 RouteKind = Literal["shot", "pass"]
 
@@ -227,10 +248,39 @@ def piece_blocks_route(position: Vector2, route: BlockRoute) -> bool:
     """
     if distance_to_route_mm(position, route) >= BLOCK_ROUTE_CLEARANCE_MM:
         return False
+    if route.kind == "shot" and not _deep_enough_for_shot_block(position, route):
+        return False
     return (
         distance_between_mm(position, route.start) > BLOCK_ROUTE_CLEARANCE_MM
         and distance_between_mm(position, route.end) > 2.0 * PIECE_RADIUS_MM
     )
+
+
+def _deep_enough_for_shot_block(position: Vector2, route: BlockRoute) -> bool:
+    """Return whether a point is far enough from the goal to block a shot (Q92 A).
+
+    With ``SHOT_BLOCK_OUTSIDE_GOAL_AREA`` off, every point qualifies, and
+    with ``SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS`` on, every point does
+    when the ball (the route's start) is itself within the depth.
+
+    Args:
+        position: Normalized point (a piece centre or a spot).
+        route: The shot route; its end is the defended goal centre.
+
+    Returns:
+        bool: ``True`` if the point is at least ``SHOT_BLOCK_MIN_DEPTH_MM``
+            from the defended goal line, or the setting is off.
+    """
+    if not SHOT_BLOCK_OUTSIDE_GOAL_AREA:
+        return True
+    ball_depth_mm = abs(route.start.x - route.end.x) * PITCH_LENGTH_MM
+    if (
+        SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS
+        and ball_depth_mm < SHOT_BLOCK_MIN_DEPTH_MM
+    ):
+        return True
+    depth_mm = abs(position.x - route.end.x) * PITCH_LENGTH_MM
+    return depth_mm >= SHOT_BLOCK_MIN_DEPTH_MM
 
 
 def _field_pieces(world: PhysicsWorld, team: str) -> list[Body]:
@@ -373,7 +423,10 @@ def _route_spots(route: BlockRoute) -> list[Vector2]:
             and PIECE_RADIUS_MM <= y_mm <= PITCH_WIDTH_MM - PIECE_RADIUS_MM
         ):
             continue
-        spots.append(_from_mm(x_mm, y_mm))
+        spot = _from_mm(x_mm, y_mm)
+        if route.kind == "shot" and not _deep_enough_for_shot_block(spot, route):
+            continue
+        spots.append(spot)
     return spots
 
 
@@ -744,7 +797,15 @@ def _blocks_over(
                 <= cap
                 and _path_clear(world, piece, spot, protected_ids)
             ]
-            reachable.sort(key=lambda item: item[0])
+            if route.kind == "shot" and SHOT_SPOTS_NEAR_BALL_FIRST:
+                reachable.sort(
+                    key=lambda item: (
+                        distance_between_mm(item[1], ball),
+                        item[0],
+                    )
+                )
+            else:
+                reachable.sort(key=lambda item: item[0])
             for strength, spot in reachable[:MAX_SPOTS_PER_PIECE]:
                 if budget.used >= budget.limit:
                     budget.exhausted = True

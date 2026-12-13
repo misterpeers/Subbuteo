@@ -366,6 +366,34 @@ class TimeUpPlayOutTests(unittest.TestCase):
 class GoalResetTests(unittest.TestCase):
     """After a goal the board slides back to its kick-off spots (Q86)."""
 
+    def test_goal_banner_fades_in_and_out(self) -> None:
+        """The view's GOAL! banner shows from the goal to the kick-off (Q93 B).
+
+        Seed 8 (no coin toss, 120-second halves) scores at about 22 s. The
+        banner is off before the goal, fades in, stays full until the last
+        second of the goal pause, fades out, and is off at the kick-off.
+        """
+        match = Match(seed=8, use_coin_toss=False, half_seconds=120.0)
+        alphas = []
+        while not match.goals:
+            alphas.append(match.goal_banner_alpha)
+            match.update(STEP)
+        self.assertEqual(max(alphas), 0.0)
+        self.assertLess(match.goal_banner_alpha, 1.0)
+        during = []
+        kicked_off = False
+        while not kicked_off:
+            during.append((match.resetting, match.goal_banner_alpha))
+            kicked_off = any(e.kind == "kick_off" for e in match.update(STEP))
+        self.assertEqual(match.goal_banner_alpha, 0.0)
+        self.assertEqual(max(alpha for _, alpha in during), 1.0)
+        pause = [alpha for resetting, alpha in during if resetting]
+        last_second = round(1.0 / STEP)
+        self.assertTrue(all(alpha == 1.0 for alpha in pause[:-last_second - 1]))
+        tail = pause[-last_second:]
+        self.assertEqual(tail, sorted(tail, reverse=True))
+        self.assertLess(tail[-1], 0.1)
+
     def test_board_slides_back_over_the_pause(self) -> None:
         """Once the ball stops, everything slides to its spot, then kick-off.
 

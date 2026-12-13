@@ -115,6 +115,8 @@ you. The last column says what is waiting on each one.
 | Q89 | Touch count on the score bug: what to show and where | Answered (session): D reversed, pips show touches left; built 2026-12-12 | Nothing |
 | Q90 | A defender held on a pass lane while the shot line is open (exact match, 01:00) | Answered: C; measured on 120 seeds and kept 2026-12-12 | Nothing |
 | Q91 | Team logos: a logo studio and a logo spec others can recreate | Answered: deferred until the simulator is built and teams are developed | Later team development |
+| Q92 | Shot-line blocks parked in front of the goalkeeper (seed 15, EXACT) | Answered: A alone, measured on 120 seeds and kept 2026-12-13 | Nothing |
+| Q93 | Rename EXACT to UNSEEDED, and a GOAL! overlay (your notes) | Answered: (1) agreed, (2) B banner; both built 2026-12-13 | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q70 (for later
@@ -3256,6 +3258,217 @@ as a future idea.
 > ("Later ideas"), with the phases and points above to settle when team
 > development starts. Nothing is built now; the drafts stay as scratch
 > renders.
+
+### Q92 — Shot-line blocks parked in front of the goalkeeper (your notes on seed 15 and EXACT, 2026-12-13)
+
+Traced both goals you watched:
+
+- **Seed 15, Away goal at 01:13:** at 01:06 Home's home-4 block-flicks
+  onto the shot line and stops at 40, 378 mm, right in front of its
+  own goalkeeper (22, 387). At 01:10 the ball is 190, 298 mm; the
+  defender counts the shot line as **already blocked** by home-4, so it
+  moves home-3 to a pass lane instead. away-3 shoots past at 01:13.
+- **EXACT match, Away goal at 01:31:** the same pattern. home-4 blocks
+  the shot line three times running (01:22 to 01:25), ending at 35, 400
+  mm, again against the keeper. With the shot line counted as blocked,
+  home-3 covers a pass lane, and away-1 pushes the ball in from 50 mm.
+
+The cause: the shot line runs from the ball to the **goal centre**, and
+blocking spots are tried every 25 mm along it right up to the goal
+line, cheapest flick first. A piece coming in from the side reaches the
+line most cheaply near the goal, so it parks beside the keeper. There it
+covers only a sliver of the mouth the keeper already covers, yet it
+counts as blocking the shot line, so no other piece steps up toward the
+ball, where one piece covers far more of the goal.
+
+Options (each one named setting, measured on 60 seeds before keeping):
+
+- **A. Keep shot-line blocks out of the keeper's area:** shot-line spots
+  stop at the goal-area line (60 mm out), and a piece inside that zone
+  no longer counts as blocking the shot line, so another piece moves up.
+- **B. Prefer spots nearer the ball:** rank shot-line spots by how much
+  of the goal mouth they cover (more near the ball), then by strength.
+- **C. A and B together.**
+- **D. Leave it.**
+
+Suggested: measure **A, B and C**, then choose. Each changes only the
+defending; the attacker is not weakened.
+
+**Your response: I'm struggling to understand your reponse because I don't know which player piece is which in terms of numbers but your description matches the order of play. From what I can tell you're saying the AI player already classes player piece 4 as being in an acceptable place, is that so? I feel like a human player would want to close down the space to make a scoring opportunity harder.**
+
+> **AI note (2026-12-13, answering your question):** Yes. The pieces are
+> not numbered on screen, so a labelled picture of the seed 15 board at
+> 01:10 was drawn (scratch `q92_seed15_0110.png` and a zoomed
+> `q92_seed15_0110_zoom.png` in
+> `C:\Users\peers\AppData\Local\Temp\claude\s\830351335481\scratchpad\mock`).
+> Home's piece "H4" is the blue piece right beside Home's goalkeeper.
+> The AI counts the shot as blocked because H4 sits on the line from the
+> ball to the centre of the goal, so it leaves H4 there and moves another
+> piece to a pass lane. But H4 is so close to the goal that it covers
+> only a sliver of the goal the keeper already covers (the yellow wedge
+> is the goal as the ball sees it). A piece closing down near the ball
+> (the white ring in the picture) would cover far more of it, which is
+> what you describe a human doing. Option **C** (A and B together) is
+> that: no credit for "blocking" from beside the keeper, and blocking
+> spots nearer the ball preferred. Suggested: measure A, B and C on 60
+> seeds, then choose; or reply "C" to measure C alone.
+
+**Your response (given in the session on 2026-12-13):** Measure all
+three.
+
+> **AI note (2026-12-13):** Built behind two settings in
+> `sim_ai_defence.py`, both off until you choose:
+> `SHOT_BLOCK_OUTSIDE_GOAL_AREA` (A; `SHOT_BLOCK_MIN_DEPTH_MM` = 60) and
+> `SHOT_SPOTS_NEAR_BALL_FIRST` (B). Measuring on seeds 0 to 59 against
+> the current code.
+
+> **AI note (2026-12-13, measured):** 60 seeded matches each (seeds 0 to
+> 59, 2-minute halves, full-match settings); only the defending changed.
+>
+> | | Today | A: not from the goal area | B: spots near the ball | C: both |
+> |---|---|---|---|---|
+> | Goals (own goals) | 48 (3) | 37 (5) | 54 (5) | 48 (2) |
+> | Goals per 30 minutes | 6.0 | 4.6 | 6.8 | 6.0 |
+> | Saves | 33 | 56 | 43 | 65 |
+> | Blocked by a defender | 183 | 185 | 201 | 195 |
+> | Stuck attacks | 62 (10%) | 83 (12%) | 72 (11%) | 76 (11%) |
+> | Goal-line transfer | 52 | 68 | 40 | 60 |
+> | Illegal block-flicks | 7 | 5 | 14 | 4 |
+> | Attacks | 628 | 679 | 679 | 717 |
+> | Attacker decision mean | 278 ms | 309 ms | 297 ms | 339 ms |
+>
+> - **A works:** about a fifth fewer goals, and saves rise by two thirds.
+>   Shots still come, but the field piece now stands off the keeper,
+>   covering the part of the goal the keeper does not, so more shots
+>   reach the keeper. Stuck attacks rise a little (62 to 83).
+> - **B makes it worse:** spots near the ball are harder to reach, so
+>   full blocks fall (2,141 to 1,870) and closing moves rise; goals go
+>   up, and illegal block-flicks double (a flick ending next to the ball
+>   touches it more often with flick error).
+> - **C** is between the two: goals as today, most saves, slowest
+>   decisions.
+> - Seed 15 with A: the 01:13 goal no longer happens; the match goes
+>   another way and Away scores at 01:36 with the ball inside Home's
+>   goal area (66 mm out). There A leaves the shot line to the keeper,
+>   because the whole line is inside the goal area. A small refinement
+>   would allow shot-line blocks in the goal area when the ball itself
+>   is in it.
+> - A change of a fifth on 60 short matches can still be partly chance
+>   (Q83).
+>
+> Options:
+>
+> - **A.** Keep A.
+> - **B.** Confirm A on 60 more seeds (60 to 119) first, then keep it if
+>   the drop holds.
+> - **C.** As B, with the goal-area refinement measured too.
+> - **D.** Keep none.
+>
+> Suggested: **B**.
+
+**Your response (given in the session on 2026-12-13):** Yes (B, with the
+goal-area refinement measured too).
+
+> **AI note (2026-12-13, 120 seeds):** The refinement is built behind
+> `SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS` (off): with the ball itself in
+> the goal area, A's limit is lifted. Seeds 0 to 119:
+>
+> | | Today | A | A + refinement |
+> |---|---|---|---|
+> | Goals (own goals) | 87 (8) | 80 (9) | 78 (8) |
+> | Goals per 30 minutes | 5.4 | 5.0 | 4.9 |
+> | Saves | 72 | 122 | 75 |
+> | Blocked by a defender | 380 | 356 | 375 |
+> | Stuck attacks | 117 (9%) | 156 (11%) | 133 (11%) |
+> | Illegal block-flicks | 16 | 12 | 12 |
+> | Attacks | 1,252 | 1,363 | 1,259 |
+> | Attacker decision mean | 285 ms | 288 ms | 320 ms |
+>
+> - **Goals hardly move with either.** On seeds 60 to 119, A gave 43
+>   goals against 39 today, so the first 60 seeds' drop was chance.
+> - **A changes how attacks end:** saves rise by two thirds (72 to
+>   122), every 60-seed set agreeing, and stuck attacks rise by a third.
+>   The keeper sees more of the shots, as you would expect once the
+>   field piece stops standing on top of him.
+> - **The refinement undoes most of that:** with the ball in the goal
+>   area, pieces again block beside the keeper, and saves fall back to
+>   today's level; stuck attacks rise less; decisions are a little
+>   slower.
+> - Both fix the look you noticed (a piece parked beside its keeper with
+>   the ball further out).
+>
+> Options:
+>
+> - **A.** Keep A alone: fixes the look, a busier goalkeeper, more stuck
+>   attacks, scoring about the same.
+> - **B.** Keep A with the refinement: fixes the look, endings close to
+>   today, slightly slower decisions.
+> - **C.** Keep neither (scoring is unchanged either way).
+>
+> Suggested: **A**. It does what you asked for (the defender no longer
+> doubles up on the keeper) and gives more saves, which shows the keeper
+> at work; the extra stuck attacks are the cost, and stuck attacks are
+> already on the candidate list.
+
+**Your response (given in the session on 2026-12-13):** Keep A alone and
+update the docs.
+
+> **AI note (2026-12-13):** Done: `SHOT_BLOCK_OUTSIDE_GOAL_AREA` is on;
+> B and the goal-area refinement stay in the code, switched off, as
+> named settings for a later defensive trait (T6). Tests added; the
+> rules ("Defender" rule 2, "Near goal, the shot line first",
+> "Defending", the match harness reference result, "Match view" and
+> "Replay viewer" for Q93), `MODULES.md` and `AI_SEEDS.md` are updated.
+
+### Q93 — Rename EXACT to UNSEEDED, and a GOAL! overlay (your notes, 2026-12-13)
+
+1. **Rename.** The setup-screen button and side text become
+   **UNSEEDED** ("Unseeded match, no randomness"). Suggested: also add
+   `--unseeded` on the command line, keeping `--exact` working as an
+   alias. Note that the match does not ignore the seed so much as have
+   nothing random to use it for; "unseeded" reads well for that.
+2. **GOAL! overlay.** Suggested look: "GOAL!" in Barlow Black, white
+   with a dark-green outline, centred on the pitch, shown for the
+   5-second goal pause (fading in quickly and out over the last
+   second), in the match view and the replay viewer; the message line
+   still names the scorer. Not shown for a ball that goes in after
+   time is up (it does not count).
+
+The rules' "Match view" and "Replay viewer" items would need updating
+for both when you ask.
+
+**Your response: Agree (1), for (2) can you show some draft ideas like you did with the score bug changes.**
+
+> **AI note (2026-12-13):** (1) Built: the setup button and replay side
+> text read UNSEEDED ("Unseeded match, no randomness"); `--unseeded`
+> added, `--exact` still works. (2) Drafts rendered over the seed 15
+> goal (scratch folder as in Q92, `goal_*_1280.png` and
+> `goal_*_640.png`):
+>
+> - **A. Outlined:** large white "GOAL!" with a dark-green outline,
+>   centred on the pitch, nothing else.
+> - **B. Banner:** a translucent dark-green band across the middle of
+>   the pitch with yellow edges, yellow "GOAL!" and the scorer and score
+>   below ("AWAY 0 - 1").
+> - **C. Pill:** a white rounded pill like the score bug's, dark-green
+>   "GOAL!" with the scoring team's badge and name.
+>
+> For any of them: shown during the 5-second goal pause, quick fade in
+> and out, in the match view and the replay viewer; not for a ball that
+> goes in after time is up. A side point: the score bug's touch
+> indicator still shows during the goal pause; it could be hidden then.
+> Reply with A, B or C (or changes).
+
+**Your response (given in the session on 2026-12-13):** B.
+
+> **AI note (2026-12-13):** Built as drafted: a translucent dark-green
+> band across the middle of the pitch with yellow edges, a yellow
+> "GOAL!" and the scorer and score below ("AWAY  0 - 1", with "(OWN
+> GOAL)" for an own goal). It fades in over 0.3 s from the goal, stays
+> through the 5-second goal pause and fades out over its last second; not
+> shown for a ball that goes in after time is up. In the match view and
+> the replay viewer. The rules' "Match view" and "Replay viewer" items
+> should change when you ask.
 
 ## Player traits (later stage)
 

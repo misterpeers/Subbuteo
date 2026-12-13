@@ -88,6 +88,11 @@ DEFENCE_DECISION_SECONDS = 0.05
 # Q86 (2026-12-11): the pause after a goal, counted once the ball has
 # stopped, before the kick-off (was 2 s, counted from the goal).
 GOAL_RESTART_SECONDS = 5.0
+# Q93 B (2026-12-13): the view's GOAL! banner fades in over the first
+# moments after a goal and out over the end of the goal pause. Drawing
+# timing only; nothing in play depends on it.
+GOAL_BANNER_FADE_IN_SECONDS = 0.3
+GOAL_BANNER_FADE_OUT_SECONDS = 1.0
 # Q86, parked until the simulation is fully tuned: slide the pieces,
 # goalkeepers and ball back to their kick-off spots over the pause (as a
 # player slides them back by hand), with a longer pause (about 10 s for
@@ -894,6 +899,30 @@ class Match:
         self._restart_team = conceding_team
         self._restart_remaining = self.goal_restart_seconds
         self._reset_slide = None
+
+    @property
+    def goal_banner_alpha(self) -> float:
+        """How strongly the view shows its GOAL! banner, 0.0 to 1.0 (Q93 B).
+
+        Non-zero only after a counted goal, until the kick-off: it fades in
+        over ``GOAL_BANNER_FADE_IN_SECONDS`` from the goal and out over the
+        last ``GOAL_BANNER_FADE_OUT_SECONDS`` of the goal pause. A ball that
+        goes in after time is up does not count, so it shows nothing.
+
+        Returns:
+            float: The banner's opacity, 0.0 when it is not shown.
+        """
+        if self.phase != "goal" or not self.goals:
+            return 0.0
+        alpha = 1.0
+        since = self.clock_seconds - self.goals[-1].clock_seconds
+        if GOAL_BANNER_FADE_IN_SECONDS > 0.0:
+            alpha = min(alpha, since / GOAL_BANNER_FADE_IN_SECONDS)
+        if self._reset_slide is not None and GOAL_BANNER_FADE_OUT_SECONDS > 0.0:
+            alpha = min(
+                alpha, self._restart_remaining / GOAL_BANNER_FADE_OUT_SECONDS
+            )
+        return max(0.0, min(1.0, alpha))
 
     @property
     def resetting(self) -> bool:

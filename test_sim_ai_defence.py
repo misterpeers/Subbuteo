@@ -7,6 +7,7 @@ from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
     MIN_CLOSING_GAIN_MM,
     PASS_LANE_REACH_MM,
+    SHOT_BLOCK_MIN_DEPTH_MM,
     SHOT_LINE_CAP_BONUS,
     BlockRoute,
     approach_routes,
@@ -459,6 +460,60 @@ class BlockPlanTests(unittest.TestCase):
         )
         self.assertTrue(outcome.legal)
         self.assertTrue(piece_blocks_route(outcome.final_position, plan.route))
+
+    def test_no_shot_block_credit_beside_the_goalkeeper(self) -> None:
+        """Q92 A: seed 15's 01:10 board (home defending X = 0).
+
+        home-4 stands on the ball-to-goal-centre line 40 mm from its goal
+        line, beside its keeper. Before Q92 it counted as blocking the shot,
+        so home-3 went to a pass lane; now it does not, no shot-line spot
+        lies within the goal area, and home-4 steps up across the shot
+        line outside it.
+        """
+        world = _board_mm(
+            [
+                ("home-1", HOME, 1136, 789),
+                ("home-2", HOME, 560, 542),
+                ("home-3", HOME, 544, 567),
+                ("home-4", HOME, 40, 378),
+                ("away-1", AWAY, 75, 724),
+                ("away-2", AWAY, 1065, 768),
+                ("away-3", AWAY, 252, 282),
+                ("away-4", AWAY, 126, 748),
+            ],
+            (190, 298),
+        )
+        shot = next(
+            route
+            for route in defender_routes(world, HOME, AWAY, "away-3")
+            if route.kind == "shot"
+        )
+        home_4 = next(body for body in world.pieces if body.body_id == "home-4")
+
+        with patch("sim_ai_defence.SHOT_BLOCK_OUTSIDE_GOAL_AREA", False):
+            self.assertTrue(piece_blocks_route(home_4.position, shot))
+            before = plan_defender_block(world, HOME, AWAY, "away-3")
+        plan = plan_defender_block(world, HOME, AWAY, "away-3")
+
+        self.assertFalse(piece_blocks_route(home_4.position, shot))
+        self.assertEqual((before.piece_id, before.route.kind), ("home-3", "pass"))
+        self.assertEqual(
+            (plan.piece_id, plan.route.kind, plan.closing), ("home-4", "shot", False)
+        )
+        self.assertGreaterEqual(plan.spot.x * PITCH_LENGTH_MM, SHOT_BLOCK_MIN_DEPTH_MM)
+
+    def test_shot_block_in_goal_area_when_the_ball_is_there(self) -> None:
+        """The refinement (off) lifts Q92 A for a ball inside the goal area."""
+        route = BlockRoute(
+            "shot",
+            Vector2(50 / PITCH_LENGTH_MM, 0.45),
+            Vector2(0.0, 0.5),
+        )
+        point = Vector2(25 / PITCH_LENGTH_MM, 0.475)
+
+        self.assertFalse(piece_blocks_route(point, route))
+        with patch("sim_ai_defence.SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS", True):
+            self.assertTrue(piece_blocks_route(point, route))
 
     def test_no_closing_move_when_every_route_is_already_blocked(self) -> None:
         """A piece already across the only route stays; nothing else can move."""

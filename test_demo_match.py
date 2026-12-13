@@ -51,6 +51,7 @@ from demo_match import (
     replay_side_text,
     seed_text_after_key,
     touch_indicator,
+    goal_banner_text,
 )
 from sim_match_harness import MatchSettings
 from sim_replay import MatchRecording, is_flick_event, is_key_event
@@ -414,6 +415,24 @@ class ReplayPlayerTests(unittest.TestCase):
         last = self.recording.frame(self.recording.frame_count - 1)
         self.assertIsNone(touch_indicator(last))
 
+    def test_frames_carry_the_goal_banner(self) -> None:
+        """Frames after away's goal show the GOAL! banner, and it draws."""
+        self.assertIsNone(goal_banner_text(self.recording.frame(0)))
+        shown = [
+            index
+            for index in range(self.recording.frame_count)
+            if self.recording.frame(index).goal_banner_alpha >= 1.0
+        ]
+        self.assertTrue(shown)
+        frame = self.recording.frame(shown[0])
+        self.assertEqual(goal_banner_text(frame), ("GOAL!", "AWAY  0 - 1"))
+        pygame.init()
+        try:
+            surface = pygame.Surface((640, 480))
+            draw_match(surface, frame, "", False, (0, 0))
+        finally:
+            pygame.quit()
+
     def test_draws_with_replay_buttons(self) -> None:
         """A frame draws through ``draw_match`` with the replay buttons."""
         pygame.init()
@@ -491,6 +510,9 @@ class ReplayArgumentTests(unittest.TestCase):
         self.assertTrue(exact.exact)
         self.assertIsNone(exact.replay)
         self.assertEqual(exact.formation, "2-2")
+        unseeded = parse_arguments(["--unseeded"])
+        self.assertTrue(unseeded.exact)
+        self.assertIsNone(unseeded.replay)
 
 
 class ExactMatchTests(unittest.TestCase):
@@ -528,7 +550,7 @@ class ExactMatchTests(unittest.TestCase):
         try:
             self.assertEqual(player.recording.seed, EXACT_SEED)
             self.assertTrue(is_exact(player.recording.settings))
-            self.assertTrue(replay_side_text(player).startswith("Exact match"))
+            self.assertTrue(replay_side_text(player).startswith("Unseeded match"))
         finally:
             player.recording.stop()
 

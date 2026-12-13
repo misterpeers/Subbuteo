@@ -55,6 +55,7 @@ _META_FIELDS = (
     "finished",
     "home_attacking",
     "active_touches",
+    "goal_banner_alpha",
 )
 _META = len(_META_FIELDS)
 (
@@ -69,6 +70,7 @@ _META = len(_META_FIELDS)
     _FINISHED,
     _HOME_ATTACKING,
     _TOUCHES,
+    _BANNER,
 ) = range(_META)
 
 # Event kinds a viewer may jump to: the start of play, the end of each
@@ -217,6 +219,7 @@ class ReplayFrame:
         finished: Whether it is the full-time frame.
         seed: The match seed.
         at_half_time: Always ``False``: the harness match has no break.
+        goal_banner_alpha: Opacity of the view's GOAL! banner (Q93 B).
     """
 
     index: int
@@ -232,6 +235,7 @@ class ReplayFrame:
     finished: bool
     seed: int
     at_half_time: bool = False
+    goal_banner_alpha: float = 0.0
 
 
 @dataclass
@@ -335,6 +339,7 @@ class MatchRecording:
                 1.0 if match.finished else 0.0,
                 1.0 if controller.attacking_team == HOME else 0.0,
                 float(touches),
+                match.goal_banner_alpha,
             )
         )
 
@@ -428,6 +433,7 @@ class MatchRecording:
             goals=self.match.goals[:goal_count],
             finished=meta[_FINISHED] > 0.5,
             seed=self.seed,
+            goal_banner_alpha=meta[_BANNER],
         )
 
     def frame_at_time(self, replay_seconds: float) -> int:

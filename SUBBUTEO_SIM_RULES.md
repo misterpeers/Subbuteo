@@ -761,7 +761,13 @@ continues.
 2. **Block shots:** When the ball is in or near the shooting area, place a
    figure on the line between the ball and the center of the goal mouth.
    "Near" means within the 280 mm shooting depth plus a 100 mm margin, so
-   within 380 mm of the defended goal line (provisional, to tune).
+   within 380 mm of the defended goal line (provisional, to tune). The
+   blocking figure must stand at least 60 mm (the goal-area depth) from
+   its own goal line: a figure closer than that, beside its goalkeeper,
+   covers little of the goal the goalkeeper does not, so it does not
+   count as blocking the shot line, and another figure steps up. With
+   the ball itself inside the goal area the shot is left to the
+   goalkeeper.
 3. **Intercept passes:** Otherwise, position a figure between the ball and
    the nearest uncontrolled attacking figure. Every attacking field piece
    except the one that last touched the ball counts as uncontrolled; they
@@ -792,7 +798,10 @@ block, not a closing move). Measured in matches, the shot line first
 ends fewer attacks with the attacker boxed in (stuck) and more with a
 save, a block or the ball over the goal line; freeing a lane guard for
 the shot, with only pass lanes in reach counted, took scoring from
-about 7.3 to 5.4 goals per 30 minutes over 120 matches.
+about 7.3 to 5.4 goals per 30 minutes over 120 matches. Keeping
+shot-line blocks out of the goal area (rule 2) left scoring about the
+same over 120 matches but raised saves by two thirds (72 to 122), with
+somewhat more stuck attacks (117 to 156).
 
 ### Clear lanes and bank passes
 
@@ -934,7 +943,10 @@ turn controller.
   cannot reach them), nearest first, then the shot line. A route already
   blocked keeps its piece in place and the next route is blocked with a
   different piece; near goal, if no free piece can block the open shot
-  line, a piece guarding a pass lane may leave it to block the shot line. The piece closest to the ball that can reach a blocking
+  line, a piece guarding a pass lane may leave it to block the shot line.
+  A shot-line block counts only 60 mm or more from the defended goal
+  line, so a piece beside its own keeper does not hold the shot line
+  (`SHOT_BLOCK_OUTSIDE_GOAL_AREA`). The piece closest to the ball that can reach a blocking
   spot within its distance-based cap (30% of a full flick within 100 mm of
   the ball, rising to 70% at 400 mm) moves. Each block-flick is simulated
   first, so it never touches the ball or an attacking piece; the real one is
@@ -1019,15 +1031,18 @@ turn controller.
   of them the goal rate stays at 100% (5.7 flicks per goal with three
   pieces and with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 69% goals with three attackers
-  against two defenders, 74% with four against two, and 66% with four
-  against four (about 10.6 to 12.2 flicks per goal); failed attacks end
+  that block-flick (and close in): 86% goals with three attackers
+  against two defenders, 88% with four against two, and 81% with four
+  against four (about 9.8 to 10.4 flicks per goal); failed attacks end
   about equally with the attacker stuck or with the ball hitting a
-  defender. An option adds the opposing goalkeeper (off by default): 98%
-  with three pieces and 100% with four (it stays central, as with no
-  defenders there is no response window), and 34% with four against
-  four defenders and the goalkeeper (11.5 flicks per goal), with 17
-  attacks ending in a save and 21 stuck.
+  defender. (These runs have no goalkeeper, and a field piece does not
+  block the shot line inside the goal area, so a ball worked that deep
+  is left open; with the goalkeeper the rate is far lower.) An option
+  adds the opposing goalkeeper (off by default): 98% with three pieces
+  and 100% with four (it stays central, as with no defenders there is
+  no response window), and 23% with four against four defenders and the
+  goalkeeper (10.0 flicks per goal), with 34 attacks ending in a save
+  and 23 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -1080,13 +1095,15 @@ turn controller.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
   matches from seed 0 with 2-minute halves (4 minutes each): 8 goals
-  (0 to 2 a match, no own goals), about 6 per 30 minutes; 111 attacks,
-  ending blocked by a defender 27% of the time, time up 18%, a foul
-  13%, stuck 10%, a goal-line transfer 10%, a missed flick 9%, a goal
-  7% and a save 5%; one goalkeeper play-out (a knock); no short
-  kick-off and one illegal block-flick. Seeds 0 to 19 gave 16 goals,
-  about 6 per 30 minutes; ten short matches are only a rough
-  guide. Over 120 matches (seeds 0 to 119), letting a lane guard block
+  (0 to 2 a match, one own goal), about 6 per 30 minutes; 118 attacks,
+  ending blocked by a defender 27% of the time, time up 16%, a foul
+  14%, a save 12%, a goal-line transfer 9%, stuck 8%, a missed flick
+  8% and a goal 7%; two goalkeeper play-outs (a knock and a dummy
+  flick); no short kick-off and two illegal block-flicks. Seeds 0 to
+  19 gave 15 goals, about 5.6 per 30 minutes; ten short matches are
+  only a rough guide. Over 120 matches, keeping shot-line blocks out of
+  the goal area left scoring about the same (87 to 80 goals) and raised
+  saves from 72 to 122. Over 120 matches (seeds 0 to 119), letting a lane guard block
   the shot line near goal and counting only pass lanes within reach
   took scoring from about 7.3 to 5.4 goals per 30 minutes, with fewer
   saves (more shots meet a field piece first) and fewer stuck attacks.
@@ -1115,7 +1132,11 @@ turn controller.
   and the touches its piece in play has left), the timer counting up
   through the match, the period, and a message line for kick-offs, goals, time up, half time,
   full time, possession changes (including saves), fouls and the
-  goalkeeper playing the ball out. In the second half the
+  goalkeeper playing the ball out. After a goal a GOAL! banner (a
+  translucent dark-green band across the middle of the pitch with yellow
+  edges, a yellow "GOAL!" and the scorer and score below) fades in,
+  stays through the goal pause and fades out before the kick-off; a ball
+  that goes in after time is up gets none. In the second half the
   picture is turned round, as if seen from the other side of the table.
   The match can be paused, restarted, or left for the setup screen. At
   half time it stops with a HALF TIME panel showing the score; CONTINUE
@@ -1141,12 +1162,13 @@ turn controller.
   possession, goalkeeper play-out, kick-off or time up), speed 0.5x to
   4x, and from the start. It draws only; it changes no rule or result.
   `AI_SEEDS.md` lists the harness seeds and what happens in each.
-  **EXACT** (beside REPLAY on the setup screen, or `python demo_match.py
-  --exact`) shows the exact match instead: no flick error and no coin
-  toss (home kicks off attacking left to right), so the AI and physics
-  with no randomness at all. Every seed then plays the same match, so
-  there is one exact match for each formation and half length. The
-  replay viewer shows the score bug's touch indicator too.
+  **UNSEEDED** (beside REPLAY on the setup screen, or `python
+  demo_match.py --unseeded`; `--exact` also works) shows the unseeded
+  (exact) match instead: no flick error and no coin toss (home kicks off
+  attacking left to right), so the AI and physics with no randomness at
+  all. Every seed then plays the same match, so there is one unseeded
+  match for each formation and half length. The replay viewer shows the
+  score bug's touch indicator and the GOAL! banner too.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode

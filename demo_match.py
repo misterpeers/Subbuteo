@@ -38,8 +38,9 @@ FLICK (RIGHT: play on and stop before the next attacking flick), NEXT EVENT
 (N: jump to the play before the next goal, save, foul, stuck attack, change
 of possession or other key event), SPEED 0.5X to 4X (UP and DOWN) and FROM
 START (R). The clock is the harness's, so decisions show as short pauses.
-EXACT on the setup screen (or ``--exact``) plays the exact match instead:
-no flick error and no coin toss, so the AI and physics with no randomness;
+UNSEEDED on the setup screen (or ``--unseeded``, alias ``--exact``) plays the
+exact match instead: no flick error and no coin toss, so the AI and physics
+with no randomness;
 there is one such match for each formation and half length.
 
 Seed (step 5.6, Q63): every new match (START, RESTART, REMATCH) gets a new
@@ -515,6 +516,90 @@ def _draw_break_panel(
         )
 
 
+GOAL_BANNER_FILL = (7, 82, 43)
+GOAL_BANNER_FILL_ALPHA = 225
+GOAL_BANNER_EDGE = (255, 205, 63)
+GOAL_BANNER_TEXT = (245, 245, 245)
+
+
+def goal_banner_text(match: Match | ReplayFrame) -> tuple[str, str] | None:
+    """Return the GOAL! banner's title and scorer line, or ``None`` (Q93 B).
+
+    Args:
+        match: The match, or a replay frame.
+
+    Returns:
+        tuple[str, str] | None: ``("GOAL!", "AWAY  0 - 1")`` (with "OWN
+            GOAL" added for an own goal) while the banner shows, else
+            ``None``.
+    """
+    if match.goal_banner_alpha <= 0.0 or not match.goals:
+        return None
+    goal = match.goals[-1]
+    scorer = TEAM_NAMES[goal.team].upper()
+    score = f"{match.home_score} - {match.away_score}"
+    line = f"{scorer}  {score}"
+    if goal.own_goal:
+        line += "  (OWN GOAL)"
+    return "GOAL!", line
+
+
+def _banner_font(path: str, size: int) -> pygame.font.Font:
+    """Return a font for the GOAL! banner.
+
+    Not cached: a cached font dies with ``pygame.quit()`` (see
+    ``test_sim_scorebug``), and the banner shows only for a few seconds.
+    """
+    return pygame.font.Font(path, size)
+
+
+def _draw_goal_banner(
+    surface: pygame.Surface, field: pygame.Rect, match: Match | ReplayFrame
+) -> None:
+    """Draw the GOAL! banner across the middle of the pitch (Q93 B).
+
+    A translucent dark-green band, a quarter of the pitch tall, with yellow
+    edges, a yellow "GOAL!" in Barlow Black and the scorer and score below
+    in Barlow Condensed Medium. Its opacity follows
+    ``match.goal_banner_alpha``.
+
+    Args:
+        surface: The surface to draw on.
+        field: The playing area in pixels.
+        match: The match, or a replay frame.
+    """
+    text = goal_banner_text(match)
+    if text is None:
+        return
+    title, line = text
+    alpha = round(255 * match.goal_banner_alpha)
+    height = max(40, field.height // 4)
+    band = pygame.Surface((field.width, height), pygame.SRCALPHA)
+    band.fill((*GOAL_BANNER_FILL, GOAL_BANNER_FILL_ALPHA))
+    edge = max(2, height // 60)
+    pygame.draw.rect(band, GOAL_BANNER_EDGE, (0, 0, field.width, edge))
+    pygame.draw.rect(band, GOAL_BANNER_EDGE, (0, height - edge, field.width, edge))
+    title_image = _banner_font(str(TITLE_FONT_PATH), round(height * 0.55)).render(
+        title, True, GOAL_BANNER_EDGE
+    )
+    band.blit(
+        title_image,
+        title_image.get_rect(center=(field.width // 2, round(height * 0.4))),
+    )
+    line_image = _banner_font(str(UI_FONT_PATH), max(10, round(height * 0.2))).render(
+        line, True, GOAL_BANNER_TEXT
+    )
+    band.blit(
+        line_image,
+        line_image.get_rect(center=(field.width // 2, round(height * 0.8))),
+    )
+    if alpha < 255:
+        faded = pygame.Surface(band.get_size(), pygame.SRCALPHA)
+        faded.fill((255, 255, 255, alpha))
+        band.blit(faded, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    surface.blit(band, (field.left, field.centery - height // 2))
+
+
 def _ui_font(size: int) -> pygame.font.Font:
     """Return the Barlow Condensed Medium UI font at a size."""
     return pygame.font.Font(str(UI_FONT_PATH), size)
@@ -669,9 +754,9 @@ def _draw_replay_row(
         font_size=20,
         disabled=not seed_text,
     )
-    _draw_button(surface, rects["exact"], "EXACT", mouse_position, font_size=20)
+    _draw_button(surface, rects["exact"], "UNSEEDED", mouse_position, font_size=20)
     hint = _ui_font(15).render(
-        "REPLAY: a seed's harness match. EXACT: no randomness. "
+        "REPLAY: a seed's harness match. UNSEEDED: no randomness. "
         "Both use the formation and half length above.",
         True,
         TEXT_COLOR,
@@ -897,8 +982,9 @@ def draw_match(
 ) -> dict[str, pygame.Rect]:
     """Draw the match screen.
 
-    Order: pitch, pieces, ball, then the upper frame (timer, score bug with
-    its touch indicator, half) and the lower frame (buttons, message).
+    Order: pitch, pieces, ball, the GOAL! banner after a goal (Q93 B), then
+    the upper frame (timer, score bug with its touch indicator, half) and
+    the lower frame (buttons, message).
 
     Args:
         surface: The surface to draw on.
@@ -926,6 +1012,7 @@ def draw_match(
     for piece in match.world.pieces:
         _draw_piece(surface, field, piece, right, piece.body_id == active_id)
     _draw_ball(surface, field, match.world.ball.position, right)
+    _draw_goal_banner(surface, field, match)
 
     scale = field.width / PITCH_LENGTH_MM
     frame_height = round(FRAME_BORDER_MM * scale)
@@ -1287,7 +1374,7 @@ def replay_side_text(player: ReplayPlayer) -> str:
     """
     suffix = "" if player.recording.done else " (recording)"
     if is_exact(player.recording.settings):
-        return f"Exact match, no randomness{suffix}"
+        return f"Unseeded match, no randomness{suffix}"
     return f"Replay seed {player.recording.seed}{suffix}"
 
 
@@ -1487,13 +1574,15 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--formation",
         choices=sorted(FORMATIONS),
         default="line",
-        help="formation for --replay or --exact (default line)",
+        help="formation for --replay or --unseeded (default line)",
     )
     parser.add_argument(
+        "--unseeded",
         "--exact",
+        dest="exact",
         action="store_true",
         help=(
-            "watch the exact match: no flick error and no coin toss, so the "
+            "watch the unseeded (exact) match: no flick error and no coin toss, so the "
             "AI and physics with no randomness (any --replay seed is ignored)"
         ),
     )
