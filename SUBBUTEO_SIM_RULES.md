@@ -404,8 +404,14 @@ match for both teams, with the line defence as the default.
   clear, legal next contact. This is the standard fallback. Riskier styles of
   play that accept a flick likely to lose possession may be added later as a
   per-team setting; they are not the default.
+- **Never off the own goalkeeper:** The attacker never plays a flick that
+  sends the ball onto its own goalkeeper, even one that would rebound
+  safely with perfect aim: a small flick error turns it into an own goal.
+  With the ball close to its own goal, it makes a small contact instead,
+  moving the ball aside so the next flick can play it away from goal.
 - **Last-resort flick:** If no flick keeps possession, but some flick can
-  still legally touch the ball (no foul and no own goal), the attacker
+  still legally touch the ball (no foul, no own goal and not off its own
+  goalkeeper), the attacker
   plays the most useful of them rather than a stuck move: a shot on goal
   first, even one the goalkeeper may save; otherwise a flick that happens
   to keep the ball; otherwise the one that leaves the ball nearest the
@@ -883,7 +889,10 @@ turn controller.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
   copy of the world through the normal physics. Flicks that miss the ball,
   strike another piece before the ball, touch an opposing piece, lose
-  possession or put the ball into the team's own goal are rejected. A
+  possession or put the ball into the team's own goal are rejected, and so
+  is a flick whose ball touches the team's own goalkeeper
+  (`NEVER_PLAY_OFF_OWN_KEEPER`; measured over 60 seeded matches: goals 37
+  to 42, stuck attacks 83 to 74, goal-line transfers 68 to 46). A
   flick is also rejected, unless it scores, if
   afterward no piece that may flick next has a clear, in-range straight path
   to the ball. If no planner candidate survives, exploratory flicks around the
@@ -974,7 +983,7 @@ turn controller.
   them can still be played, and including near-grazing contacts up to
   18 mm off the ball's center, which reach a ball wedged behind the
   goalkeeper) are simulated, up to 48, and the best one that touches
-  the ball with no foul and no own goal
+  the ball with no foul, no own goal and no rebound off its own keeper
   is played (a goal, then a shot, then a flick that keeps the ball, then
   the ball left nearest the opponent's goal). Only if none exists does
   the attacker move one piece across the opponent's nearest route to the
@@ -1094,14 +1103,16 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 8 goals
-  (0 to 2 a match, one own goal), about 6 per 30 minutes; 118 attacks,
-  ending blocked by a defender 27% of the time, time up 16%, a foul
-  14%, a save 12%, a goal-line transfer 9%, stuck 8%, a missed flick
-  8% and a goal 7%; two goalkeeper play-outs (a knock and a dummy
-  flick); no short kick-off and two illegal block-flicks. Seeds 0 to
-  19 gave 15 goals, about 5.6 per 30 minutes; ten short matches are
-  only a rough guide. Over 120 matches, keeping shot-line blocks out of
+  matches from seed 0 with 2-minute halves (4 minutes each): 6 goals
+  (0 to 2 a match, no own goal), about 4.5 per 30 minutes; 113 attacks,
+  ending blocked by a defender 24% of the time, time up 18%, stuck
+  14%, a save 14%, a foul 12%, a missed flick 7%, a goal-line transfer
+  5% and a goal 5%; two goalkeeper play-outs (both knocks); no short
+  kick-off and three illegal block-flicks. Seeds 0 to 19 gave 15
+  goals, about 5.6 per 30 minutes; ten short matches are only a rough
+  guide. Over 60 matches (seeds 0 to 59), refusing flicks off the
+  team's own goalkeeper took goals from 37 to 42 and stuck attacks
+  from 83 to 74. Over 120 matches, keeping shot-line blocks out of
   the goal area left scoring about the same (87 to 80 goals) and raised
   saves from 72 to 122. Over 120 matches (seeds 0 to 119), letting a lane guard block
   the shot line near goal and counting only pass lanes within reach

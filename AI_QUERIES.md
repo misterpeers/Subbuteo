@@ -117,9 +117,14 @@ you. The last column says what is waiting on each one.
 | Q91 | Team logos: a logo studio and a logo spec others can recreate | Answered: deferred until the simulator is built and teams are developed | Later team development |
 | Q92 | Shot-line blocks parked in front of the goalkeeper (seed 15, EXACT) | Answered: A alone, measured on 120 seeds and kept 2026-12-13 | Nothing |
 | Q93 | Rename EXACT to UNSEEDED, and a GOAL! overlay (your notes) | Answered: (1) agreed, (2) B banner; both built 2026-12-13 | Nothing |
+| Q94 | "Lone wolf" attacks: attack in pairs, one flick each (your notes, 2026-12-15) | Answered: A, B, D not kept; test C (one-two lookahead) next session | Next session |
+| Q95 | Flicks that look too hard (your notes, seeds 1, 2, 5) | Open | Tuning |
+| Q96 | A flick played off the team's own goalkeeper (seed 6, 2-2, own goal at 01:50) | Answered: never; built and kept 2026-12-15 | Nothing |
+| Q97 | Shots trickle into the net: review shot speed (your request) | Open | Tuning |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q70 (for later
+Open: Q95 and Q97 (from your 2026-12-15 notes, ahead of candidate 5),
+Q70 (for later
 league work, nothing waits on it now) and the
 traits log (T1 to T13, G1 to G4), which waits for the traits stage,
 after the full match.
@@ -3470,6 +3475,349 @@ for both when you ask.
 > the replay viewer. The rules' "Match view" and "Replay viewer" items
 > should change when you ask.
 
+### Q94 — "Lone wolf" attacks: attack in pairs, one flick each? (your notes, 2026-12-15)
+
+Your notes say that the defence now stops most attacks and that goals
+come mainly from mistakes. In your screenshot `Screenshots/S2_0040.png`
+(seed 2, 00:40), the piece on the ball carries it alone instead of
+bringing in its neighbour. Measured over seeds 0 to 19 (1,398 attacking
+flicks, the current code):
+
+- **Runs by one piece:** 241 runs of three flicks in a row, 132 of two
+  and 431 of one. Over half of all flicks (723) belong to a three-touch
+  run. Only 131 flicks are passes and 122 are setup passes. The rest
+  are advances (1,108) and shots (37).
+- **Why:** the AI ranks safety first, then progress (up to 100 mm),
+  then lower strength. The piece already next to the ball can always
+  advance safely and cheaply. A teammate is usually 300 to 600 mm away
+  in the line defence, so its flick is longer and riskier. Each piece
+  therefore uses up its touches before the AI switches. Pieces move
+  only when they play the ball (rules, Q17), so the support never
+  comes up.
+- The Q71 support preference ("rank flicks that leave two pieces able
+  to reach the ball higher") did not help (Q72). With the line defence,
+  two pieces are rarely in reach, so it seldom had a choice to make.
+
+Options (each one named setting, measured on 60 seeds before keeping,
+judged by goals, stuck attacks and how often a piece makes three in a
+row):
+
+- **A. Alternate when it is safe:** among flicks that are equally safe,
+  prefer one by a piece that did not make the last touch, so pieces
+  take turns whenever a second piece is in reach. Cheap, with no extra
+  simulation.
+- **B. Bring a partner in:** on a piece's first or second touch, prefer
+  a forward pass that stops the ball within easy reach (for example
+  150 mm, with a clear path) of a teammate with touches left, over an
+  advance of the same progress. The passer follows through, so both
+  pieces end up near the ball. This is the start of a one-two.
+- **C. Look one flick further (a one-two lookahead):** for the best few
+  flicks, simulate a follow-up flick by a different piece, and prefer
+  flicks whose follow-up also keeps the ball and advances. This is the
+  closest to your numbered sketch, but it costs decision time (each
+  decision is already about 0.35 s on average).
+- **D. A and B together.**
+
+Suggested: measure **A, B and D** first, and C only if they do little.
+Each makes the attack stronger rather than the defence weaker, which
+fits your "not nerfing attacks" principle. A team's passing style
+(T9) could later set it per team (a long-ball team would turn it
+down).
+
+**Your response: TBD**
+
+> **AI note (2026-12-15, your decision in the session: measure A, B and
+> D):** Measured on 60 seeded matches (seeds 0 to 59, 2-minute halves,
+> full-match settings), with scratch patches only. A "partner" for B is a
+> teammate with touches left whose edge is within 150 mm of where the
+> ball stops, or a teammate the ball reaches. Both preferences come after
+> the safety checks and before progress.
+>
+> | | Today | A: alternate | B: partner | D: both |
+> |---|---|---|---|---|
+> | Goals (own goals) | 37 (5) | 44 (6) | 39 (4) | 39 (8) |
+> | Goals by the attack (not own goals) | 32 | **38** | 35 | 31 |
+> | Shots | 97 | 129 | 108 | 109 |
+> | Saves | 56 | 56 | 58 | 59 |
+> | Stuck attacks | 83 | 83 | 92 | 73 |
+> | Missed flicks | 63 | **94** | 76 | 69 |
+> | Fouls | 71 | 52 | 52 | 63 |
+> | Third touch in a row (share of flicks) | 725 (17%) | 608 (15%) | 691 (16%) | 613 (15%) |
+> | Passes / setup passes | 367 / 367 | 400 / 255 | 374 / 345 | 385 / 289 |
+> | Matches with a goal | 22 | 31 | 30 | 28 |
+>
+> - **None of them changes the lone runs much.** Three-touch runs fall
+>   by about a sixth at most. With the line defence the teammates are
+>   usually 300 to 600 mm away, so there is rarely a second piece close
+>   enough to share the ball with. A preference can only choose between
+>   options that exist, and pieces move only when they play the ball.
+> - **A gives the most attacking goals** (32 to 38) and a third more
+>   shots, with fewer fouls. But missed flicks rise by half (63 to 94):
+>   switching to a fresh piece usually means one farther from the ball,
+>   and the aim error grows with distance. A change of a fifth on 60
+>   short matches can still be chance (Q83).
+> - **B** changes little and has more stuck attacks. **D** raises own
+>   goals and is otherwise close to today.
+>
+> Options:
+>
+> - **A.** Confirm option A on 60 more seeds (60 to 119) before deciding.
+> - **B.** Try C, the one-two lookahead, which plans a second piece's
+>   flick and so can create the pairing rather than only choose it
+>   (slower decisions).
+> - **C.** Look at where the support comes from instead: for example
+>   measure the same options with the 2-2 formation, whose pieces start
+>   in pairs, to see whether pair play works once partners are close.
+> - **D.** Keep none for now; leave passing style to the traits stage
+>   (T9).
+>
+> Suggested: **A then C**. A is the only one that helps the attack,
+> and C tests the likely cause (partners too far away) without changing
+> the game.
+
+**Your response (given in the session on 2026-12-15):** A then C:
+confirm A on seeds 60 to 119, then try the 2-2.
+
+> **AI note (2026-12-15, measured):**
+>
+> **A on seeds 60 to 119 (line defence):** goals by the attack 39
+> against 39 today; stuck attacks 73 to 98; saves 66 to 72. Over all
+> 120 seeds: 71 to 77 attacking goals, which is within chance, and
+> stuck attacks 156 to 181. **The gain from A does not hold.**
+>
+> **The 2-2 formation (seeds 0 to 59):**
+>
+> | | Line, today | 2-2, today | 2-2 + A | 2-2 + B | 2-2 + D |
+> |---|---|---|---|---|---|
+> | Goals by the attack (own goals) | 32 (5) | **46 (4)** | 48 (6) | 46 (5) | 47 (7) |
+> | Matches with a goal | 22 | 32 | 34 | 39 | 39 |
+> | Shots | 97 | 140 | 141 | 107 | 115 |
+> | Saves | 56 | 74 | 86 | 50 | 61 |
+> | Stuck attacks | 83 | 61 | 73 | 55 | 54 |
+> | Missed flicks | 63 | 86 | 88 | 66 | 86 |
+> | Third touch in a row | 17% | 18% | 14% | 17% | 15% |
+> | Flicks at 90% strength or more | 18% | 15% | 16% | 16% | 16% |
+>
+> - **The formation matters far more than the ranking.** With the 2-2,
+>   today's AI scores 44% more (32 to 46), shoots 44% more and is stuck
+>   a quarter less often. In the 2-2 two pieces start at the halfway
+>   line (X 0.45), so support is near the ball from the kick-off; in
+>   the line defence all four start 300 mm from their own goal.
+> - **On the 2-2, A, B and D add little to the scoring** (46 to 48).
+>   B and D cut stuck attacks a little and give more matches with a
+>   goal, but also fewer shots and saves.
+> - Even with the 2-2, about 18% of flicks are a third touch in a row:
+>   the AI still lets one piece run with the ball. Pair play would
+>   need the AI to plan two flicks together (Q94 C, the one-two
+>   lookahead), not only a preference.
+>
+> Options:
+>
+> - **A.** Keep none of A, B or D (nothing is in the code). Note the
+>   formation result for T10 (each team choosing its formation). Move
+>   on to candidate 5.
+> - **B.** Build and measure Q94 C, the one-two lookahead, on the line
+>   defence (slower decisions).
+> - **C.** Reconsider the default formation for equal players: the 2-2
+>   gives livelier attacks. This would change your Q54 decision (the
+>   line defence as the default) and the rules.
+> - **D.** Keep B or D for their small drop in stuck attacks (measure on
+>   60 more seeds first).
+>
+> Suggested: **A**, with the formation result kept for T10 and the
+> traits stage. Of the levers measured, the formation is the one that
+> clearly strengthens the attack. Choosing it is a style decision, and
+> the line defence is the standard modern setup you chose.
+
+**Your response (given in the session on 2026-12-15):** Did the
+analysis confirm a change would have little impact? (Answered in the
+session: yes for A, B and D; only the formation had a large effect.)
+Then: test the one-two lookahead (C) to see what delay it adds, in the
+next session.
+
+> **AI note (2026-12-15):** Recorded: none of A, B or D is kept
+> (nothing was built). Next session builds C, the one-two lookahead,
+> behind a named setting and measures its effect on goals, stuck
+> attacks, three-touch runs and decision time before anything is kept.
+
+### Q95 — Flicks that look too hard (your notes: seed 1 01:35, seed 2 01:05, seed 5 01:15)
+
+Traced (harness settings):
+
+- **Seed 1, 01:34:** away-2 shoots from **378 mm** behind the ball, at
+  90% strength. Most of the strength is spent carrying the piece to the
+  ball. The shot was simulated as a goal, but with flick error over
+  that distance it did not score.
+- **Seed 2, 01:03 and 01:07:** both teams play exploratory (sampled)
+  flicks at 88% and 100% from 228 and 286 mm away. The second one sends
+  the ball 209 mm.
+- **Seed 5, 01:14:** away-2, **85 mm** from the ball and on its third
+  touch, plays a sampled flick at **100%**, and the ball runs 358 mm.
+  At 01:18 a last-resort flick at 100% follows, from 556 mm away.
+
+Over seeds 0 to 19, **30% of flicks are exploratory**. That is the
+fallback the AI uses when none of its planned flicks survives
+simulation. Their median strength is 0.66, a tenth are at full
+strength, and 30 of them sent the ball more than 300 mm. Planned
+flicks have a median strength of 0.50 and send the ball a median of
+78 mm. So the hard flicks are mostly (1) the fallback and (2) pieces
+far from the ball (300 to 550 mm) playing it. A far piece also misses
+more often, because the aim error grows with distance (the long shot
+in seed 4 is the same thing: see the note below).
+
+Options:
+
+- **A. Trace first:** find why seed 5's 01:14 flick (a piece close to
+  the ball, at full strength) was the best on offer, then decide.
+- **B. Prefer gentler fallback flicks:** among exploratory flicks that
+  are equally safe, rank the weaker one (or the one that moves the
+  ball less) first, and offer more low strengths for pieces near the
+  ball. Measure on 60 seeds.
+- **C. Leave it:** in real Subbuteo a piece far from the ball has to
+  be flicked hard too.
+
+Suggested: **A**, then B if the trace shows the fallback picking a hard
+flick when a gentle one would do. Q94 may also reduce these flicks: if
+pieces stay paired, fewer flicks come from far away or from the
+fallback.
+
+> **AI note (your other inspection points, 2026-12-15):** **Seed 4,
+> 00:10 (why the angled shot):** the piece just behind the ball (home-1,
+> at 848, 396 mm, with the ball at 955, 426) had a defender (away-3, at
+> 899, 395) directly between it and the ball, so it could not shoot.
+> The only shot that scored in simulation was home-2's, from 344 mm
+> away and coming in round away-3. Over that distance the aim error
+> (up to 1.5 degrees, about 9 mm at the ball) turned it into a miss.
+> **Seed 5, 01:22 to 01:29 (small flicks near goal):** the ball was
+> about 200 mm from goal, but no shot scored in the AI's simulation
+> (the keeper and defenders covered it), so it worked the ball closer
+> with small advances (81 mm, then a 21 mm setup), and the defence got
+> back. That comes from "shoot only at simulated goals" (Q64). Taking
+> a shot the keeper might save is option C of Q64, left for the traits
+> stage. **Seed 3 (the keeper and the post):** flick error, as you
+> thought. An accuracy trait (T3) would change those outcomes.
+
+**Your response: TBD**
+
+> **AI note (2026-12-15, seed 5 traced as you asked):** At 01:14 away-2
+> is on its third touch. Its only teammate within 600 mm is away-1, 160
+> mm behind it; away-3 and away-4 are 500 mm or more back. The planner
+> had no pass, setup or shot, so only exploratory flicks were left. On a
+> final touch the AI plays Home's reply in its simulation (Q44). That
+> showed Home could block every route back to the ball after the gentle
+> flick (0.72) and after the first full-strength flick. Only a
+> full-strength flick sending the ball about 430 mm left a route, so the
+> AI chose it. So the hard flick is a symptom of the lone run (Q94), not
+> a preference for power. A gentler flick there would most likely have
+> ended in a stuck attack. Suggested: no separate change for now; settle
+> Q94 first and see whether these flicks become rarer.
+
+### Q96 — A flick played off the team's own goalkeeper (your note on seed 6, 2-2, 2026-12-15)
+
+Seed 6 with the 2-2 formation (2-minute halves), Away's goal at 01:50 is
+a Home own goal. Traced:
+
+- At 01:50 Home has just won the ball (Away missed a flick). The ball is
+  108 mm from Home's own goal line, in front of the goal mouth, and
+  home-2 stands on the far side of it (183, 325 mm), facing its own goal.
+- No planned flick survived, so the AI used an exploratory flick: 72%
+  strength, aimed straight through the ball toward Home's own goal.
+- In the AI's simulation, with perfect aim, **the ball hits Home's own
+  goalkeeper and rebounds 109 mm up the pitch**, keeping possession.
+  The AI rejects any flick it sees going into its own goal, but this
+  one did not, so it was accepted as an "advance".
+- Replayed with aim errors: up to 0.5 degrees off, it still rebounds
+  off the keeper; from 0.75 degrees on, the ball goes past the keeper
+  into the net. The real flick was 0.75 degrees off. So the AI chose a
+  flick that only works within about half the normal error, with an
+  own goal as the cost of missing.
+
+No real player would play the ball hard at their own goal and rely on
+their keeper to bounce it back. The checks cover a flick that goes in
+with perfect aim, not one that goes in with a small error.
+
+Options (each one named setting, measured on 60 seeds before keeping):
+
+- **A. Never rely on the own keeper:** a flick whose ball touches the
+  team's own goalkeeper (in the AI's simulation) ranks with the dead
+  ends: last, but not forbidden. Simple and cheap.
+- **B. An own-goal margin check:** a flick whose ball touches the own
+  goalkeeper or ends near the own goal is simulated twice more, with
+  the aim turned by the error limit (1.5 degrees) each way; if either
+  goes in, the flick is refused. Only these rare flicks cost extra
+  simulations, and the attack is otherwise unchanged.
+- **C. Both:** B's check, and A's ranking for any flick that still
+  touches the own keeper.
+
+Both apply to attacking flicks, including the last resort.
+
+Suggested: **B**. It targets exactly the danger (a small error turning
+a flick into an own goal) and leaves every other flick alone.
+
+**Your response (given in the session on 2026-12-15):** A player should
+never try to flick the ball off their own keeper; they should make a
+small contact with the ball at a 90 degree angle, so the next flick can
+pass it away from goal.
+
+> **AI note (2026-12-15):** Recorded as a firm rule, stricter than A: a
+> flick whose ball touches the team's own goalkeeper (in the AI's
+> simulation) is refused outright. It neither keeps the ball nor counts
+> as a legal last resort (`NEVER_PLAY_OFF_OWN_KEEPER` in
+> `sim_ai_verify.py`, on). On the seed 6 board the AI then chooses
+> home-1's small nudge (the ball moves 13 mm to the side, possession
+> kept), the kind of contact you describe. No separate 90-degree rule
+> was needed there. Being measured on 60 seeds before it is kept.
+
+> **AI note (2026-12-15, measured):** seeds 0 to 59 (line defence,
+> 2-minute halves): goals 37 (5 own) to 42 (5 own); saves 56 to 62;
+> stuck attacks 83 to 74; goal-line transfers 68 to 46; missed flicks
+> 63 to 65. 16 of the 60 matches changed. Nothing gets worse, and the
+> attack is a little stronger (it no longer hands the ball over near
+> its own goal as often). Suggested: keep it.
+
+**Your response (given in the session on 2026-12-15):** Keep the Q96 rule.
+
+> **AI note (2026-12-15):** Kept (`NEVER_PLAY_OFF_OWN_KEEPER` on). The
+> rules ("Never off the own goalkeeper", the last-resort flick,
+> "Simulation-verified flicks") and `MODULES.md` are updated.
+
+### Q97 — Shots trickle into the net (your request, 2026-12-15)
+
+You noticed that shots tend to trickle into the net, which is
+unrealistic: in real Subbuteo shots are usually hit hard ("net
+bursters"). Logged as an action to review; not yet measured.
+
+What is already known: when several shots score in the AI's simulation,
+it ranks them by **lower strength** (the same tie-break as every other
+flick, from the balanced advance rule, which says power is never used
+just for distance). So it picks the gentlest shot that still just
+reaches the net. Over seeds 0 to 19, planned shots moved the ball a
+median of 189 mm.
+
+Options to measure (each one named setting, 60 seeds, judged by goals,
+saves, shots that go wide or over the goal line, and how the shots look
+in the replay viewer):
+
+- **A. Prefer stronger shots:** among shots that score in simulation,
+  rank the stronger one first (the opposite tie-break for shots only).
+- **B. A minimum shot strength:** offer shots only at, for example, 80%
+  strength or more, falling back to weaker ones only if no strong one
+  scores.
+- **C. Judge the ball's speed at the goal line:** prefer shots whose
+  ball still crosses the line above a set speed.
+
+Points to weigh: a harder shot gives the keeper less time in real play,
+but here the keeper moves only between flicks, so speed changes the
+look more than the save rate. A harder flick from far away also slips
+more with the flick error (the error is an angle), so more shots may go
+wide. The rules' "balanced advance rule" covers moves, not shots, so a
+shot rule would be a new item in the rules.
+
+Suggested: measure **A** first (cheap), then B if shots still look
+weak.
+
+**Your response: TBD**
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -3643,6 +3991,9 @@ the code. "Equal players today" says what both AI players do until then.
 - Each player choosing its own formation from the established list
   (Q54: "later development will allow players to pick their
   formations"); no free placement.
+- Measured 2026-12-15 (Q94): with equal players, the 2-2 scores about
+  44% more than the line defence (46 against 32 attacking goals over
+  seeds 0 to 59), with more shots and fewer stuck attacks.
 - Equal players today: the 4-0 line defence for both teams (Q54; 2-2
   until 2026-12-03).
 

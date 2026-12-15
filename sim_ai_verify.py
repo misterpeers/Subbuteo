@@ -81,6 +81,11 @@ ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE = True
 # not reduce stuck attacks at 5-a-side, so it is off (Q72); kept for traits.
 PREFER_SUPPORT = False
 SUPPORT_MIN_ROUTES = 2
+# Q96: a flick whose ball touches the team's own goalkeeper is never
+# played: no player banks the ball off their own keeper, because a small
+# flick error turns it into an own goal (seed 6, 2-2, 01:50). With this on
+# such a flick neither keeps the ball nor counts as a legal last resort.
+NEVER_PLAY_OFF_OWN_KEEPER = True
 MAX_DEFENDER_CHECKS = 4
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
@@ -179,6 +184,9 @@ class FlickOutcome:
         next_routes: How many attacking pieces that may flick next have a
             clear, in-range straight path to the ball afterwards (0 after a
             goal). Used by the support preference (Q71).
+        own_keeper_contact: Whether the ball touched the flicking team's
+            own goalkeeper. With ``NEVER_PLAY_OFF_OWN_KEEPER`` such a flick
+            neither keeps the ball nor is a legal touch (Q96).
     """
 
     flick_applied: bool
@@ -204,6 +212,16 @@ class FlickOutcome:
     single_route: bool = False
     own_goal: bool = False
     next_routes: int = 0
+    own_keeper_contact: bool = False
+
+    @property
+    def off_own_keeper(self) -> bool:
+        """Return whether the flick is refused for touching the own keeper.
+
+        True when the ball touched the flicking team's own goalkeeper and
+        ``NEVER_PLAY_OFF_OWN_KEEPER`` is on (Q96).
+        """
+        return NEVER_PLAY_OFF_OWN_KEEPER and self.own_keeper_contact
 
     @property
     def supported(self) -> bool:
@@ -219,7 +237,8 @@ class FlickOutcome:
         """Return whether the flick touched the ball without a foul or own goal.
 
         Such a flick may still lose the ball (to an opponent, the keeper or
-        the goal line); it is what a last-resort flick needs (Q65).
+        the goal line); it is what a last-resort flick needs (Q65). A flick
+        played off the team's own goalkeeper is not one (Q96).
         """
         return (
             self.flick_applied
@@ -227,6 +246,7 @@ class FlickOutcome:
             and not self.touched_piece_before_ball
             and not self.smashing
             and not self.own_goal
+            and not self.off_own_keeper
         )
 
     @property
@@ -235,6 +255,7 @@ class FlickOutcome:
 
         An own goal never counts as keeping the ball, even though the
         flicking team still has possession in the trial world afterwards.
+        Nor does a flick played off the team's own goalkeeper (Q96).
         """
         return (
             self.flick_applied
@@ -243,6 +264,7 @@ class FlickOutcome:
             and not self.smashing
             and not self.opponent_contact
             and not self.own_goal
+            and not self.off_own_keeper
             and self.possession_kept
         )
 
@@ -770,6 +792,12 @@ def _run_flick(
         return outcome, trial
 
     teams = {body.body_id: body.team for body in trial.pieces}
+    own_keepers = {
+        body.body_id
+        for body in trial.pieces
+        if body.team == team and body.kind == "goalkeeper"
+    }
+    own_keeper_contact = False
     fouls = FoulTracker(
         trial, piece_id, is_shot=is_shot, ball_already_touched=contacted
     )
@@ -788,6 +816,8 @@ def _run_flick(
             body_team = teams[body_id]
             if body_team is not None and body_team != team:
                 opponent_contact = True
+            if body_id in own_keepers:
+                own_keeper_contact = True
         if (
             receiver_id is None
             and distance_between_mm(trial.ball.position, ball_start)
@@ -879,6 +909,7 @@ def _run_flick(
         single_route=routes == 1,
         own_goal=own_goal,
         next_routes=routes,
+        own_keeper_contact=own_keeper_contact,
     )
     return outcome, trial
 

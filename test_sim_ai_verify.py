@@ -1568,6 +1568,69 @@ class OwnGoalVerifyTests(unittest.TestCase):
             self.assertTrue(choice.outcome.keeps_possession)
 
 
+class OwnKeeperTests(unittest.TestCase):
+    """Q96: a flick is never played off the team's own goalkeeper."""
+
+    @staticmethod
+    def _board():
+        """Return the seed 6 (2-2) board at 01:50 on 2026-12-15, rounded.
+
+        Home has just won the ball 108 mm from its own goal line, in front
+        of the goal mouth, with home-2 on the far side of it.
+
+        Returns:
+            PhysicsWorld: The board with home in possession.
+        """
+        world = _world(
+            [
+                _piece("home-1", HOME, _mm(182, 383)),
+                _piece("home-2", HOME, _mm(183, 325)),
+                _piece("home-3", HOME, _mm(567, 341)),
+                _piece("home-4", HOME, _mm(399, 366)),
+                _piece("away-1", AWAY, _mm(407, 428)),
+                _piece("away-2", AWAY, _mm(14, 323)),
+                _piece("away-3", AWAY, _mm(391, 405)),
+                _piece("away-4", AWAY, _mm(103, 251)),
+                goalkeeper_body(HOME, y=388 / 800),
+                goalkeeper_body(AWAY),
+            ],
+            _mm(108, 362),
+        )
+        world.possession = HOME
+        return world
+
+    def test_rebound_off_own_keeper_does_not_keep_the_ball(self) -> None:
+        """home-2's flick at its own goal rebounds off its keeper: refused."""
+        outcome = simulate_flick(
+            self._board(), "home-2", _mm(108, 362), 0.7157, {}
+        )
+
+        self.assertTrue(outcome.own_keeper_contact)
+        self.assertFalse(outcome.own_goal)
+        self.assertFalse(outcome.keeps_possession)
+        self.assertFalse(outcome.is_legal_touch)
+        with patch.object(sim_ai_verify, "NEVER_PLAY_OFF_OWN_KEEPER", False):
+            self.assertTrue(outcome.keeps_possession)
+            self.assertTrue(outcome.is_legal_touch)
+
+    def test_chosen_flick_avoids_the_own_keeper(self) -> None:
+        """The chooser plays a short nudge instead of the keeper rebound."""
+        choice = plan_verified_team_flick(self._board(), HOME, {})
+
+        self.assertIsNotNone(choice)
+        self.assertFalse(choice.outcome.own_keeper_contact)
+        self.assertTrue(choice.outcome.keeps_possession)
+        self.assertLess(choice.outcome.ball_travel_mm, 50.0)
+
+    def test_switched_off_the_rebound_is_chosen(self) -> None:
+        """With the setting off, the old choice (the rebound) comes back."""
+        with patch.object(sim_ai_verify, "NEVER_PLAY_OFF_OWN_KEEPER", False):
+            choice = plan_verified_team_flick(self._board(), HOME, {})
+
+        self.assertIsNotNone(choice)
+        self.assertTrue(choice.outcome.own_keeper_contact)
+
+
 class SupportTests(unittest.TestCase):
     """Q71: prefer flicks that leave two or more pieces able to play next."""
 
