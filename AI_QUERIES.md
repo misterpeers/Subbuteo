@@ -117,13 +117,14 @@ you. The last column says what is waiting on each one.
 | Q91 | Team logos: a logo studio and a logo spec others can recreate | Answered: deferred until the simulator is built and teams are developed | Later team development |
 | Q92 | Shot-line blocks parked in front of the goalkeeper (seed 15, EXACT) | Answered: A alone, measured on 120 seeds and kept 2026-12-13 | Nothing |
 | Q93 | Rename EXACT to UNSEEDED, and a GOAL! overlay (your notes) | Answered: (1) agreed, (2) B banner; both built 2026-12-13 | Nothing |
-| Q94 | "Lone wolf" attacks: attack in pairs, one flick each (your notes, 2026-12-15) | Answered: A, B, D not kept; test C (one-two lookahead) next session | Next session |
+| Q94 | "Lone wolf" attacks: attack in pairs, one flick each (your notes, 2026-12-15) | Answered: A, B, D not kept; C measured 2026-12-16 (Q98), not kept | Nothing |
 | Q95 | Flicks that look too hard (your notes, seeds 1, 2, 5) | Open | Tuning |
 | Q96 | A flick played off the team's own goalkeeper (seed 6, 2-2, own goal at 01:50) | Answered: never; built and kept 2026-12-15 | Nothing |
-| Q97 | Shots trickle into the net: review shot speed (your request) | Open | Tuning |
+| Q97 | Shots trickle into the net: review shot speed (your request) | Answered: A, confirmed on 120 seeds and kept 2026-12-16 | Nothing |
+| Q98 | The one-two lookahead (Q94 C): design to agree before building | Answered: A; measured 2026-12-16, not kept (code kept, switched off) | Traits stage (T1) |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q95 and Q97 (from your 2026-12-15 notes, ahead of candidate 5),
+Open: Q95 (from your 2026-12-15 notes),
 Q70 (for later
 league work, nothing waits on it now) and the
 traits log (T1 to T13, G1 to G4), which waits for the traits stage,
@@ -3816,7 +3817,204 @@ shot rule would be a new item in the rules.
 Suggested: measure **A** first (cheap), then B if shots still look
 weak.
 
-**Your response: TBD**
+**Your response: Agree suggestion.**
+
+> **AI note (2026-12-16):** Recorded: measure A first, after the one-two
+> lookahead (Q98). Found while planning it: every shot is planned to stop
+> the ball about 24 mm behind the goal line (the aim point), so the
+> scoring shots on offer are all just strong enough. To give A something
+> to choose from, each shot aim is also offered at a few stronger
+> strengths, and among shots that score the strongest is chosen. One
+> named setting, off until measured on 60 seeds.
+
+> **AI note (2026-12-16, measured):** built as `PREFER_STRONG_SHOTS`
+> in `sim_ai_verify.py` (off): each shot is also offered at 1.5, 2 and
+> 3 times its strength (at most full strength), tried strongest first.
+> 60 seeded matches each (seeds 0 to 59, line defence, 2-minute halves):
+>
+> | | Today | Strong shots |
+> |---|---|---|
+> | Goals by the attack (own goals) | 37 (5) | 47 (3) |
+> | Goals per 30 minutes | 5.2 | 6.2 |
+> | Shots | 103 | 124 |
+> | Shot strength, median (middle half) | 0.61 (0.52 to 0.80) | 0.91 (0.69 to 1.00) |
+> | Shots at 90% strength or more | 12 | 63 |
+> | Saves | 62 | 54 |
+> | Goal-line transfers | 46 | 62 |
+> | Stuck attacks | 74 | 89 |
+> | Missed flicks | 65 | 63 |
+> | Attacker decision time, mean / p95 | 303 / 881 ms | 322 / 969 ms |
+>
+> - **Shots are now hit hard:** half of them at 91% strength or more,
+>   against 61% today, so the ball reaches the net at pace.
+> - **More goals from the attack** (37 to 47) and fewer saves: a harder
+>   shot leaves the keeper less margin in the simulation's own check,
+>   so more shots pass the "scores" test and are taken. That makes the
+>   attack stronger, not the defence weaker. Only 19 of the 60 matches
+>   changed score, and a change of a quarter on 60 short matches can
+>   still be partly chance (Q83).
+> - **More goal-line transfers** (46 to 62): a hard shot that the flick
+>   error sends just wide hits the goal line inside the goal-area span
+>   and hands the ball over.
+> - Decisions are a little slower (about 20 ms on average).
+>
+> Options:
+>
+> - **A.** Keep it.
+> - **B.** Confirm on 60 more seeds (60 to 119) first, then keep it if
+>   the rise holds.
+> - **C.** Keep it, but with a smaller top factor (for example 1.5 and
+>   2 only), to trade a little pace for fewer wide shots.
+> - **D.** Do not keep it.
+>
+> Suggested: **B**, as for earlier changes of this size. The rules
+> would gain a line on shot strength (the balanced advance rule covers
+> moves, not shots).
+
+**Your response (given in the session on 2026-12-16):** Agree the
+suggestion (B).
+
+> **AI note (2026-12-16):** Recorded: confirming on seeds 60 to 119
+> against a fresh baseline before keeping it.
+
+> **AI note (2026-12-16, confirmed):** seeds 60 to 119, today against
+> strong shots: goals 41 / 39 (no own goals), saves 75 / 72, goal-line
+> transfers 56 / 57, stuck 118 / 118, missed flicks 91 / 93, attacker
+> decision mean 317 / 311 ms. Over all 120 seeds: attacking goals 78 /
+> 86; shot strength median 0.66 / 0.91; shots at 90% or more 30 of 229
+> / 133 of 262.
+>
+> - The extra goals on seeds 0 to 59 were mostly chance; over 120 seeds
+>   scoring is about the same.
+> - The rise in goal-line transfers and stuck attacks did not repeat.
+> - What holds is what you asked for: shots go in hard, not trickling.
+>
+> Options:
+>
+> - **A.** Keep it (`PREFER_STRONG_SHOTS = True`): the look you asked
+>   for, at no clear cost. The rules gain a line on shot strength;
+>   `AI_SEEDS.md` and the baselines are refreshed.
+> - **B.** Do not keep it.
+>
+> Suggested: **A**.
+
+**Your response (given in the session on 2026-12-16):** Yes, keep
+strong shots and update the docs.
+
+> **AI note (2026-12-16):** Done: `PREFER_STRONG_SHOTS = True`; the rules
+> ("Score: shoot hard", "Attacking AI", the one-two item), `MODULES.md`
+> and `AI_SEEDS.md` are updated. **Bug found while refreshing the seed
+> listing:** with hard shots, a ball could rebound off the back of the
+> net, out past the goal line and back in (off the keeper), and was
+> counted as a second goal (seed 14: 0-2 from one shot). Fixed in
+> `sim_physics.py`: a flick scores at most once. In the trial this added
+> two goals in each 60-seed block with strong shots on, so over 120
+> seeds attacking goals were 78 against **82** (not 86): still about the
+> same.
+
+### Q98 — The one-two lookahead (Q94 C): design to agree before building (2026-12-16)
+
+Today the AI ranks each flick by what it leaves behind (safety, then
+progress), but never asks "what can a **different** piece do next?".
+Proposed one-two lookahead, as one named setting
+(`ONE_TWO_LOOKAHEAD`, built off, switched on only for measuring):
+
+1. **Which flicks are checked:** the best few usable flicks (after the
+   existing dead-end and defender checks), planned and exploratory,
+   excluding goals. Suggested: the top **3** per decision
+   (`MAX_ONE_TWO_CHECKS`).
+2. **How each is checked:** simulate the flick; then (suggested) play
+   the defender's real block-flick and the goalkeeper's slide on the
+   result, as the Q44 check does, because that is what happens
+   between two flicks in a match; then try the planner's flicks for
+   the **other** pieces with touches left (the receiver of a pass
+   counts as fresh), up to **6** (`ONE_TWO_FOLLOWUP_CANDIDATES`),
+   with no exploratory flicks and no further lookahead.
+3. **What counts as a good follow-up:** it scores, or it keeps the
+   ball, leaves a next contact and moves the ball forward at least
+   10 mm.
+4. **Where it ranks:** after the safety keys (piece behind the ball,
+   ball near a teammate, not exposed) and before progress, as you
+   asked on 2026-12-15. A checked flick with a good follow-up beats an
+   equally safe flick without one, even if that one advances further.
+
+Measured on 60 seeds (0 to 59, line defence, 2-minute halves) against
+the Q96 baseline before anything is kept: goals, shots, saves, stuck
+attacks, missed flicks, three-touch runs, and attacker decision time
+(mean, p95, max). Expected cost: up to about 3 x (1 + defender reply +
+6) simulations per decision, perhaps 50 to 250 ms more on average.
+
+Choices:
+
+- **A.** As written (defender reply played between the two flicks,
+  3 checks, 6 follow-ups).
+- **B.** As A but without the defender reply (cheaper, but it may
+  pick one-twos the defender simply cuts).
+- **C.** Other figures or changes.
+
+Suggested: **A**.
+
+**Your response: Agree suggestion.**
+
+> **AI note (2026-12-16):** Recorded: A. Built behind
+> `ONE_TWO_LOOKAHEAD` in `sim_ai_verify.py` (off), with
+> `MAX_ONE_TWO_CHECKS` = 3 per selection, `ONE_TWO_FOLLOWUP_CANDIDATES`
+> = 6 and `ONE_TWO_MIN_PROGRESS_MM` = 10. Being measured on seeds 0 to
+> 59 against the current code.
+
+> **AI note (2026-12-16, measured):** 60 seeded matches each (seeds 0 to
+> 59, line defence, 2-minute halves, full-match settings), the current
+> code with the lookahead off and on, run side by side:
+>
+> | | Off (today) | On |
+> |---|---|---|
+> | Goals by the attack (own goals) | 37 (5) | 37 (1) |
+> | Shots | 103 | 94 |
+> | Saves | 62 | 43 |
+> | Stuck attacks | 74 | 109 (79 without seed 52) |
+> | Missed flicks | 65 | 89 |
+> | Blocked by a defender | 183 | 186 |
+> | Third touch in a row (share of flicks) | 700 (17%) | 699 (17%) |
+> | Passes / setup passes | 372 / 369 | 381 / 396 |
+> | Attacker decision time, mean / p95 / max | 303 / 881 ms / 4.5 s | 486 / 1,273 ms / 9.7 s |
+>
+> - **It does not change the play.** Attacking goals are the same,
+>   three-touch runs are exactly as common, passes barely rise. The
+>   lookahead changed the chosen flick in only 365 of 4,028 checked
+>   selections (9%). In 58% none of the checked flicks had a good
+>   follow-up at all: as with Q94 A, B and D, the other pieces in the
+>   line defence are usually too far from the ball for a second piece to
+>   play it next, so a lookahead has no one-two to find.
+> - Missed flicks rise by about a third and saves fall, both within the
+>   range seen from match-to-match chance (Q83).
+> - **Decisions take about 60% longer** (0.2 s more on average, the
+>   longest nearly 10 s), which costs real match time in the view.
+> - **Seed 52 (on)** ends in a deadlock from 03:01: the ball rests 10 mm
+>   from Home's own goal line, just outside the goal mouth, against
+>   home-3, home-4 and Home's keeper. Home cannot touch it without the
+>   ball going off its own keeper (refused since Q96) or into its own
+>   goal, the keeper cannot knock it and the dummy cannot stand behind
+>   it; Away cannot reach it. Both sides make stuck moves for a minute
+>   (30 stuck attacks). The board is not caused by the lookahead and
+>   could arise with today's code; logged as a known issue.
+>
+> Options:
+>
+> - **A.** Do not keep it (leave it in the code, switched off, as a
+>   named setting for a later intelligence trait, T1).
+> - **B.** Remove the code.
+> - **C.** Measure it with the 2-2 formation, where partners start near
+>   the ball (Q94 showed the formation matters most).
+>
+> Suggested: **A**. Then Q97 (being measured), then candidate 5
+> (decision time). The seed 52 deadlock joins candidate 6.
+
+**Your response (given in the session on 2026-12-16):** Agree the
+suggestion (A).
+
+> **AI note (2026-12-16):** Recorded: not kept. The code stays in
+> `sim_ai_verify.py` with `ONE_TWO_LOOKAHEAD = False`, a named setting
+> for a later intelligence trait (T1).
 
 ## Player traits (later stage)
 

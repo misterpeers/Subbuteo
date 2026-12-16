@@ -87,6 +87,30 @@ SUPPORT_MIN_ROUTES = 2
 # such a flick neither keeps the ball nor counts as a legal last resort.
 NEVER_PLAY_OFF_OWN_KEEPER = True
 MAX_DEFENDER_CHECKS = 4
+# Q94 C, Q98: the one-two lookahead. Among the best equally safe flicks (the
+# same rank up to and including the safety keys), up to MAX_ONE_TWO_CHECKS
+# are played out on a copy of the board with the defender's real reply and
+# the goalkeeper's slide; then up to ONE_TWO_FOLLOWUP_CANDIDATES planner
+# flicks by a different piece with touches left are simulated. The first
+# checked flick with a good follow-up (a goal, or the ball kept, a next
+# contact left and at least ONE_TWO_MIN_PROGRESS_MM of progress) is chosen
+# ahead of the progress key. Read at call time, so a trial can switch it.
+ONE_TWO_LOOKAHEAD = False
+MAX_ONE_TWO_CHECKS = 3
+ONE_TWO_FOLLOWUP_CANDIDATES = 6
+ONE_TWO_MIN_PROGRESS_MM = 10.0
+# Q97 A: shots are planned to stop the ball just behind the goal line, so
+# they trickle in. With this on, each planned shot is also offered at
+# SHOT_STRENGTH_FACTORS times its strength (at most full strength), and the
+# shots are simulated strongest first, so the strongest shot that scores in
+# simulation is played. Read at call time, so a trial can switch it.
+# Kept on 2026-12-16: over 120 seeds the median shot strength rose from
+# 0.66 to 0.91 with scoring about the same.
+PREFER_STRONG_SHOTS = True
+SHOT_STRENGTH_FACTORS = (1.5, 2.0, 3.0)
+# Rank-key elements up to and including the safety keys (category or tier,
+# forward contact, near teammate, exposed, support).
+_SAFETY_KEY_LENGTH = 5
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
 MAX_LAST_RESORT_CANDIDATES = 48
@@ -1052,6 +1076,38 @@ def _planned_level(category: int) -> int:
     return LEVEL_ADVANCE
 
 
+def _with_strong_shots(candidates: list[FlickPlan]) -> list[FlickPlan]:
+    """Add stronger versions of each shot and order the shots strongest first.
+
+    Used when ``PREFER_STRONG_SHOTS`` is on (Q97 A). A shot is planned to
+    stop the ball just behind the goal line; each is also offered at
+    ``SHOT_STRENGTH_FACTORS`` times its strength, capped at full strength,
+    along the same line. The verifier stops at the first candidate that
+    scores, so trying the shots strongest first plays the strongest one
+    that scores in simulation.
+
+    Args:
+        candidates: Planner candidates, shots first.
+
+    Returns:
+        list[FlickPlan]: The shots and their stronger versions, strongest
+            first, then the other candidates in their order.
+    """
+    shots = [plan for plan in candidates if plan.action == "shot"]
+    if not shots:
+        return candidates
+    others = [plan for plan in candidates if plan.action != "shot"]
+    strong: list[FlickPlan] = []
+    for shot in shots:
+        strengths = {shot.strength}
+        strengths.update(
+            min(1.0, shot.strength * factor) for factor in SHOT_STRENGTH_FACTORS
+        )
+        strong.extend(replace(shot, strength=strength) for strength in strengths)
+    strong.sort(key=lambda plan: -plan.strength)
+    return [*strong, *others]
+
+
 def plan_verified_team_flick(
     world: PhysicsWorld,
     team: str,
@@ -1066,6 +1122,7 @@ def plan_verified_team_flick(
     anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
     anticipate_single_route: bool = ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
     kick_off_piece_id: str | None = None,
+    one_two_lookahead: bool | None = None,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
 
@@ -1089,7 +1146,9 @@ def plan_verified_team_flick(
     that is no direct shot, setup, advance or pass survived simulation
     (``BANK_ONLY_WHEN_NO_DIRECT``, Q7). At most ``MAX_BANK_CANDIDATES`` are
     simulated, weakest first, and they are ranked like any other pass. There
-    are no bank shots (Q31).
+    are no bank shots (Q31). With ``PREFER_STRONG_SHOTS`` on (Q97 A),
+    shots are also offered at greater strengths and tried strongest first
+    (``_with_strong_shots``).
     The planner sees the opposing team's field pieces as circles
     (``opposing_piece_circles``, step 3.5) and its goalkeeper as a
     rectangle (``opposing_goalkeeper_obstacles``, step 5.5), so it does
@@ -1133,11 +1192,16 @@ def plan_verified_team_flick(
             that piece may flick, and only flicks that leave the whole ball
             in the opponent's half (``ball_wholly_in_opponent_half``) are
             accepted, besides the usual checks.
+        one_two_lookahead: Whether the best equally safe flicks are
+            checked for a good follow-up by a different piece (Q94 C,
+            Q98). ``None`` uses ``ONE_TWO_LOOKAHEAD``.
 
     Returns:
         VerifiedFlick | None: The best verified flick, or ``None`` if every
             candidate was rejected or none exist.
     """
+    if one_two_lookahead is None:
+        one_two_lookahead = ONE_TWO_LOOKAHEAD
     attackers = [
         piece
         for piece in world.pieces
@@ -1174,6 +1238,8 @@ def plan_verified_team_flick(
         planning_obstacles,
         attack_direction=attack_direction(team),
     )[:max_candidates]
+    if PREFER_STRONG_SHOTS:
+        candidates = _with_strong_shots(candidates)
 
     checker = _ShotChecker(
         world,
@@ -1182,6 +1248,7 @@ def plan_verified_team_flick(
         obstacles,
         anticipate_defender=anticipate_defender,
         anticipate_single_route=anticipate_single_route,
+        one_two=one_two_lookahead,
     )
     planned: list[_Ranked] = []
     tried = 0
@@ -1412,8 +1479,13 @@ class _ShotChecker:
     ball (``FlickOutcome.single_route``, Q69) gets the same check, from the
     same budget.
 
+    With the one-two lookahead on (Q94 C, Q98), ``good_follow_up`` plays a
+    flick and the defender's reply, then looks for a good next flick by a
+    different piece; ``_select`` uses it among equally safe flicks.
+
     Attributes:
         simulated: Flicks simulated by all checks so far, for statistics.
+        one_two: Whether the one-two lookahead is on for this decision.
     """
 
     def __init__(
@@ -1427,6 +1499,7 @@ class _ShotChecker:
         anticipate_defender: bool = ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
         anticipate_single_route: bool = ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
         defender_budget: int = MAX_DEFENDER_CHECKS,
+        one_two: bool = False,
     ) -> None:
         """Create a checker for one decision.
 
@@ -1441,8 +1514,10 @@ class _ShotChecker:
             anticipate_single_route: Whether flicks that leave a single
                 route to the ball are checked the same way (Q69).
             defender_budget: Most defender checks allowed.
+            one_two: Whether the one-two lookahead is on (Q94 C, Q98).
         """
         self._world = world
+        self.one_two = one_two
         self._team = team
         self._touch_counts = touch_counts
         self._obstacles = obstacles
@@ -1556,11 +1631,98 @@ class _ShotChecker:
             self._team,
             counts,
             self._obstacles,
+            one_two_lookahead=False,
         )
         if result is None:
             return False
         self.simulated += result.candidates_tried
         return result.outcome.goal
+
+    def good_follow_up(self, plan: FlickPlan) -> bool:
+        """Return whether a different piece has a good flick after this one.
+
+        The flick is played on a copy of the board, then the defender's
+        real reply (block-flick or closing move; an illegal one is undone,
+        as in a match) and its goalkeeper's slide. The planner's flicks for
+        the team's other pieces with touches left (the receiver of a pass
+        counts as fresh) are then simulated, up to
+        ``ONE_TWO_FOLLOWUP_CANDIDATES``, with no exploratory flicks and no
+        further lookahead (Q94 C, Q98).
+
+        Args:
+            plan: A usable, non-scoring flick.
+
+        Returns:
+            bool: ``True`` if a follow-up scores, or keeps the ball, leaves a
+                next contact and moves the ball at least
+                ``ONE_TWO_MIN_PROGRESS_MM`` forward.
+        """
+        piece_id = plan.flicking_piece_id
+        if piece_id is None:
+            return False
+        outcome, trial = _run_flick(
+            self._world,
+            piece_id,
+            plan.piece_target,
+            plan.strength,
+            self._touch_counts,
+            is_shot=plan.action == "shot",
+        )
+        self.simulated += 1
+        defending_team = opposing_team(self._team)
+        if any(
+            body.team == defending_team and body.movable and body.kind == "piece"
+            for body in trial.pieces
+        ):
+            block = plan_defender_block(trial, defending_team, self._team, piece_id)
+            if block is not None:
+                self.simulated += block.simulations
+                before = trial.snapshot()
+                if play_block_flick(trial, block, self._team):
+                    trial.restore(before, include_bodies=False)
+                else:
+                    trial.restore(before)
+            keeper_move = plan_goalkeeper_move(trial, defending_team)
+            if keeper_move is not None:
+                apply_goalkeeper_move(trial, keeper_move)
+        counts = dict(self._touch_counts)
+        counts[piece_id] = counts.get(piece_id, 0) + 1
+        if outcome.receiver_id is not None:
+            counts[outcome.receiver_id] = 0
+        followers = [
+            (body.body_id, body.position, counts.get(body.body_id, 0))
+            for body in trial.pieces
+            if body.team == self._team
+            and body.movable
+            and body.kind == "piece"
+            and body.body_id != piece_id
+            and counts.get(body.body_id, 0) < MAX_CONSECUTIVE_TOUCHES
+        ]
+        if not followers:
+            return False
+        obstacles = [
+            *(self._obstacles or []),
+            *opposing_piece_circles(trial.pieces, self._team),
+            *opposing_goalkeeper_obstacles(trial.pieces, self._team),
+        ]
+        follow_ups = plan_team_flick_candidates(
+            followers,
+            trial.ball.position,
+            obstacles,
+            attack_direction=attack_direction(self._team),
+        )[:ONE_TWO_FOLLOWUP_CANDIDATES]
+        for follow_up in follow_ups:
+            result = simulate_plan(trial, follow_up, counts)
+            self.simulated += 1
+            if result.goal:
+                return True
+            if (
+                result.keeps_possession
+                and result.next_contact_available
+                and result.ball_progress_mm >= ONE_TWO_MIN_PROGRESS_MM
+            ):
+                return True
+        return False
 
 
 def _select(
@@ -1576,6 +1738,13 @@ def _select(
     ball (Q44), and so is a flick that leaves a single route to the ball
     (Q69); otherwise it is kept aside as a dead end.
 
+    With the one-two lookahead on (``checker.one_two``, Q94 C, Q98), the
+    best usable flick does not win at once unless it scores: up to
+    ``MAX_ONE_TWO_CHECKS`` usable flicks with the same rank up to and
+    including the safety keys are collected in rank order, and the first
+    whose ``good_follow_up`` holds is used; if none has one, the best is.
+    So a good follow-up ranks after the safety keys and before progress.
+
     Args:
         entries: Verified flicks with their rank keys.
         checker: The decision's shot checker.
@@ -1588,14 +1757,27 @@ def _select(
             there are no entries.
     """
     failed: list[_Ranked] = []
+    usable: list[_Ranked] = []
     for entry in sorted(entries, key=lambda item: item[0]):
+        if usable and (
+            len(usable) >= MAX_ONE_TWO_CHECKS
+            or entry[0][:_SAFETY_KEY_LENGTH] != usable[0][0][:_SAFETY_KEY_LENGTH]
+        ):
+            break
         if entry[2].needs_shot_check and not checker.scores_next(entry[1]):
             failed.append(entry)
             continue
         if checker.defender_check_due(entry[2]) and checker.cut_off(entry[1]):
             failed.append(entry)
             continue
-        return entry
+        if not checker.one_two or entry[2].goal:
+            return entry
+        usable.append(entry)
+    if usable:
+        for entry in usable:
+            if checker.good_follow_up(entry[1]):
+                return entry
+        return usable[0]
     if not failed:
         return None
     key, plan, outcome = failed[0]

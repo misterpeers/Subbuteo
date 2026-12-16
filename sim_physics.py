@@ -411,6 +411,9 @@ class PhysicsWorld:
         self.contact_log: list[ContactEvent] = []
         self.time_s = 0.0
         self._shot_start_x: float | None = None
+        # Whether the current flick has already scored, so a ball that
+        # rebounds out of the net and back in is not counted twice.
+        self._goal_this_flick = False
 
     @classmethod
     def demo_match(cls) -> "PhysicsWorld":
@@ -475,6 +478,7 @@ class PhysicsWorld:
         clone.contact_log = list(self.contact_log)
         clone.time_s = self.time_s
         clone._shot_start_x = self._shot_start_x
+        clone._goal_this_flick = self._goal_this_flick
         return clone
 
     def snapshot(self) -> WorldSnapshot:
@@ -563,6 +567,7 @@ class PhysicsWorld:
         )
         self.last_flick_team = piece.team
         self._shot_start_x = self.ball.position.x
+        self._goal_this_flick = False
         self.possession = piece.team
         self.ball_in_net = None
         piece.velocity = piece.velocity - (
@@ -603,6 +608,7 @@ class PhysicsWorld:
         keeper.slide_stop_y = stop_y
         self.last_flick_team = keeper.team
         self._shot_start_x = self.ball.position.x
+        self._goal_this_flick = False
         self.possession = keeper.team
         self.ball_in_net = None
 
@@ -674,6 +680,7 @@ class PhysicsWorld:
         self.ball_in_net = None
         self.last_flick_team = None
         self._shot_start_x = None
+        self._goal_this_flick = False
 
     def reset_pieces(self) -> None:
         """Restore every game piece to its starting position and stop it."""
@@ -1075,7 +1082,18 @@ class PhysicsWorld:
                     self._transfer_possession()
 
     def _handle_goal_line(self, goal_side: str) -> None:
-        """Score an eligible shot or stop an ineligible attempt in the net."""
+        """Score an eligible shot or stop an ineligible attempt in the net.
+
+        A flick scores at most once: after a goal, a ball that rebounds out
+        of the net and goes back in (for example off the goalkeeper's back)
+        re-enters the net without scoring again.
+
+        Args:
+            goal_side: ``"home"`` or ``"away"``, the goal the ball entered.
+        """
+        if self._goal_this_flick:
+            self.ball_in_net = goal_side
+            return
         target_team = HOME if goal_side == "home" else AWAY
         own_goal = self.last_flick_team == target_team
         shot_start_x = self._shot_start_x
@@ -1100,6 +1118,7 @@ class PhysicsWorld:
             else:
                 self.away_score += 1
             self.last_goal = GoalEvent(scoring_team, goal_side)
+            self._goal_this_flick = True
             self.ball_in_net = goal_side
         else:
             self.ball_in_net = goal_side

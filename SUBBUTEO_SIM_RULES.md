@@ -278,7 +278,9 @@ or gameplay rules.
   mouth, the inside sides and back of the net should rebound the ball with
   stronger damping than the pitch perimeter (a lower coefficient of
   restitution than `0.65`). The implemented net coefficient is `0.3`. These
-  post-goal rebounds do not undo the goal.
+  post-goal rebounds do not undo the goal. A flick scores at most once: a
+  ball that rebounds out of the net and goes back in (for example off the
+  goalkeeper) is not a second goal.
 - Traditional throw-ins, corner-flicks, and free-flicks
   are removed.
 
@@ -718,6 +720,9 @@ Apply these priorities in order; a higher priority overrides a lower one.
    area when the flick begins (`X > 1 - 280 / L` toward increasing X;
    `X < 280 / L` toward decreasing X, where `L` is the playing-area length in
    millimeters) **and** there is a clear vector to the goal mouth, shoot.
+   **Shoot hard:** a shot is struck firmly, not rolled in; among the shots
+   that score (as the AI judges them), the hardest is played. Shots are
+   not bound by the balanced advance rule, which covers moves.
 2. **Keep possession and avoid fouls:** Contact the ball before any defender.
    If a direct path risks illegal contact, choose another figure; consider a
    bank pass only when no direct pass works (see
@@ -886,6 +891,20 @@ turn controller.
   through them, and the opposing goalkeeper as its rectangle. Shots are aimed at several points across the
   goal mouth (the center and points 20 mm and 38 mm to either side, keeping
   the ball inside the posts), and simulation picks one that scores.
+  Each aim is planned to stop the ball just behind the goal line, so each
+  is also offered at 1.5, 2 and 3 times that strength (at most full
+  strength), and the shots are simulated strongest first: the hardest
+  shot that scores in simulation is played (`PREFER_STRONG_SHOTS`).
+  Over 120 seeded matches the median shot strength rose from 0.66 to
+  0.91 with scoring about the same (78 to 82 attacking goals).
+- **One-two lookahead (built, switched off):** among equally safe
+  flicks, up to three are played out with the defender's reply, and one
+  after which a different piece has a good next flick is preferred
+  before progress (`ONE_TWO_LOOKAHEAD`). Measured over 60 matches it
+  changed the chosen flick in only 9% of the decisions it checked, left
+  scoring and three-touch runs unchanged and made decisions about 60%
+  slower, so it is off; kept as a named setting for a later
+  intelligence trait.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
   copy of the world through the normal physics. Flicks that miss the ball,
   strike another piece before the ball, touch an opposing piece, lose
@@ -1040,18 +1059,18 @@ turn controller.
   of them the goal rate stays at 100% (5.7 flicks per goal with three
   pieces and with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 86% goals with three attackers
-  against two defenders, 88% with four against two, and 81% with four
-  against four (about 9.8 to 10.4 flicks per goal); failed attacks end
+  that block-flick (and close in): 87% goals with three attackers
+  against two defenders, 89% with four against two, and 82% with four
+  against four (about 9.5 to 10.2 flicks per goal); failed attacks end
   about equally with the attacker stuck or with the ball hitting a
   defender. (These runs have no goalkeeper, and a field piece does not
   block the shot line inside the goal area, so a ball worked that deep
   is left open; with the goalkeeper the rate is far lower.) An option
-  adds the opposing goalkeeper (off by default): 98% with three pieces
+  adds the opposing goalkeeper (off by default): 99% with three pieces
   and 100% with four (it stays central, as with no defenders there is
-  no response window), and 23% with four against four defenders and the
-  goalkeeper (10.0 flicks per goal), with 34 attacks ending in a save
-  and 23 stuck.
+  no response window), and 28% with four against four defenders and the
+  goalkeeper (10.8 flicks per goal), with 30 attacks ending in a save
+  and 24 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -1103,14 +1122,16 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 6 goals
-  (0 to 2 a match, no own goal), about 4.5 per 30 minutes; 113 attacks,
-  ending blocked by a defender 24% of the time, time up 18%, stuck
-  14%, a save 14%, a foul 12%, a missed flick 7%, a goal-line transfer
-  5% and a goal 5%; two goalkeeper play-outs (both knocks); no short
-  kick-off and three illegal block-flicks. Seeds 0 to 19 gave 15
+  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
+  (0 to 2 a match, no own goal), about 5.2 per 30 minutes; 115 attacks,
+  ending blocked by a defender 32% of the time, time up 17%, stuck
+  12%, a foul 10%, a goal-line transfer 9%, a missed flick 8%, a save
+  6% and a goal 6%; three goalkeeper play-outs (all dummy flicks); no
+  short kick-off and one illegal block-flick. Seeds 0 to 19 gave 15
   goals, about 5.6 per 30 minutes; ten short matches are only a rough
-  guide. Over 60 matches (seeds 0 to 59), refusing flicks off the
+  guide. Over 120 matches, playing the hardest scoring shot (Q97)
+  raised the median shot strength from 0.66 to 0.91 with scoring about
+  the same (78 to 82 attacking goals). Over 60 matches (seeds 0 to 59), refusing flicks off the
   team's own goalkeeper took goals from 37 to 42 and stuck attacks
   from 83 to 74. Over 120 matches, keeping shot-line blocks out of
   the goal area left scoring about the same (87 to 80 goals) and raised

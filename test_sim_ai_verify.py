@@ -894,7 +894,13 @@ class BankPassVerifyTests(unittest.TestCase):
 
 
 class _FixedChecker:
-    """Stand-in shot checker that always gives the same answer."""
+    """Stand-in shot checker that always gives the same answer.
+
+    Attributes:
+        one_two: The one-two lookahead is off for this stand-in.
+    """
+
+    one_two = False
 
     def __init__(self, answer: bool) -> None:
         """Store the answer and start counting calls.
@@ -1693,6 +1699,205 @@ class SupportTests(unittest.TestCase):
         self.assertTrue(
             _outcome(Vector2(1.0, 0.5), goal=True, next_routes=0).supported
         )
+
+
+class _OneTwoChecker(_FixedChecker):
+    """Stand-in checker with the one-two lookahead on.
+
+    Attributes:
+        one_two: The lookahead is on.
+        good: Strengths of the plans whose follow-up is good.
+        checked: Strengths of the plans checked, in order.
+    """
+
+    one_two = True
+
+    def __init__(self, good: set[float]) -> None:
+        """Store which plans have a good follow-up.
+
+        Args:
+            good: Strengths of the plans whose follow-up is good.
+        """
+        super().__init__(True)
+        self.good = good
+        self.checked: list[float] = []
+
+    def good_follow_up(self, plan: FlickPlan) -> bool:
+        """Return whether the plan is marked good, and record the check.
+
+        Args:
+            plan: The flick being checked.
+
+        Returns:
+            bool: Whether its strength is in ``good``.
+        """
+        self.checked.append(plan.strength)
+        return plan.strength in self.good
+
+
+def _ranked(strength: float, outcome: FlickOutcome) -> tuple:
+    """Return a ranked advance entry whose plan has the given strength."""
+    plan = replace(_ADVANCE, strength=strength)
+    return _rank_key(plan, outcome), plan, outcome
+
+
+class OneTwoTests(unittest.TestCase):
+    """Q94 C, Q98: the one-two lookahead among equally safe flicks."""
+
+    def test_good_follow_up_beats_more_progress(self) -> None:
+        """A shorter advance with a good follow-up beats a longer one."""
+        far = _ranked(0.3, _outcome(Vector2(0.58, 0.5), progress_mm=90.0))
+        near = _ranked(0.2, _outcome(Vector2(0.53, 0.5), progress_mm=30.0))
+
+        on = _OneTwoChecker({0.2})
+        chosen_on = _select([far, near], on, DEAD_END_CATEGORY)
+        chosen_off = _select([far, near], _FixedChecker(True), DEAD_END_CATEGORY)
+
+        self.assertEqual(chosen_on[1].strength, 0.2)
+        self.assertEqual(on.checked, [0.3, 0.2])
+        self.assertEqual(chosen_off[1].strength, 0.3)
+
+    def test_without_a_good_follow_up_the_best_is_kept(self) -> None:
+        """If no checked flick has a good follow-up, the usual best wins."""
+        far = _ranked(0.3, _outcome(Vector2(0.58, 0.5), progress_mm=90.0))
+        near = _ranked(0.2, _outcome(Vector2(0.53, 0.5), progress_mm=30.0))
+
+        chosen = _select([near, far], _OneTwoChecker(set()), DEAD_END_CATEGORY)
+
+        self.assertEqual(chosen[1].strength, 0.3)
+
+    def test_a_less_safe_flick_is_never_preferred(self) -> None:
+        """The follow-up ranks after the safety keys: no forward contact loses."""
+        safe = _ranked(0.3, _outcome(Vector2(0.53, 0.5), progress_mm=30.0))
+        unsafe = _ranked(
+            0.2,
+            _outcome(Vector2(0.58, 0.5), progress_mm=90.0, forward_contact=False),
+        )
+
+        checker = _OneTwoChecker({0.2})
+        chosen = _select([unsafe, safe], checker, DEAD_END_CATEGORY)
+
+        self.assertEqual(chosen[1].strength, 0.3)
+        self.assertEqual(checker.checked, [0.3])
+
+    def test_a_goal_is_used_without_a_check(self) -> None:
+        """A scoring flick is chosen at once."""
+        goal = _ranked(0.6, _outcome(Vector2(1.0, 0.5), goal=True))
+
+        checker = _OneTwoChecker(set())
+        chosen = _select([goal], checker, DEAD_END_CATEGORY)
+
+        self.assertTrue(chosen[2].goal)
+        self.assertEqual(checker.checked, [])
+
+    def test_checks_are_capped(self) -> None:
+        """At most MAX_ONE_TWO_CHECKS flicks are checked per selection."""
+        entries = [
+            _ranked(0.1 * k, _outcome(Vector2(0.55, 0.5), progress_mm=50.0))
+            for k in range(1, 7)
+        ]
+
+        checker = _OneTwoChecker(set())
+        _select(entries, checker, DEAD_END_CATEGORY)
+
+        self.assertEqual(
+            len(checker.checked), sim_ai_verify.MAX_ONE_TWO_CHECKS
+        )
+
+    @staticmethod
+    def _board(with_partner: bool) -> PhysicsWorld:
+        """Return home-1 just behind the ball, with or without home-2 nearby.
+
+        Args:
+            with_partner: Whether home-2 stands 80 mm to the side of the ball.
+
+        Returns:
+            PhysicsWorld: The board, home in possession, one away piece.
+        """
+        pieces = [_piece("home-1", HOME, Vector2(0.48, 0.5))]
+        if with_partner:
+            pieces.append(_piece("home-2", HOME, Vector2(0.50, 0.40)))
+        pieces.append(_piece("away-1", AWAY, Vector2(0.75, 0.6)))
+        world = _world(pieces, Vector2(0.50, 0.5))
+        world.possession = HOME
+        return world
+
+    def test_follow_up_needs_a_different_piece(self) -> None:
+        """home-1's advance has a good follow-up only when home-2 is there."""
+        results = []
+        for with_partner in (True, False):
+            world = self._board(with_partner)
+            plan = plan_team_flick_candidates(
+                [("home-1", Vector2(0.48, 0.5), 0)], world.ball.position, []
+            )[0]
+            checker = _ShotChecker(world, HOME, {}, None, one_two=True)
+            results.append(checker.good_follow_up(plan))
+            self.assertGreater(checker.simulated, 0)
+
+        self.assertEqual(results, [True, False])
+
+    def test_planning_with_the_lookahead_simulates_more(self) -> None:
+        """Switched on, a decision simulates the follow-ups as well."""
+        world = self._board(True)
+
+        off = plan_verified_team_flick(world, HOME, {}, one_two_lookahead=False)
+        on = plan_verified_team_flick(world, HOME, {}, one_two_lookahead=True)
+
+        assert off is not None and on is not None
+        self.assertGreater(on.candidates_tried, off.candidates_tried)
+
+    def test_off_by_default(self) -> None:
+        """Equal players do not use it until it is measured and kept."""
+        self.assertFalse(sim_ai_verify.ONE_TWO_LOOKAHEAD)
+
+
+class StrongShotTests(unittest.TestCase):
+    """Q97 A: prefer the strongest shot that scores."""
+
+    @staticmethod
+    def _board() -> PhysicsWorld:
+        """Return home-1 50 mm behind the ball inside the shooting area."""
+        world = _world(
+            [_piece("home-1", HOME, Vector2(0.80, 0.5)), goalkeeper_body(AWAY)],
+            Vector2(0.85, 0.5),
+        )
+        world.possession = HOME
+        return world
+
+    def test_stronger_versions_are_tried_first(self) -> None:
+        """Each shot gains stronger versions, capped at full strength."""
+        shot = replace(_ADVANCE, action="shot", strength=0.4)
+        advance = replace(_ADVANCE, strength=0.2)
+
+        plans = sim_ai_verify._with_strong_shots([shot, advance])
+
+        expected = [1.0, 0.8, 0.6, 0.4, 0.2]
+        self.assertEqual(len(plans), len(expected))
+        for plan, strength in zip(plans, expected):
+            self.assertAlmostEqual(plan.strength, strength)
+        self.assertEqual(plans[-1].action, "advance")
+
+    def test_no_shots_leaves_the_list_alone(self) -> None:
+        """Without shots the candidates are unchanged."""
+        self.assertEqual(sim_ai_verify._with_strong_shots([_ADVANCE]), [_ADVANCE])
+
+    def test_switched_on_the_scoring_shot_is_stronger(self) -> None:
+        """On this board the chosen shot is harder with the setting on."""
+        world = self._board()
+
+        with patch.object(sim_ai_verify, "PREFER_STRONG_SHOTS", False):
+            off = plan_verified_team_flick(world, HOME, {})
+        with patch.object(sim_ai_verify, "PREFER_STRONG_SHOTS", True):
+            on = plan_verified_team_flick(world, HOME, {})
+
+        assert off is not None and on is not None
+        self.assertTrue(off.outcome.goal)
+        self.assertTrue(on.outcome.goal)
+        self.assertGreater(on.plan.strength, off.plan.strength)
+
+    def test_on_for_equal_players(self) -> None:
+        """Kept on 2026-12-16 (Q97 A)."""
+        self.assertTrue(sim_ai_verify.PREFER_STRONG_SHOTS)
 
 
 if __name__ == "__main__":

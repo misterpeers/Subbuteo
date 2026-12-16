@@ -235,6 +235,29 @@ class PhysicsWorldTests(unittest.TestCase):
         self.assertEqual(world.last_goal.scoring_team, HOME)
         self.assertEqual(world.ball_in_net, AWAY)
 
+    def test_ball_back_into_the_net_does_not_score_twice(self) -> None:
+        """A scored ball that comes out of the net and goes back in counts once.
+
+        Seen in seed 14 with strong shots (Q97): a hard shot rebounded off
+        the back of the net, out past the goal line and back in, and was
+        counted as a second goal.
+        """
+        world = _empty_world(Vector2(1.0 - 0.5 / PITCH_LENGTH_MM, 0.5))
+        world.ball.velocity = Vector2(500.0, 0.0)
+        world.last_flick_team = HOME
+        world._shot_start_x = 0.8
+        world.step(1.0 / 60.0)
+        self.assertEqual(world.home_score, 1)
+
+        world.ball_in_net = None
+        world.ball.position = Vector2(1.0 - 0.5 / PITCH_LENGTH_MM, 0.5)
+        world.ball.velocity = Vector2(300.0, 0.0)
+        world.step(1.0 / 60.0)
+
+        self.assertEqual(world.home_score, 1)
+        self.assertIsNone(world.last_goal)
+        self.assertEqual(world.ball_in_net, AWAY)
+
     def test_goal_net_rebound_is_more_damped_than_pitch_wall(self) -> None:
         """A goal-net back wall uses its lower restitution coefficient."""
         world = _empty_world(

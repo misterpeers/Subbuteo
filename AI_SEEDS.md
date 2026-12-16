@@ -87,52 +87,55 @@ event.
 
 ## Match harness seeds 0 to 19
 
-**Code state:** 2026-12-15, after Q96 (the attacker never plays a flick
-that sends the ball onto its own goalkeeper; near its own goal it nudges
-the ball aside instead). It changes a few decisions, so about a third of
-the matches differ from the listing of 2026-12-13; seeds 8, 9, 10, 13,
-14, 15, 16 and 19 have the same goals as before.
+**Code state:** 2026-12-16, after Q97 (shots are struck hard: among the
+shots that score in the AI's simulation, the hardest is played) and a
+physics fix (a hard shot that rebounded out of the net and back in was
+counted twice; a flick now scores at most once). Compared with the
+listing of 2026-12-15, three scores changed (seed 5 lost its goal, seed
+7 gained two, seed 18 lost its goal) and seed 8's goals came at other
+times; the other matches have the same goals, though saves and other
+moments moved in several of them.
 **Settings:** the harness defaults: 5-a-side, line defence, goalkeepers,
 coin toss on, flick accuracy on, 2-minute halves.
-**Totals:** 15 goals in 20 matches (no own goals), 22 saves, 3
-goalkeeper play-outs, 3 illegal block-flicks.
+**Totals:** 15 goals in 20 matches (no own goals), 15 saves, 4
+goalkeeper play-outs (all dummy flicks), 1 illegal block-flick.
 
 | Seed | Score (Home-Away) | Kicks off | Goals | Saves | Also |
 |---|---|---|---|---|---|
-| 0 | 0-0 | Home | | 00:31, 00:36 Away keeper | 3 stuck attacks |
-| 1 | 0-0 | Away | | 01:47 Home keeper; 03:37, 03:49, 03:54, 03:59 Away keeper | Four Away saves in the last 25 seconds; 03:51 Away keeper knock; fouls by Home 00:47 and 02:18 |
+| 0 | 0-0 | Home | | 00:31, 00:36 Away keeper | 02:15 foul by Away |
+| 1 | 0-0 | Away | | 01:42 Home keeper | 4 attacks blocked; 00:47 foul by Home |
 | 2 | 0-0 | Home | | | 3 stuck attacks; 5 attacks blocked; fouls by Home 00:54 and 02:32 |
 | 3 | 1-0 | Away | 03:17 Home | 01:07 Away keeper | 01:04 illegal block-flick by Away, undone; 03:48 foul by Away |
-| 4 | 0-0 | Home | | 00:15, 03:16 Away keeper | Fouls by Away 01:14 and 03:59 (the 01:33 own goal of the old listing is gone) |
-| 5 | 1-0 | Home | 01:17 Home | 00:51, 01:05, 01:10 Away keeper; 03:59 Home keeper | Three saves before the goal; 03:50 Home keeper knock; 03:57 illegal block-flick by Home |
+| 4 | 0-0 | Home | | | Fouls by Away 00:39 and 02:11 |
+| 5 | 0-0 | Home | | | 4 attacks blocked; 2 missed flicks |
 | 6 | 0-1 | Away | 03:20 Away | | 4 fouls |
-| 7 | 0-0 | Home | | 03:50 Home keeper | 3 missed flicks; 03:58 illegal block-flick by Away |
-| 8 | 1-1 | Home | 00:21 Home, 02:41 Away | | The earliest goal; 3 missed flicks |
+| 7 | 1-1 | Home | 02:47 Home, 03:48 Away | 01:00 Away keeper | 01:44 Away dummy flick; 3 missed flicks |
+| 8 | 1-1 | Home | 01:42 Home, 03:27 Away | 02:47 Home keeper | Dummy flicks 00:32 (Away) and 03:02 (Home); 6 attacks blocked; 3 stuck |
 | 9 | 1-0 | Home | 01:41 Home | 00:37 Away keeper | 4 attacks blocked |
-| 10 | 0-1 | Away | 03:25 Away | | 3 missed flicks |
+| 10 | 0-1 | Away | 03:24 Away | | 3 missed flicks |
 | 11 | 0-0 | Away | | 01:44 Home keeper | 3 fouls |
 | 12 | 0-0 | Away | | | 6 attacks blocked |
 | 13 | 0-1 | Home | 01:51 Away | 01:16 Home keeper | |
-| 14 | 0-1 | Home | 03:07 Away | | 3 fouls by Home |
+| 14 | 0-1 | Home | 03:06 Away | | 3 fouls by Home; the hard shot at 03:06 rebounds out of the net (it was counted twice before the fix) |
 | 15 | 0-1 | Home | 01:36 Away | | 3 missed flicks |
 | 16 | 1-1 | Home | 01:21 Home, 01:51 Away | | Two goals in 30 seconds |
 | 17 | 0-1 | Away | 03:25 Away | 01:23, 01:34, 03:14, 03:19 Home keeper | 01:45 Home dummy flick; 3 goal-line transfers |
-| 18 | 0-1 | Away | 03:11 Away | | 4 attacks blocked |
-| 19 | 0-1 | Home | 01:55 Away | | 02:11 foul by Away |
+| 18 | 0-0 | Away | | | 4 attacks blocked |
+| 19 | 0-1 | Home | 01:55 Away | 02:42, 03:28 Away keeper | 02:11 foul by Away |
 
 ### Good seeds to start with
 
 | To see | Watch |
 |---|---|
-| Goals | 8 (00:21, then 02:41), 16 (01:21 and 01:51), 5 (01:17 after three saves), 3 (03:17) |
-| Saves | 1 (four in the last 25 seconds), 17 (four), 5 (four) |
-| The goalkeeper playing the ball out | 17 (dummy flick at 01:45), 1 (knock at 03:51), 5 (knock at 03:50) |
+| Goals (hard shots, Q97) | 14 (03:06, the ball bounces back out of the net), 7 (02:47 and 03:48), 8 (01:42, then 03:27), 16 (01:21 and 01:51) |
+| Saves | 17 (four), 0 (two in five seconds), 19 (two) |
+| The goalkeeper playing the ball out | 8 (dummy flicks at 00:32 and 03:02), 7 (01:44), 17 (01:45) |
 | Missed flicks | 7, 8, 10 and 15 (three each) |
-| Stuck attacks | 0 and 2 (three each) |
+| Stuck attacks | 2 and 8 (three each) |
 | Fouls | 6 (four), 11 and 14 (three) |
-| Illegal block-flicks | 3 (01:04), 5 (03:57), 7 (03:58) |
-| Defenders blocking | 12 (six attacks blocked), 2 (five) |
-| The GOAL! banner | 8 (00:21), 16 (01:21) |
+| Illegal block-flicks | 3 (01:04) |
+| Defenders blocking | 8 and 12 (six attacks blocked), 2 (five) |
+| The GOAL! banner | 16 (01:21), 9 (01:41) |
 | The Q96 change (no flick off the own keeper) | seed 6 with the 2-2 formation: the own goal at 01:50 no longer happens |
 
 ## Keeping this file up to date
