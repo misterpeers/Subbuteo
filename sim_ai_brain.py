@@ -275,9 +275,42 @@ def _find_path(
     obstacles: list[PlanObstacle],
     clearance: float,
 ) -> list[Vector2]:
-    """Find a short eight-direction path on a normalized pitch grid."""
+    """Find a short eight-direction path on a normalized pitch grid.
+
+    A* search over a 49 x 33 grid of points, moving in eight directions. A
+    point is blocked if any obstacle contains it (with ``clearance``); a
+    diagonal step is also refused when either of the two points beside it is
+    blocked. Each point's blocked state is worked out once per search and
+    remembered (``blocked``): when no route exists the search visits every
+    point, and checking the obstacles again for each neighbour made that
+    the slowest part of planning (candidate 5). The answers are unchanged.
+
+    Args:
+        start: Normalized start; its own point is never checked.
+        target: The area to reach.
+        obstacles: Rectangles and circles to keep clear of.
+        clearance: Extra normalized clearance passed to ``contains``.
+
+    Returns:
+        list[Vector2]: The points of the path from start to target, or an
+            empty list if the target cannot be reached.
+    """
     columns = 49
     rows = 33
+    blocked: list[bool | None] = [None] * (columns * rows)
+
+    def is_blocked(cell: tuple[int, int]) -> bool:
+        """Return whether a grid point is blocked, checking it only once."""
+        index = cell[0] * rows + cell[1]
+        state = blocked[index]
+        if state is None:
+            position = _cell_position(cell, columns, rows)
+            state = any(
+                obstacle.contains(position, clearance) for obstacle in obstacles
+            )
+            blocked[index] = state
+        return state
+
     start_cell = _grid_position(start, columns, rows)
     queue: list[tuple[float, int, tuple[int, int]]] = []
     tie_breaker = count()
@@ -303,25 +336,14 @@ def _find_path(
             neighbor = current[0] + delta_x, current[1] + delta_y
             if not (0 <= neighbor[0] < columns and 0 <= neighbor[1] < rows):
                 continue
-            neighbor_position = _cell_position(neighbor, columns, rows)
-            if any(obstacle.contains(neighbor_position, clearance) for obstacle in obstacles):
+            if is_blocked(neighbor):
                 continue
-            if delta_x and delta_y:
-                side_cells = (
-                    (current[0] + delta_x, current[1]),
-                    (current[0], current[1] + delta_y),
-                )
-                if any(
-                    any(
-                        obstacle.contains(
-                            _cell_position(side_cell, columns, rows),
-                            clearance,
-                        )
-                        for obstacle in obstacles
-                    )
-                    for side_cell in side_cells
-                ):
-                    continue
+            if delta_x and delta_y and (
+                is_blocked((current[0] + delta_x, current[1]))
+                or is_blocked((current[0], current[1] + delta_y))
+            ):
+                continue
+            neighbor_position = _cell_position(neighbor, columns, rows)
 
             next_cost = cost_so_far[current] + hypot(
                 delta_x / (columns - 1),

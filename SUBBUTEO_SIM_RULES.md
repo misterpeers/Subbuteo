@@ -242,8 +242,8 @@ or gameplay rules.
   piece, with a thin ring to mark it as the goalkeeper's. It rests in
   the frame beside its own goal, clear of the dashed goal outline,
   throughout the match, as on a real table. When it plays the ball out
-  (see [Goalkeeper](#goalkeeper)) it slides to its place in the net
-  behind the ball, in about half a second on the match clock, and slides
+  (see [Goalkeeper](#goalkeeper)) it slides to its place behind the
+  ball (in the net, or in the frame beside it), in about half a second on the match clock, and slides
   back once play has stopped. The empty pitch design preview does not
   show it.
 - **Scaling:** Convert all piece dimensions from millimeters using the same
@@ -430,7 +430,9 @@ match for both teams, with the line defence as the default.
   opposing player in the normal way. The moved piece stays where it ends.
   The exception is a ball at rest inside the attacker's own goal area:
   its goalkeeper plays the ball out instead, if it can (see
-  [Goalkeeper](#goalkeeper)).
+  [Goalkeeper](#goalkeeper)). A ball resting behind the attacker's own
+  goalkeeper may also be played out by its dummy goalkeeper when the
+  attacker has only a fallback flick (see [Goalkeeper](#goalkeeper)).
 - **Anticipating the block:** Before a flick that uses up the flicking
   piece's touches (without scoring or reaching a teammate), and before
   any flick that would leave only one attacking piece able to reach the
@@ -665,12 +667,14 @@ The figures are provisional, to tune in testing.
     example when the goalkeeper cannot reach it (a ball between the
     goalkeeper and its goal line), or every knock would hand it over,
     the team's **dummy goalkeeper**, a separate circular figure, as on a
-    real table, is placed in the net directly behind the ball and flicks
-    it out of the goal mouth toward the pitch, at up to full strength
-    (it is the team's own move, so the block-flick cap does not apply).
-    It is the only figure allowed inside its own net, it may touch only
-    the ball, and it is removed once everything has stopped. Like any
-    flick it has the normal flick error.
+    real table, is placed directly behind the ball, behind its own goal
+    line: in the net, or beside the net within the goal-area width (in
+    the frame, where a real player's dummy would stand). It flicks the
+    ball out toward the pitch, at up to full strength (it is the team's
+    own move, so the block-flick cap does not apply). It is the only
+    figure allowed behind its own goal line, it may touch only the ball,
+    and it is removed once everything has stopped. Like any flick it has
+    the normal flick error.
   - Either move must touch the ball, must touch no other piece and must
     not put the ball into the team's own goal. A move that keeps the ball
     is preferred: a knock first, then a dummy flick. If neither keeps it,
@@ -680,6 +684,16 @@ The figures are provisional, to tune in testing.
     is ruled like any flick (for example, a ball that then touches an
     opposing piece or the goal line inside the goal-area span changes
     possession). If no legal move exists, the team makes its stuck move.
+  - **A ball behind the goalkeeper:** the dummy may also play out a
+    ball at rest between its goalkeeper's front face (26 mm from the
+    goal line) and its own goal line, within the goal-area width, even
+    when the team has a flick that touches the ball. It does so when
+    one of its flicks keeps the ball and leaves a field piece a clear
+    next contact, unless the team has a planned field flick (a shot,
+    pass, setup pass or advance): it takes the place of fallback flicks
+    (exploratory or last-resort flicks), which along the goal line
+    often hand the ball over or go in off the flick error. It is not
+    used for the kick-off. Only the team whose goal it is may use it.
   - The goalkeeper's normal positioning (below) is unchanged.
 - **How it moves:** It slides sideways only, along its rod, with its
   center 22 mm from its goal line. Like a figure on a rod, it stops at
@@ -866,9 +880,12 @@ turn controller.
   collisions, with a corner hit rebounding diagonally), wall and net
   rebounds, goal-line possession transfers, shooting-area goal eligibility
   (judged from the ball center when the flick begins), and own goals.
-  The collision checks skip pairs of pieces that are clearly too far apart
-  to touch, and pieces at rest are left untouched in each step. This makes
-  simulation two to four times faster without changing any result.
+  The collision checks skip pairs of bodies that are clearly too far apart
+  to touch (pairs with a goalkeeper included), and pieces at rest are left
+  untouched in each step. This makes simulation two to four times faster
+  without changing any result; a further cut in 2026-12 (the quick test
+  run before any collision check is called) made each step about a third
+  faster again, also with identical results.
   Contacts are recorded in the order they happen, by sub-step, with a
   defending piece's touch first within a sub-step (see "Engine state
   cycle"). The board can be saved and put back, which is how an illegal
@@ -876,7 +893,8 @@ turn controller.
   can slide along its rod at a set speed into the ball (it is still
   never pushed; the ball rebounds with the keeper's speed added), and a
   team's dummy goalkeeper can be put on the board as a circular figure
-  that may stand only in its own net, then taken off again.
+  that may stand only behind its own goal line, in its net or beside it
+  within the goal-area width, then taken off again.
 - **Attack direction:** The home team attacks toward increasing X and the away
   team toward decreasing X. The planner accepts an attack direction and mirrors
   its calculations, so both teams get identical plans for mirrored positions.
@@ -1015,8 +1033,9 @@ turn controller.
   at 300, 600 and 900 mm/s, only where its sweep can meet the ball) and
   then the dummy's flicks (aimed from straight out to 60 degrees either
   side, every 15 degrees, at 30%, 50%, 70% and full strength, the dummy
-  2 mm behind the ball on the aim line with its whole base inside the
-  net) are simulated, up to 40 in all, and chosen as described there;
+  2 mm behind the ball on the aim line with its whole base behind the
+  goal line, within the net's depth and the goal-area width) are
+  simulated, up to 40 in all, and chosen as described there;
   among moves of the same kind, one that leaves a field piece a clear
   next contact, then the ball out of the goal area, then nearer a
   teammate, ranks first. The dummy slides in from beside the goal for
@@ -1026,7 +1045,15 @@ turn controller.
   once it is at rest. Measured in 20 seeded matches: 2 play-outs,
   one dummy flick that kept the ball and one knock that handed it over
   (the ball was wide of the goal mouth, and no move kept it). Finding a
-  play-out can take a second or more, but it is rare.
+  play-out can take a second or more, but it is rare. A ball behind the
+  keeper (Q99, Q101, Q102): after the field search, if the chosen flick
+  is not a planned one, the dummy's flicks are simulated and the best
+  one that keeps the ball with a clear next contact is played instead
+  (two named settings, one for the trigger and one for the spots
+  beside the net). Measured over 120 seeded matches (seeds 0 to 119):
+  dummy flicks 17 to 79, goal-line transfers 119 to 75, stuck attacks
+  207 to 137, own goals 3 to 1, attacking goals 82 either way, saves
+  126 to 107.
 - **Flick accuracy:** Built as described under "Flick accuracy": a
   bell-shaped error, at most 1.5 degrees of aim and 4.5% of strength, drawn
   from a seeded generator for each real flick as it is applied (so
@@ -1122,14 +1149,17 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
-  (0 to 2 a match, no own goal), about 5.2 per 30 minutes; 115 attacks,
-  ending blocked by a defender 32% of the time, time up 17%, stuck
-  12%, a foul 10%, a goal-line transfer 9%, a missed flick 8%, a save
-  6% and a goal 6%; three goalkeeper play-outs (all dummy flicks); no
-  short kick-off and one illegal block-flick. Seeds 0 to 19 gave 15
+  matches from seed 0 with 2-minute halves (4 minutes each): 6 goals
+  (0 to 2 a match, no own goal), about 4.5 per 30 minutes; 105 attacks,
+  ending blocked by a defender 30% of the time, time up 19%, stuck
+  12%, a foul 11%, a missed flick 9%, a save 7%, a goal-line transfer
+  7% and a goal 6%; four goalkeeper play-outs (all dummy flicks); no
+  short kick-off and two illegal block-flicks. Seeds 0 to 19 gave 15
   goals, about 5.6 per 30 minutes; ten short matches are only a rough
-  guide. Over 120 matches, playing the hardest scoring shot (Q97)
+  guide. Over 120 matches (seeds 0 to 119), letting the dummy play out
+  a ball behind its keeper (Q99) left attacking goals at 82 and cut
+  stuck attacks from 207 to 137 and goal-line transfers from 119 to
+  75. Over 120 matches, playing the hardest scoring shot (Q97)
   raised the median shot strength from 0.66 to 0.91 with scoring about
   the same (78 to 82 attacking goals). Over 60 matches (seeds 0 to 59), refusing flicks off the
   team's own goalkeeper took goals from 37 to 42 and stuck attacks
@@ -1226,8 +1256,12 @@ turn controller.
   otherwise it does not predict where defenders will move.
 - **Tuning for realistic play:** Scoring is now about 5 to 6 goals per
   30 minutes, within the 2 to 8 a realistic match usually has (a
-  guide, not a requirement; see "Match harness"). Tuning continues: the
-  AI's decision time, occasional illegal block-flicks, a ball squeezed
+  guide, not a requirement; see "Match harness"). The attacker's
+  decision time was cut by about 40% without changing any result (over
+  60 harness matches: on average about 0.14 s a decision, the longest
+  about 1.5 s; it was 0.24 s and 3.6 s); cuts that would change play wait
+  for the 11-a-side step. Tuning continues: occasional illegal
+  block-flicks, a ball squeezed
   behind the goalkeeper, and attacks that loop (one side stuck, the
   other sending the ball onto its own goal line beside the goal). Tuning is done at 5-a-side, where matches are quick
   to measure; 11-a-side (10 field pieces) is a later step and the

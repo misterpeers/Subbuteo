@@ -122,6 +122,10 @@ you. The last column says what is waiting on each one.
 | Q96 | A flick played off the team's own goalkeeper (seed 6, 2-2, own goal at 01:50) | Answered: never; built and kept 2026-12-15 | Nothing |
 | Q97 | Shots trickle into the net: review shot speed (your request) | Answered: A, confirmed on 120 seeds and kept 2026-12-16 | Nothing |
 | Q98 | The one-two lookahead (Q94 C): design to agree before building | Answered: A; measured 2026-12-16, not kept (code kept, switched off) | Traits stage (T1) |
+| Q99 | Let the dummy goalkeeper play out any ball resting behind the rod keeper? (your note on seed 8) | Answered: suggested default (1 yes, 2 yes, 3 as written), reviewed after tracing seed 8 | Candidate 6 |
+| Q100 | Decision time: stop at the exact speed-ups, or try ones that change play? (candidate 5) | Answered: A, stop; revisit at 11-a-side | 11-a-side step |
+| Q101 | Q99 build: when the dummy's play-out beats the team's field flick | Answered: A (in session) | Candidate 6 (Q99 build) |
+| Q102 | The dummy play-out behind the keeper, measured: keep it? | Answered: A, kept 2026-12-17 (confirmed on 120 seeds) | Nothing |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q95 (from your 2026-12-15 notes),
@@ -1986,6 +1990,15 @@ Suggested default: **A**, as in team chess or team darts matches.
 Nothing waits on this now; it is for the later league work.
 
 **Your response: TBD**
+
+> **AI note (2026-12-17, timings revised at your request):** the same
+> four full 30-minute matches (seeds 0 to 3, four at a time on LAPTOP)
+> now take **130 s** in all, about **32.5 s per match**, against 248 s
+> with this morning's code (284 s on 2026-12-08). The scores are the
+> same either way (the speed-ups change no result). A season would take
+> about **3.3 hours** (A, 360 matches) or **13 hours** (B, 1,440) on
+> LAPTOP, against about 7 and 28 hours before. These four matches
+> scored 31 goals (7.8 per 30 minutes; from 6 to 12 a match).
 
 ### Q71 — Stuck attacks: should the attacker keep a second piece in support? (step 5.6 part 3)
 
@@ -4015,6 +4028,246 @@ suggestion (A).
 > **AI note (2026-12-16):** Recorded: not kept. The code stays in
 > `sim_ai_verify.py` with `ONE_TWO_LOOKAHEAD = False`, a named setting
 > for a later intelligence trait (T1).
+
+### Q99 — Let the dummy goalkeeper play out any ball behind the rod keeper? (your note on seed 8, 2026-12-17)
+
+You watched seed 8 and saw several goal-line scrambles. You wondered
+whether the dummy goalkeeper should **always** be allowed to play the
+ball out when it is behind the rod keeper, and noted that this may also
+help with a ball squeezed behind the keeper (candidate 6). Recorded to
+settle when candidate 6 starts, after the seed 8 scrambles have been
+traced.
+
+What happens today (Q73, Q75, Q76):
+
+- A play-out (the keeper's sideways knock, or the dummy's flick) is
+  allowed only when the team in possession has **no legal flick at all**
+  and the ball is at rest inside its own goal area. If any field piece
+  can touch the ball legally, even with a poor flick, that flick is
+  played instead.
+- The dummy may stand only **inside its own net**, so it can play only a
+  ball level with the goal mouth. A ball behind the keeper but beside
+  the mouth (seed 52's deadlock, the squeezed ball of 2026-12-05) cannot
+  be reached by the dummy.
+
+Points to decide:
+
+1. **When:** a play-out whenever the ball rests between the keeper's
+   front face and its own goal line, within the goal-area width, even if
+   a field piece has a legal flick? Or only when the field pieces have no
+   flick that keeps the ball?
+2. **Where the dummy may stand:** also behind the goal line beside the
+   net (in the frame), so it can reach a ball beside the mouth?
+3. **Whose ball:** only the team whose goal it is, when it has
+   possession? (When the other team has the ball there, the keeper's
+   save rule already applies.)
+
+Suggested default, to review after tracing seed 8: **yes to 1** for the
+team in possession whose goal it is (the dummy's flick becomes an option
+ranked against its field flicks like any other, not forced); **yes to
+2**, within the goal-area width; **3 as written**.
+
+**Your response: Agree suggestion.**
+
+> **AI note (2026-12-17):** Recorded: the team in possession whose goal
+> it is may choose a dummy goalkeeper play-out whenever the ball rests
+> between its keeper's front face and its own goal line, within the
+> goal-area width, ranked against its field flicks rather than forced;
+> the dummy may also stand behind the goal line beside the net (in the
+> frame) within the goal-area width. Candidate 6 starts by tracing the
+> seed 8 goal-line scrambles, then the plan is reviewed with you before
+> it is built. The rules' "Goalkeeper" section changes once it is built.
+
+### Q100 — Decision time: stop at the exact speed-ups, or try ones that change play? (candidate 5, 2026-12-17)
+
+The exact speed-ups are built (every match plays exactly as before). Over
+seeds 0 to 59, attacker decisions went from 235 to 142 ms on average,
+from 683 to 417 ms at the 95th percentile, and the longest from 3.6 to
+1.5 s. In the headless harness the clock uses a fixed allowance per
+decision, so thinking time changes only how long a run takes. In the
+match view the clock is real time, so a shorter pause uses less match
+time.
+
+What is left of the thinking time: exploratory (sampled) flicks 44%,
+planned flick simulations 15%, the last-resort flick 15%, the planner's
+geometry 14%, defender checks 5%. Physics is still 75% of the total. No
+further large exact saving is in view; the remaining levers change which
+flicks are simulated, so they can change the chosen flick and the match.
+
+- **A. Stop here.** Move on to candidate 6. Come back to decision time
+  at the 11-a-side step, where decisions took about three times as long
+  in the earlier trial (Q74).
+- **B. Measure options that change play**, each one named setting,
+  measured on 60 seeds (goals, how attacks end, decision time) and kept
+  only if the attack is not weakened (your Q77 principle):
+  1. fewer exploratory flicks per decision (40 now; for example 24),
+     or stop sampling once an advance-level flick is found;
+  2. fewer last-resort flicks (48 now; for example 24);
+  3. a time budget per decision (for example 0.5 s), after which the
+     best flick found so far is played.
+- **C.** Other.
+
+Suggested: **A**. The pauses are now short (median under 0.1 s, the
+longest about 1.5 s), the harness is unaffected, and options that change
+play are better judged at 11-a-side, where the time matters most.
+
+**Your response: Agree suggestion.**
+
+> **AI note (2026-12-17):** Recorded: candidate 5 stops at the exact
+> speed-ups; options that change play are left for the 11-a-side step.
+> Next is candidate 6.
+
+### Q101 — Q99 build: when does the dummy's play-out beat the team's field flick? (2026-12-17)
+
+You agreed (Q99) that the dummy goalkeeper may play out a ball resting
+behind the rod keeper, **ranked against the team's field flicks, not
+forced**. What happens there today was traced (seeds 0 to 59, harness
+settings, current code):
+
+- **103 decisions** had the ball at rest behind the deciding team's own
+  keeper (its centre less than 26 mm from the goal line, within the
+  goal-area width), in 27 of 60 matches; most in a few matches (seeds 8
+  and 53: 13 each, 17: 10, 49: 8, 55: 8).
+- **76 of 103 were beside the goal mouth**, not level with it, where
+  today's dummy cannot stand (only inside the net).
+- **Today's choice there:** last-resort flick 47, sampled (exploratory)
+  26, planned 15, a play-out (no legal flick at all) 15.
+- **What followed within 3 s:** possession lost 43 times (goal-line
+  transfer 20, opponent contact 10, stuck 8, missed 3, foul 2), 3 own
+  goals (seed 51 at 00:45, seed 53 at 01:08 and 02:48: a last-resort or
+  sampled flick toward the team's own goal line, sent in by the flick
+  error), the dummy played out 14 times.
+- **Seed 8** (your note): at 00:17 to 00:29 Away nudged the ball along
+  its own goal line beside the post three times (strengths 0.21, 0.11,
+  0.11) before the dummy finally played it out at 00:32; at 02:39 to
+  02:47 both teams traded last-resort flicks along Home's goal line
+  (four changes of possession in 8 s), then Home nudged it along the
+  line and missed, until its dummy played it out at 03:02 (a pass).
+
+Options (the dummy's flicks are simulated first, as today; a "keeping"
+flick keeps the ball and leaves a field piece a clear next contact):
+
+- **A.** The dummy plays out when it has a keeping flick, **unless** the
+  team has a **planned** field flick (a shot, pass, setup pass or
+  advance from the planner, not an exploratory or last-resort flick).
+  So the fallback nudges and last-resort flicks along the goal line give
+  way to the dummy; a proper planned move still comes first.
+- **B.** The dummy plays out whenever it has a keeping flick.
+- **C.** The dummy plays out only when the field flick would lose the
+  ball (a last-resort flick) or none exists: closest to today.
+
+Suggested: **A**. It matches "ranked against the field flicks": the
+dummy beats only the fallback flicks, which caused the scrambles and the
+own goals above.
+
+**Your response (given in the session on 2026-12-17):** A.
+
+> **AI note (2026-12-17):** Recorded: A. With the ball at rest behind the
+> team's own keeper, the dummy plays out when one of its simulated
+> flicks keeps the ball with a clear next contact, unless the team has a
+> planned field flick. Being built behind named settings and measured on
+> 60 seeds before it is kept. Built and measured: see Q102.
+
+### Q102 — The dummy play-out behind the keeper: keep it? (Q99 measured, 2026-12-17)
+
+Built as you chose (Q99, Q101 A) behind two settings in
+`sim_ai_play_out.py`, both on in the working copy until you decide:
+`DUMMY_PLAY_OUT_BEHIND_KEEPER` (the dummy may play out a ball resting
+between the keeper's front face and its own goal line, within the
+goal-area width, unless the team has a planned field flick) and
+`DUMMY_FRAME_SPOTS` (the dummy may also stand behind the goal line beside
+the net, within the goal-area width). Measured on 60 seeded matches
+(seeds 0 to 59, line defence, 2-minute halves), today's code against the
+new code:
+
+| | Today | Dummy behind the keeper |
+|---|---|---|
+| Goals (own goals) | 48 (3) | 42 (0) |
+| Goals by the attack | 45 | 42 |
+| Saves | 54 | 42 |
+| Dummy flicks | 14 | 38 |
+| Last-resort flicks | 247 | 184 |
+| Stuck attacks | 89 | 65 |
+| Goal-line transfers | 62 | 35 |
+| Missed flicks | 63 | 72 |
+| Blocked by a defender | 192 | 170 |
+| Attacks | 694 | 607 |
+| Attacker decision time, mean | 142 ms | 157 ms |
+
+- **The scrambles go:** goal-line transfers nearly halve, stuck attacks
+  fall by a quarter, last-resort flicks by a quarter, and **no own goals**
+  (all three in today's run came from flicks along the team's own goal
+  line). The dummy plays out 38 times instead of 14.
+- **Scoring:** attacking goals 45 to 42 and saves 54 to 42, with fewer
+  attacks (play flows instead of handing the ball back and forth). Only
+  9 of the 60 scores changed (seeds 0, 8, 12, 24, 48, 50, 51, 53, 58), so
+  a change this size may be partly chance (Q83).
+- **Seed 8:** the dummy plays out at 00:18 (a pass to away-4); the match
+  is now 0-0 with 10 attacks instead of 19.
+- **Seed 52's deadlock board** (rebuilt, Known issues): the dummy now
+  plays it from the frame beside the net and keeps the ball.
+- Decisions are about 15 ms slower on average (the dummy's flicks are
+  simulated when the ball is behind the keeper).
+
+Options:
+
+- **A.** Keep it.
+- **B.** Confirm on seeds 60 to 119 first (as for Q90, Q92 and Q97),
+  mainly to see whether the fall in saves and attacking goals holds.
+- **C.** Do not keep it.
+
+Suggested: **B**. The goal-line results are clear, but the fall in
+saves (a fifth) is the size that has turned out to be chance before.
+If kept, the rules' "Goalkeeper" section, `MODULES.md`, `AI_SEEDS.md`
+and the baselines would be updated.
+
+**Your response (given in the session on 2026-12-17):** Confirm it on
+seeds 60 to 119.
+
+> **AI note (2026-12-17, confirmed on seeds 60 to 119):** the code from
+> before Q99 (the two settings off) against the new code, run side by
+> side:
+>
+> | | Seeds 60 to 119: before | Now | All 120 seeds: before | Now |
+> |---|---|---|---|---|
+> | Goals (own goals) | 37 (0) | 41 (1) | 85 (3) | 83 (1) |
+> | Goals by the attack | 37 | 40 | 82 | 82 |
+> | Saves | 72 | 65 | 126 | 107 |
+> | Dummy flicks | 3 | 41 | 17 | 79 |
+> | Goal-line transfers | 57 | 40 | 119 | 75 |
+> | Stuck attacks | 118 | 72 | 207 | 137 |
+> | Last-resort flicks | 223 | 204 | 470 | 388 |
+> | Missed flicks | 93 | 88 | 156 | 160 |
+> | Attacks | 730 | 669 | 1,424 | 1,276 |
+> | Attacker decision mean | 174 ms | 172 ms | | |
+>
+> - **The goal-line results hold:** stuck attacks fall by a third and
+>   goal-line transfers by about 40% over 120 seeds, with the dummy
+>   playing out 79 times instead of 17.
+> - **Scoring is unchanged:** 82 attacking goals either way. The fall in
+>   attacking goals on seeds 0 to 59 was chance (on 60 to 119 they rose,
+>   37 to 40).
+> - **Saves:** 72 to 65 on these seeds, 126 to 107 over all 120 (about
+>   15% fewer), mostly from seeds 0 to 59. Fewer attacks end at the
+>   keeper because fewer goal-line scrambles hand the ball back and forth.
+> - **Own goals** 3 to 1. The one left (seed 79, 02:44) is a Home pass at
+>   02:43 that the flick error sent into its own net, not a dummy flick.
+> - Decision time the same in this run (the earlier 15 ms rise was run
+>   alongside other work).
+> - Scores changed in 10 of these 60 matches (63, 64, 68, 77, 85, 95,
+>   101, 104, 108, 119).
+>
+> Options now: **A.** keep it; **C.** do not keep it. Suggested: **A**.
+> If kept, the rules' "Goalkeeper" section, `MODULES.md`, `AI_SEEDS.md`
+> and the baselines (the match harness row, the quick check) are updated.
+
+**Your response (given in the session on 2026-12-17):** Keep the dummy
+play-out and update the docs.
+
+> **AI note (2026-12-17):** Kept: `DUMMY_PLAY_OUT_BEHIND_KEEPER` and
+> `DUMMY_FRAME_SPOTS` stay on. The rules ("Goalkeeper", "Stuck
+> attacker", the dummy's look, "Physics" and "Goalkeeper playing the
+> ball out"), `MODULES.md`, `AI_SEEDS.md` and the baselines are updated.
 
 ## Player traits (later stage)
 

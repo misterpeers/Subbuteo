@@ -11,9 +11,16 @@ plays the ball out instead:
   first and faster only if that cannot play the ball out. It stays on its
   rod and within the posts (``GOALKEEPER_RANGE_MM``).
 - **Dummy goalkeeper flick:** when no knock can keep the ball (Q76 A), the
-  team's dummy goalkeeper (a circular figure) is placed in the net directly
-  behind the ball and flicks it out toward the pitch, at up to full
-  strength (the block-flick cap does not apply).
+  team's dummy goalkeeper (a circular figure) is placed directly behind the
+  ball, behind the goal line (in the net, or since Q99 in the frame beside
+  it, within the goal-area width), and flicks it out toward the pitch, at
+  up to full strength (the block-flick cap does not apply).
+
+Since Q99 and Q101 the dummy may also play the ball out when the team does
+have a flick: with the ball at rest behind the team's own keeper
+(``ball_behind_keeper``) and no planned field flick, a dummy flick that
+keeps the ball with a clear next contact (``plan_dummy_play_out``) is
+played instead of an exploratory or last-resort flick.
 
 Every candidate is simulated on a copy of the world first. It is legal only
 if the ball is touched, the moving keeper or dummy touches nothing but the
@@ -32,9 +39,12 @@ from sim_ai_verify import has_next_contact
 from sim_fouls import FoulTracker
 from sim_physics import (
     BALL_RADIUS_MM,
+    DUMMY_BEHIND_LINE_HALF_WIDTH_MM,
     GOAL_AREA_WIDTH_MM,
     GOAL_DEPTH_MM,
     GOAL_WIDTH_MM,
+    GOALKEEPER_DEPTH_MM,
+    GOALKEEPER_LINE_OFFSET_MM,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -55,6 +65,15 @@ DUMMY_AIM_DISTANCE_MM = 100.0
 MAX_PLAY_OUT_SIMULATIONS = 40
 PLAY_OUT_STEP_SECONDS = 1.0 / 60.0
 MAX_PLAY_OUT_STEPS = 600
+# Q99, Q101: with the ball at rest behind the team's own keeper, the dummy
+# may play it out in place of an exploratory or last-resort field flick.
+DUMMY_PLAY_OUT_BEHIND_KEEPER = True
+# Q99: the dummy may stand in the frame beside the net, behind the goal
+# line within the goal-area width, not only inside the net.
+DUMMY_FRAME_SPOTS = True
+# The keeper's front face: a ball whose centre is nearer the goal line than
+# this is "behind the keeper" (Q99).
+KEEPER_FRONT_MM = GOALKEEPER_LINE_OFFSET_MM + GOALKEEPER_DEPTH_MM / 2.0
 
 PlayOutKind = Literal["knock", "dummy"]
 
@@ -190,6 +209,30 @@ def play_out_due(world: PhysicsWorld, team: str) -> bool:
         and goalkeeper_of(world, team) is not None
         and ball_in_own_goal_area(world, team)
     )
+
+
+def ball_behind_keeper(world: PhysicsWorld, team: str) -> bool:
+    """Return whether the ball rests behind a team's own keeper (Q99).
+
+    The ball is at rest, the team has a goalkeeper, and the ball's centre
+    is nearer the team's own goal line than the keeper's front face
+    (``KEEPER_FRONT_MM``), within the goal-area width, or across the goal
+    line in the goal mouth or the net.
+
+    Args:
+        world: The settled world.
+        team: The team whose own goal counts.
+
+    Returns:
+        bool: ``True`` if the dummy may be considered (Q99, Q101).
+    """
+    if not play_out_due(world, team):
+        return False
+    depth = _depth_mm(world.ball.position, team)
+    offset = abs(world.ball.position.y * PITCH_WIDTH_MM - PITCH_WIDTH_MM / 2.0)
+    if depth < 0.0:
+        return True
+    return depth < KEEPER_FRONT_MM and offset <= GOAL_AREA_WIDTH_MM / 2.0
 
 
 def apply_play_out(world: PhysicsWorld, plan: PlayOutPlan) -> None:
@@ -345,13 +388,18 @@ def _dummy_spot_clear(world: PhysicsWorld, spot: Vector2, team: str) -> bool:
 
     Returns:
         bool: ``True`` if its centre is beyond its own goal line, its whole
-        base is inside the net, and it overlaps nothing.
+        base is within the net's depth and inside the net (or, with
+        ``DUMMY_FRAME_SPOTS``, within the goal-area width, in the frame
+        beside the net), and it overlaps nothing.
     """
     depth = _depth_mm(spot, team)
     offset = abs(spot.y * PITCH_WIDTH_MM - PITCH_WIDTH_MM / 2.0)
     if depth > 0.0 or depth < -(GOAL_DEPTH_MM - PIECE_RADIUS_MM):
         return False
-    if offset > GOAL_WIDTH_MM / 2.0 - PIECE_RADIUS_MM:
+    half_width = (
+        DUMMY_BEHIND_LINE_HALF_WIDTH_MM if DUMMY_FRAME_SPOTS else GOAL_WIDTH_MM / 2.0
+    )
+    if offset > half_width - PIECE_RADIUS_MM:
         return False
     probe = Body("probe", spot, PIECE_RADIUS_MM, 1.0)
     return not any(
@@ -363,10 +411,10 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
     """List the dummy goalkeeper's flicks out of the goal.
 
     For each aim in ``DUMMY_AIM_ANGLES_DEG`` (from straight out of the
-    goal), the dummy stands in the net directly behind the ball on that
-    line, ``DUMMY_GAP_MM`` from it, and flicks at each of
-    ``DUMMY_STRENGTHS``. Aims whose spot is not inside the net, or not
-    clear, are left out.
+    goal), the dummy stands behind its goal line directly behind the ball
+    on that line, ``DUMMY_GAP_MM`` from it, and flicks at each of
+    ``DUMMY_STRENGTHS``. Aims whose spot is not allowed
+    (``_dummy_spot_clear``) are left out.
 
     Args:
         world: The settled world.
@@ -463,6 +511,39 @@ def plan_goalkeeper_play_out(
     if knocks:
         return _best(knocks)
     return _best(dummies) if dummies else None
+
+
+def plan_dummy_play_out(
+    world: PhysicsWorld,
+    team: str,
+    *,
+    max_simulations: int = MAX_PLAY_OUT_SIMULATIONS,
+) -> PlayOutPlan | None:
+    """Choose a dummy goalkeeper flick that keeps the ball (Q99, Q101).
+
+    Used when the ball rests behind the team's own keeper and the team has
+    no planned field flick: only a dummy flick that keeps the ball and
+    leaves a field piece a clear next contact is returned, the best by
+    ``PlayOutOutcome.rank_key``. The keeper's knock is not tried here; it
+    stays the fallback when the team has no legal flick at all.
+
+    Args:
+        world: The settled world; it is not modified.
+        team: The team in possession.
+        max_simulations: The most dummy flicks to simulate.
+
+    Returns:
+        PlayOutPlan | None: The dummy flick, or ``None`` if the setting is
+        off, the ball is not behind the keeper, or no flick keeps the ball.
+    """
+    if not DUMMY_PLAY_OUT_BEHIND_KEEPER or not ball_behind_keeper(world, team):
+        return None
+    keeping: list[tuple[PlayOutOutcome, PlayOutPlan]] = []
+    for plan in dummy_plans(world, team)[:max_simulations]:
+        outcome = simulate_play_out(world, plan)
+        if outcome.keeps_possession and outcome.next_contact:
+            keeping.append((outcome, plan))
+    return _best(keeping) if keeping else None
 
 
 def _best(candidates: list[tuple[PlayOutOutcome, PlayOutPlan]]) -> PlayOutPlan:

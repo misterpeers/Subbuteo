@@ -1,12 +1,18 @@
 """Focused tests for headless AI player distance and contact estimates."""
 
 import unittest
-from math import sqrt
+from heapq import heappop, heappush
+from itertools import count
+from math import hypot, sqrt
+from random import Random
 
 from sim_ai_brain import (
     MAX_ADVANCE_MM,
     CircleObstacle,
     Obstacle,
+    _cell_position,
+    _find_path,
+    _grid_position,
     _segment_is_clear,
     opposing_piece_circles,
     TargetArea,
@@ -1062,6 +1068,114 @@ class CircleObstacleTests(unittest.TestCase):
         for home_plan, away_plan in zip(home, away):
             self.assertAlmostEqual(away_plan.ball_target.x, 1.0 - home_plan.ball_target.x)
             self.assertAlmostEqual(away_plan.ball_target.y, home_plan.ball_target.y)
+
+
+def _reference_find_path(start, target, obstacles, clearance):
+    """The route search as it was before candidate 5, for comparison.
+
+    Args:
+        start: Normalized start.
+        target: The area to reach.
+        obstacles: Rectangles and circles to keep clear of.
+        clearance: Extra normalized clearance.
+
+    Returns:
+        list[Vector2]: The path, or an empty list.
+    """
+    columns = 49
+    rows = 33
+    start_cell = _grid_position(start, columns, rows)
+    queue = []
+    tie_breaker = count()
+    heappush(queue, (0.0, next(tie_breaker), start_cell))
+    came_from = {start_cell: None}
+    cost_so_far = {start_cell: 0.0}
+    goal_cell = None
+    neighbor_steps = (
+        (-1, 0), (1, 0), (0, -1), (0, 1),
+        (-1, -1), (-1, 1), (1, -1), (1, 1),
+    )
+    while queue:
+        _, _, current = heappop(queue)
+        current_position = _cell_position(current, columns, rows)
+        if target.contains(current_position):
+            goal_cell = current
+            break
+        for delta_x, delta_y in neighbor_steps:
+            neighbor = current[0] + delta_x, current[1] + delta_y
+            if not (0 <= neighbor[0] < columns and 0 <= neighbor[1] < rows):
+                continue
+            neighbor_position = _cell_position(neighbor, columns, rows)
+            if any(o.contains(neighbor_position, clearance) for o in obstacles):
+                continue
+            if delta_x and delta_y:
+                side_cells = (
+                    (current[0] + delta_x, current[1]),
+                    (current[0], current[1] + delta_y),
+                )
+                if any(
+                    any(
+                        o.contains(_cell_position(side, columns, rows), clearance)
+                        for o in obstacles
+                    )
+                    for side in side_cells
+                ):
+                    continue
+            next_cost = cost_so_far[current] + hypot(
+                delta_x / (columns - 1), delta_y / (rows - 1)
+            )
+            if next_cost >= cost_so_far.get(neighbor, float("inf")):
+                continue
+            cost_so_far[neighbor] = next_cost
+            came_from[neighbor] = current
+            heuristic = hypot(
+                target.center.x - neighbor_position.x,
+                target.center.y - neighbor_position.y,
+            )
+            heappush(queue, (next_cost + heuristic, next(tie_breaker), neighbor))
+    if goal_cell is None:
+        return []
+    path = []
+    cell = goal_cell
+    while cell is not None:
+        path.append(_cell_position(cell, columns, rows))
+        cell = came_from[cell]
+    path.reverse()
+    return path
+
+
+class FindPathSpeedTests(unittest.TestCase):
+    """The faster route search (candidate 5) finds exactly the same paths."""
+
+    def test_same_paths_as_the_reference_search(self) -> None:
+        """Random boards, reachable and walled-in targets, give equal paths."""
+        rng = Random(5)
+        unreachable = 0
+        for case in range(24):
+            obstacles = [
+                CircleObstacle(Vector2(rng.uniform(0.05, 0.95), rng.uniform(0.05, 0.95)))
+                for _ in range(rng.randint(0, 9))
+            ]
+            if rng.random() < 0.3:
+                obstacles.append(
+                    Obstacle(
+                        Vector2(rng.uniform(0.2, 0.8), rng.uniform(0.2, 0.8)),
+                        Vector2(rng.uniform(0.02, 0.2), rng.uniform(0.02, 0.2)),
+                    )
+                )
+            target = TargetArea(
+                Vector2(rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)),
+                rng.choice((0.01, 0.03, 0.06)),
+            )
+            if case % 4 == 0:
+                # Wall the target in, so the search must visit every point.
+                obstacles.append(Obstacle(target.center, Vector2(0.3, 0.3)))
+            start = Vector2(rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0))
+            expected = _reference_find_path(start, target, obstacles, 0.012)
+            unreachable += not expected
+            with self.subTest(case=case):
+                self.assertEqual(_find_path(start, target, obstacles, 0.012), expected)
+        self.assertGreater(unreachable, 3)
 
 
 if __name__ == "__main__":

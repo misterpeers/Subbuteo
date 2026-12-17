@@ -22,6 +22,10 @@ DUMMY_GOALKEEPER_KIND = "dummy_goalkeeper"
 WALL_RESTITUTION = 0.65
 PIECE_RESTITUTION = 0.6
 NET_RESTITUTION = 0.3
+# Q99: a dummy goalkeeper may stand behind its own goal line within the
+# goal-area width (inside the net, or in the frame beside it), not only
+# level with the goal mouth (``GOAL_WIDTH_MM / 2.0`` before Q99).
+DUMMY_BEHIND_LINE_HALF_WIDTH_MM = GOAL_AREA_WIDTH_MM / 2.0
 MAX_FLICK_SPEED_MM_S = 1200.0
 MAX_DRAG_MM = 300.0
 MIN_FLICK_DRAG_MM = 4.0
@@ -274,6 +278,82 @@ def bodies_overlap(first: Body, second: Body) -> bool:
     if second.is_rectangle:
         return _rectangle_contact(second, first) is not None
     return _circles_overlap(first, second)
+
+
+def _pair_apart(
+    bodies: tuple[Body, ...],
+    xs: list[float],
+    ys: list[float],
+    rectangles: list[bool],
+    first: int,
+    second: int,
+) -> bool:
+    """Return whether two bodies are too far apart to touch, cheaply.
+
+    Repeats, with the same arithmetic, the first rejection the full checks
+    make: ``_resolve_collision`` and ``_circles_overlap`` for two circles,
+    ``_rectangle_contact`` for a circle and a rectangle (two rectangles
+    never touch). When this returns ``True`` those checks would all report
+    no contact and change nothing, so ``PhysicsWorld._step_once`` skips them.
+
+    Args:
+        bodies: The bodies in step order (pieces, then the ball).
+        xs: Each body's X position in mm (``position.x * PITCH_LENGTH_MM``).
+        ys: Each body's Y position in mm (``position.y * PITCH_WIDTH_MM``).
+        rectangles: Whether each body is a rectangle.
+        first: Index of the first body of the pair, as the full check
+            receives it.
+        second: Index of the second body.
+
+    Returns:
+        bool: ``True`` if the pair certainly does not touch; ``False`` if
+        the full check must decide.
+    """
+    first_rectangle = rectangles[first]
+    second_rectangle = rectangles[second]
+    if first_rectangle or second_rectangle:
+        if first_rectangle and second_rectangle:
+            return True
+        if first_rectangle:
+            rectangle, circle = bodies[first], bodies[second]
+        else:
+            rectangle, circle = bodies[second], bodies[first]
+        half_x = rectangle.half_length_mm or 0.0
+        half_y = rectangle.half_width_mm or 0.0
+        radius = circle.radius_mm
+        offset_x = (circle.position.x - rectangle.position.x) * PITCH_LENGTH_MM
+        if offset_x >= half_x + radius or -offset_x >= half_x + radius:
+            return True
+        offset_y = (circle.position.y - rectangle.position.y) * PITCH_WIDTH_MM
+        return offset_y >= half_y + radius or -offset_y >= half_y + radius
+    minimum_distance = bodies[first].radius_mm + bodies[second].radius_mm
+    offset_x = xs[first] - xs[second]
+    if offset_x >= minimum_distance or -offset_x >= minimum_distance:
+        return True
+    offset_y = ys[first] - ys[second]
+    return offset_y >= minimum_distance or -offset_y >= minimum_distance
+
+
+def _refresh_mm(
+    bodies: tuple[Body, ...],
+    xs: list[float],
+    ys: list[float],
+    first: int,
+    second: int,
+) -> None:
+    """Update two bodies' cached millimetre positions after a full check.
+
+    Args:
+        bodies: The bodies in step order.
+        xs: Cached X positions in mm, updated in place.
+        ys: Cached Y positions in mm, updated in place.
+        first: Index of one body.
+        second: Index of the other.
+    """
+    for index in (first, second):
+        position = bodies[index].position
+        xs[index] = position.x * PITCH_LENGTH_MM
+        ys[index] = position.y * PITCH_WIDTH_MM
 
 
 def _circles_overlap(first: Body, second: Body) -> bool:
@@ -728,10 +808,31 @@ class PhysicsWorld:
                     body.friction_mm_s2 * elapsed_seconds,
                 )
 
+        # Every pair is first given the same "too far apart" test, with the
+        # same arithmetic, that the full checks (``_resolve_collision``,
+        # ``_resolve_rectangle_collision`` via ``_rectangle_contact``, and
+        # ``bodies_overlap``) start with; a pair it rejects would return
+        # False there with no change, so the call is skipped. Positions
+        # change only in a call that finds contact, so each body's cached
+        # millimetre position is refreshed after every call that is made.
+        # Results are identical; it saves the calls for the many pairs that
+        # are far apart (candidate 5).
         pieces = self.pieces
-        for index, first in enumerate(pieces):
-            for second in pieces[index + 1 :]:
-                if self._resolve_collision(first, second):
+        bodies = (*pieces, ball)
+        count = len(pieces)
+        xs = [body.position.x * PITCH_LENGTH_MM for body in bodies]
+        ys = [body.position.y * PITCH_WIDTH_MM for body in bodies]
+        rectangles = [body.half_length_mm is not None for body in bodies]
+        ball_index = count
+        for index in range(count):
+            first = pieces[index]
+            for other in range(index + 1, count):
+                if _pair_apart(bodies, xs, ys, rectangles, index, other):
+                    continue
+                second = pieces[other]
+                touched = self._resolve_collision(first, second)
+                _refresh_mm(bodies, xs, ys, index, other)
+                if touched:
                     self.last_piece_contacts.add(
                         frozenset((first.body_id, second.body_id))
                     )
@@ -740,12 +841,15 @@ class PhysicsWorld:
                             time_s, first.body_id, second.body_id, "piece"
                         )
                     )
+            if _pair_apart(bodies, xs, ys, rectangles, index, ball_index):
+                continue
             if bodies_overlap(first, ball):
                 self.last_ball_contacts.add(first.body_id)
                 step_contacts.append(
                     ContactEvent(time_s, first.body_id, ball.body_id, "ball")
                 )
             self._resolve_collision(first, ball)
+            _refresh_mm(bodies, xs, ys, index, ball_index)
 
         if step_contacts:
             if len(step_contacts) > 1:
@@ -979,11 +1083,13 @@ class PhysicsWorld:
                 self._reflect_velocity(body, "y", WALL_RESTITUTION)
 
     def _resolve_dummy_boundaries(self, body: Body) -> None:
-        """Keep a dummy goalkeeper on the board or inside its own net.
+        """Keep a dummy goalkeeper on the board or behind its own goal line.
 
-        The dummy may stand in its own net (Q75): level with its own goal
-        mouth the goal line does not stop it, and the net's sides and back
-        do. Elsewhere it meets the perimeter as a field piece does.
+        The dummy may stand behind its own goal line (Q75, Q99): within
+        ``DUMMY_BEHIND_LINE_HALF_WIDTH_MM`` of the goal centre (the
+        goal-area width, so in the net or in the frame beside it) the goal
+        line does not stop it, and it is held within the net's depth and
+        that width. Elsewhere it meets the perimeter as a field piece does.
 
         Args:
             body: The dummy goalkeeper.
@@ -992,7 +1098,9 @@ class PhysicsWorld:
         radius_y = body.radius_mm / PITCH_WIDTH_MM
         home = body.team == HOME
         net_depth = (GOAL_DEPTH_MM - body.radius_mm) / PITCH_LENGTH_MM
-        half_mouth = (GOAL_WIDTH_MM / 2.0 - body.radius_mm) / PITCH_WIDTH_MM
+        half_mouth = (
+            DUMMY_BEHIND_LINE_HALF_WIDTH_MM - body.radius_mm
+        ) / PITCH_WIDTH_MM
         in_net = body.position.x < 0.0 if home else body.position.x > 1.0
         if in_net:
             if body.position.y < 0.5 - half_mouth:

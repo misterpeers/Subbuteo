@@ -16,9 +16,12 @@ from sim_physics import (
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
     Body,
+    ContactEvent,
     PhysicsWorld,
     Vector2,
     _circles_overlap,
+    bodies_overlap,
+    goalkeeper_body,
 )
 
 
@@ -762,6 +765,133 @@ class ContactLogTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             world.contact_log[0].other("ball")
+
+
+class _ReferenceStepWorld(PhysicsWorld):
+    """A world whose sub-step uses the pair loop from before candidate 5.
+
+    Every pair is passed to the full collision checks, with no quick
+    "too far apart" test first, so tests can confirm the faster loop gives
+    bit-identical results.
+    """
+
+    def _step_once(self, elapsed_seconds: float) -> None:
+        """Advance one sub-step exactly as before candidate 5.
+
+        Args:
+            elapsed_seconds: Length of the sub-step in seconds.
+        """
+        self.time_s += elapsed_seconds
+        time_s = self.time_s
+        step_contacts = []
+        ball = self.ball
+        for body in (*self.pieces, ball):
+            velocity = body.velocity
+            if velocity.x != 0.0 or velocity.y != 0.0:
+                if not body.movable:
+                    self._slide_kinematic(body, elapsed_seconds)
+                    continue
+                body.position = Vector2(
+                    body.position.x
+                    + body.velocity.x * elapsed_seconds / PITCH_LENGTH_MM,
+                    body.position.y
+                    + body.velocity.y * elapsed_seconds / PITCH_WIDTH_MM,
+                )
+                body.velocity = self._apply_friction(
+                    body.velocity,
+                    body.friction_mm_s2 * elapsed_seconds,
+                )
+        pieces = self.pieces
+        for index, first in enumerate(pieces):
+            for second in pieces[index + 1 :]:
+                if self._resolve_collision(first, second):
+                    self.last_piece_contacts.add(
+                        frozenset((first.body_id, second.body_id))
+                    )
+                    step_contacts.append(
+                        ContactEvent(time_s, first.body_id, second.body_id, "piece")
+                    )
+            if bodies_overlap(first, ball):
+                self.last_ball_contacts.add(first.body_id)
+                step_contacts.append(
+                    ContactEvent(time_s, first.body_id, ball.body_id, "ball")
+                )
+            self._resolve_collision(first, ball)
+        if step_contacts:
+            if len(step_contacts) > 1:
+                step_contacts.sort(key=self._defending_contact_rank)
+            self.contact_log.extend(step_contacts)
+        for piece in self.pieces:
+            self._resolve_field_boundaries(piece)
+        self._resolve_ball_boundaries()
+
+
+def _crowded_world(rng: Random, world_class: type) -> PhysicsWorld:
+    """Build a random crowded board with both goalkeepers.
+
+    Args:
+        rng: Seeded generator; the same draws give the same board.
+        world_class: ``PhysicsWorld`` or the reference world.
+
+    Returns:
+        PhysicsWorld: Ten pieces packed near one goal, both keepers and the
+            ball, with several pieces and the ball already moving.
+    """
+    pieces = []
+    for index in range(10):
+        team = HOME if index < 5 else AWAY
+        position = Vector2(rng.uniform(0.80, 0.99), rng.uniform(0.35, 0.65))
+        piece = _piece(f"{team}-{index}", position, team)
+        if rng.random() < 0.4:
+            piece.velocity = Vector2(rng.uniform(-900, 900), rng.uniform(-900, 900))
+        pieces.append(piece)
+    keeper_home = goalkeeper_body(HOME)
+    keeper_away = goalkeeper_body(AWAY, rng.uniform(0.45, 0.55))
+    if rng.random() < 0.5:
+        keeper_away.velocity = Vector2(0.0, rng.choice((-300.0, 300.0)))
+        keeper_away.slide_stop_y = 0.5 + rng.uniform(-0.06, 0.06)
+    pieces.extend((keeper_home, keeper_away))
+    ball = Body(
+        "ball",
+        Vector2(rng.uniform(0.85, 0.99), rng.uniform(0.4, 0.6)),
+        BALL_RADIUS_MM,
+        2.7,
+        kind="ball",
+        friction_mm_s2=BALL_FRICTION_MM_S2,
+    )
+    ball.velocity = Vector2(rng.uniform(-1500, 1500), rng.uniform(-1500, 1500))
+    world = world_class(pieces, ball)
+    world.last_flick_team = HOME
+    return world
+
+
+def _state(world: PhysicsWorld) -> tuple:
+    """Return every body's exact position and velocity, and the contacts."""
+    return (
+        tuple(
+            (body.body_id, body.position, body.velocity)
+            for body in (*world.pieces, world.ball)
+        ),
+        tuple(world.contact_log),
+        frozenset(world.last_piece_contacts),
+        frozenset(world.last_ball_contacts),
+        world.home_score if hasattr(world, "home_score") else None,
+    )
+
+
+class FastPairLoopTests(unittest.TestCase):
+    """The sub-step's quick pair test (candidate 5) changes no result."""
+
+    def test_crowded_boards_match_the_reference_loop(self) -> None:
+        """Positions, velocities and contacts agree bit for bit every frame."""
+        for seed in range(25):
+            fast = _crowded_world(Random(seed), PhysicsWorld)
+            reference = _crowded_world(Random(seed), _ReferenceStepWorld)
+            with self.subTest(seed=seed):
+                for frame in range(240):
+                    fast.step(1.0 / 60.0)
+                    reference.step(1.0 / 60.0)
+                    self.assertEqual(_state(fast), _state(reference), frame)
 
 
 if __name__ == "__main__":

@@ -968,6 +968,46 @@ def simulate_plan(
     )
 
 
+def _simulate_candidate(
+    world: PhysicsWorld,
+    plan: FlickPlan,
+    touch_counts: dict[str, int] | None,
+    checker: "_ShotChecker",
+) -> FlickOutcome:
+    """Simulate a candidate flick and hand its settled board to the checker.
+
+    The same as ``simulate_plan``, but the board the simulation ends on is
+    kept by ``checker`` (``_ShotChecker.remember``), so a later shot or
+    defender check of the same flick can start from it instead of
+    simulating the flick again. Simulation is deterministic, so the result
+    is the same either way (candidate 5).
+
+    Args:
+        world: The current world; it is not modified.
+        plan: A plan whose ``flicking_piece_id`` is set.
+        touch_counts: Consecutive touches already used by each piece.
+        checker: The decision's checker.
+
+    Returns:
+        FlickOutcome: What the planned flick did.
+
+    Raises:
+        ValueError: If the plan does not name a flicking piece.
+    """
+    if plan.flicking_piece_id is None:
+        raise ValueError("The plan must name a flicking piece.")
+    outcome, trial = _run_flick(
+        world,
+        plan.flicking_piece_id,
+        plan.piece_target,
+        plan.strength,
+        touch_counts,
+        is_shot=plan.action == "shot",
+    )
+    checker.remember(plan, trial)
+    return outcome
+
+
 def _is_repeat(
     outcome: FlickOutcome,
     visited_ball_positions: Sequence[Vector2],
@@ -1253,7 +1293,7 @@ def plan_verified_team_flick(
     planned: list[_Ranked] = []
     tried = 0
     for plan in candidates:
-        outcome = simulate_plan(world, plan, touch_counts)
+        outcome = _simulate_candidate(world, plan, touch_counts, checker)
         tried += 1
         if not accept(outcome):
             continue
@@ -1281,7 +1321,7 @@ def plan_verified_team_flick(
             attack_direction=attack_direction(team),
         )[:MAX_BANK_CANDIDATES]
         for plan in banks:
-            outcome = simulate_plan(world, plan, touch_counts)
+            outcome = _simulate_candidate(world, plan, touch_counts, checker)
             tried += 1
             if not accept(outcome):
                 continue
@@ -1526,6 +1566,51 @@ class _ShotChecker:
         self._anticipate_single_route = anticipate_single_route
         self._defender_budget = defender_budget
         self.simulated = 0
+        self._trials: dict[int, tuple[FlickPlan, PhysicsWorld]] = {}
+
+    def remember(self, plan: FlickPlan, trial: PhysicsWorld) -> None:
+        """Keep the board a candidate flick's simulation ended on.
+
+        Args:
+            plan: The simulated candidate, on this checker's world and
+                touch counts.
+            trial: The settled board ``_run_flick`` returned for it.
+        """
+        self._trials[id(plan)] = (plan, trial)
+
+    def _settled(self, plan: FlickPlan, *, keep: bool) -> PhysicsWorld:
+        """Return the board after a flick, reusing its candidate simulation.
+
+        Simulation is deterministic, so a remembered board is exactly what
+        simulating the flick again would give. Boards are remembered for the
+        plan object itself (the candidate lists keep every plan alive for
+        the decision). A check that changes the board takes it
+        (``keep=False``), and a later one simulates again.
+
+        Args:
+            plan: A flick with ``flicking_piece_id`` set.
+            keep: ``True`` if the caller only reads the board, so it stays
+                remembered.
+
+        Returns:
+            PhysicsWorld: The settled board after the flick.
+        """
+        entry = (
+            self._trials.get(id(plan))
+            if keep
+            else self._trials.pop(id(plan), None)
+        )
+        if entry is not None and entry[0] is plan:
+            return entry[1]
+        _, trial = _run_flick(
+            self._world,
+            plan.flicking_piece_id or "",
+            plan.piece_target,
+            plan.strength,
+            self._touch_counts,
+            is_shot=plan.action == "shot",
+        )
+        return trial
 
     def defender_check_due(self, outcome: FlickOutcome) -> bool:
         """Return whether a flick's outcome calls for the defender check.
@@ -1571,14 +1656,7 @@ class _ShotChecker:
             return False
         self._defender_budget -= 1
         piece_id = plan.flicking_piece_id
-        _, trial = _run_flick(
-            self._world,
-            piece_id,
-            plan.piece_target,
-            plan.strength,
-            self._touch_counts,
-            is_shot=plan.action == "shot",
-        )
+        trial = self._settled(plan, keep=False)
         self.simulated += 1
         block = plan_defender_block(trial, defending_team, self._team, piece_id)
         if block is None:
@@ -1615,14 +1693,7 @@ class _ShotChecker:
             return False
         self._budget -= 1
         piece_id = plan.flicking_piece_id
-        _, trial = _run_flick(
-            self._world,
-            piece_id,
-            plan.piece_target,
-            plan.strength,
-            self._touch_counts,
-            is_shot=plan.action == "shot",
-        )
+        trial = self._settled(plan, keep=True)
         self.simulated += 1
         counts = dict(self._touch_counts)
         counts[piece_id] = counts.get(piece_id, 0) + 1
@@ -1920,7 +1991,7 @@ def _best_sampled_flick(
     entries: list[_Ranked] = []
     tried = 0
     for plan in candidates:
-        outcome = simulate_plan(world, plan, touch_counts)
+        outcome = _simulate_candidate(world, plan, touch_counts, checker)
         tried += 1
         usable = (
             accept(outcome)

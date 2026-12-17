@@ -1216,6 +1216,40 @@ class DefenderLookaheadTests(unittest.TestCase):
             _ShotChecker(no_defence, HOME, _CUT_OFF_COUNTS, None).cut_off(plan)
         )
 
+    def test_reused_candidate_board_gives_the_same_answer(self) -> None:
+        """A remembered simulation (candidate 5) answers as a fresh one does.
+
+        The candidate loop hands its settled board to the checker; the
+        defender check takes it (it changes the board), so a second check
+        simulates the flick again and still agrees.
+        """
+        world = _cut_off_world()
+        plan = _cut_off_plan(world)
+        fresh = _ShotChecker(world, HOME, _CUT_OFF_COUNTS, None)
+        reusing = _ShotChecker(world, HOME, _CUT_OFF_COUNTS, None)
+
+        outcome = sim_ai_verify._simulate_candidate(
+            world, plan, _CUT_OFF_COUNTS, reusing
+        )
+        remembered = reusing._settled(plan, keep=True)
+        _, again = sim_ai_verify._run_flick(
+            world,
+            plan.flicking_piece_id,
+            plan.piece_target,
+            plan.strength,
+            _CUT_OFF_COUNTS,
+        )
+
+        self.assertEqual(outcome, simulate_plan(world, plan, _CUT_OFF_COUNTS))
+        self.assertEqual(
+            [(b.body_id, b.position, b.velocity) for b in remembered.pieces],
+            [(b.body_id, b.position, b.velocity) for b in again.pieces],
+        )
+        self.assertEqual(remembered.ball.position, again.ball.position)
+        self.assertEqual(reusing.cut_off(plan), fresh.cut_off(plan))
+        self.assertEqual(reusing.cut_off(plan), fresh.cut_off(plan))
+        self.assertEqual(reusing.simulated, fresh.simulated)
+
     def test_cut_off_flick_ranks_as_a_dead_end(self) -> None:
         """A cut-off flick is kept only as a dead end, never discarded."""
         world = _cut_off_world()

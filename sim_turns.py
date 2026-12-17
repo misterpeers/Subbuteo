@@ -72,7 +72,11 @@ from sim_ai_defence import (
     plan_stuck_attacker_move,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
-from sim_ai_play_out import PlayOutPlan, plan_goalkeeper_play_out
+from sim_ai_play_out import (
+    PlayOutPlan,
+    plan_dummy_play_out,
+    plan_goalkeeper_play_out,
+)
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     PASS_MOVEMENT_THRESHOLD_MM,
@@ -272,7 +276,12 @@ def _decide_attack(
         last_resort: Whether, when no verified flick keeps the ball, to look
             for a last-resort flick that still touches it legally (Q65; on
             when the defence is active). With it on, when no flick at all
-            exists, the goalkeeper's play-out is looked for too (Q75).
+            exists, the goalkeeper's play-out is looked for too (Q75); and
+            with the ball at rest behind the team's own keeper and no
+            planned field flick, a dummy goalkeeper flick that keeps the
+            ball is played instead of an exploratory or last-resort flick
+            (Q99, Q101). With no field flick at all, the play-out keeps its
+            own order (the keeper's knock first).
 
     Returns:
         _AttackDecision: The flick, its source, and the stuck move if planned.
@@ -295,6 +304,15 @@ def _decide_attack(
                 obstacles,
                 kick_off_piece_id=kick_off_piece_id,
             )
+        if (
+            last_resort
+            and kick_off_piece_id is None
+            and verified is not None
+            and verified.source != "planned"
+        ):
+            dummy = plan_dummy_play_out(world, team)
+            if dummy is not None:
+                return _AttackDecision(None, "goalkeeper", play_out=dummy)
         plan = verified.plan if verified is not None else None
         if verified is not None:
             source = verified.source

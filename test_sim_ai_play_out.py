@@ -7,6 +7,8 @@ the match view's dummy goalkeeper.
 
 import os
 import unittest
+from dataclasses import replace
+from unittest.mock import patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
@@ -17,10 +19,13 @@ from demo_match import (  # noqa: E402
     event_message,
 )
 from sim_ai_defence import GOALKEEPER_RANGE_MM, goalkeeper_of  # noqa: E402
+import sim_turns  # noqa: E402
 from sim_ai_play_out import (  # noqa: E402
+    ball_behind_keeper,
     ball_in_own_goal_area,
     dummy_plans,
     knock_plans,
+    plan_dummy_play_out,
     plan_goalkeeper_play_out,
     play_out_due,
     simulate_play_out,
@@ -274,13 +279,14 @@ class ControllerTests(unittest.TestCase):
     """The turn controller plays the ball out instead of the stuck move."""
 
     def test_decision_prefers_a_legal_flick(self) -> None:
-        """With a legal flick available, the keeper does not play it out."""
+        """Without the Q99 dummy play-out, a legal flick comes first."""
         world = level_ball_world(AWAY)
         piece = next(body for body in world.pieces if body.body_id == "away-2")
         piece.position = mm(1120.0, 360.0)
-        decision = _decide_attack(
-            world, AWAY, {}, [], [world.ball.position], None, True, False, True
-        )
+        with patch("sim_ai_play_out.DUMMY_PLAY_OUT_BEHIND_KEEPER", False):
+            decision = _decide_attack(
+                world, AWAY, {}, [], [world.ball.position], None, True, False, True
+            )
         self.assertIsNone(decision.play_out)
         self.assertNotEqual(decision.source, "goalkeeper")
 
@@ -327,6 +333,85 @@ class ControllerTests(unittest.TestCase):
             events.extend(controller.update(1.0 / 60.0))
         self.assertNotIn("goal", [event.kind for event in events])
         self.assertEqual(controller.decision_stats.goalkeeper, 1)
+
+
+class BehindKeeperTests(unittest.TestCase):
+    """The dummy plays out a ball behind the rod keeper (Q99, Q101 A)."""
+
+    def test_behind_the_keeper_zone(self) -> None:
+        """Nearer the line than the keeper's front face, within the area."""
+        world = level_ball_world(AWAY)
+        self.assertTrue(ball_behind_keeper(world, AWAY))
+        self.assertFalse(ball_behind_keeper(world, HOME))
+        world.ball.position = mm(1160.0, 360.0)
+        self.assertFalse(ball_behind_keeper(world, AWAY))
+        world.ball.position = mm(1185.0, 400.0 - 125.0)
+        self.assertFalse(ball_behind_keeper(world, AWAY))
+        world.ball.position = mm(1185.0, 400.0 - 115.0)
+        self.assertTrue(ball_behind_keeper(world, AWAY))
+        world.ball.position = mm(1210.0, 400.0)
+        self.assertTrue(ball_behind_keeper(world, AWAY))
+
+    def test_fallback_flick_gives_way_to_the_dummy(self) -> None:
+        """A non-planned field flick loses to a dummy flick that keeps it."""
+        world = level_ball_world(AWAY)
+        piece = next(body for body in world.pieces if body.body_id == "away-2")
+        piece.position = mm(1120.0, 360.0)
+        decision = _decide_attack(
+            world, AWAY, {}, [], [world.ball.position], None, True, False, True
+        )
+        self.assertEqual(decision.source, "goalkeeper")
+        self.assertIsNotNone(decision.play_out)
+        self.assertEqual(decision.play_out.kind, "dummy")
+        outcome = simulate_play_out(world, decision.play_out)
+        self.assertTrue(outcome.keeps_possession and outcome.next_contact)
+
+    def test_planned_flick_still_comes_first(self) -> None:
+        """A planned field flick is played, not the dummy (Q101 A)."""
+        world = level_ball_world(AWAY)
+        piece = next(body for body in world.pieces if body.body_id == "away-2")
+        piece.position = mm(1120.0, 360.0)
+        original = sim_turns.plan_verified_team_flick
+
+        def as_planned(*args, **kwargs):
+            verified = original(*args, **kwargs)
+            return None if verified is None else replace(verified, source="planned")
+
+        with patch("sim_turns.plan_verified_team_flick", as_planned):
+            decision = _decide_attack(
+                world, AWAY, {}, [], [world.ball.position], None, True, False, True
+            )
+        self.assertIsNone(decision.play_out)
+        self.assertEqual(decision.source, "planned")
+
+    def test_dummy_stands_in_the_frame_beside_the_net(self) -> None:
+        """A ball beside the mouth is reached from behind the goal line."""
+        world = level_ball_world(AWAY)
+        world.ball.position = mm(1189.0, 300.0)
+        plans = dummy_plans(world, AWAY)
+        self.assertTrue(plans)
+        for plan in plans:
+            x_mm = plan.start.x * PITCH_LENGTH_MM
+            y_mm = plan.start.y * PITCH_WIDTH_MM
+            self.assertGreater(x_mm, PITCH_LENGTH_MM)
+            self.assertGreater(abs(y_mm - PITCH_WIDTH_MM / 2.0), GOAL_WIDTH_MM / 2.0)
+        self.assertIsNotNone(plan_dummy_play_out(world, AWAY))
+        with patch("sim_ai_play_out.DUMMY_FRAME_SPOTS", False):
+            self.assertEqual(dummy_plans(world, AWAY), [])
+
+    def test_dummy_is_held_behind_the_line_within_the_area(self) -> None:
+        """In the frame it stays put, and it cannot slide past the area."""
+        world = build_match_world()
+        spot = mm(1210.0, 300.0)
+        dummy = world.add_dummy_goalkeeper(AWAY, spot)
+        world.step(1.0 / 60.0)
+        self.assertEqual(dummy.position, spot)
+        dummy.velocity = Vector2(0.0, -800.0)
+        for _ in range(60):
+            world.step(1.0 / 60.0)
+        y_mm = dummy.position.y * PITCH_WIDTH_MM
+        self.assertGreaterEqual(y_mm, 400.0 - 120.0 + PIECE_RADIUS_MM - 1e-6)
+        self.assertGreater(dummy.position.x * PITCH_LENGTH_MM, PITCH_LENGTH_MM)
 
 
 class MatchViewTests(unittest.TestCase):
