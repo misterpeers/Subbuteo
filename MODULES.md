@@ -113,6 +113,13 @@ The physics engine and shared constants.
   simulation. A flick scores at most once (`_goal_this_flick`, cleared by
   each flick, knock and reset): a ball that rebounds out of the net and
   back in is not a second goal.
+- Goal-line hold (Q103, `GOAL_LINE_HOLDS_BALL`, on): outside the goal
+  mouth, with the ball not in the net, `_resolve_ball_boundaries` puts
+  the ball's centre back on its goal-line limit whichever way it is
+  moving, as the touchlines do (position only: no rebound and no
+  goal-line contact). Before, the goal line acted only on a ball moving
+  toward it, so a push from a piece or the keeper could leave the ball
+  up to about 3.5 mm past the line.
 - Ordered contacts: `contact_log` lists the last `step()`'s contacts in the
   order they happened, as `ContactEvent`s (world time, the two body ids,
   kind `ball` or `piece`; `involves()` and `other()` help read them).
@@ -252,10 +259,18 @@ What-if simulation of flicks. It never changes the world it is given.
   goalkeeper (`own_keeper_contact`, property `off_own_keeper`), while
   `NEVER_PLAY_OFF_OWN_KEEPER` is on (Q96, on): a rebound off the own
   keeper becomes an own goal with a small flick error.
-- Progress (`ball_progress_mm`): movement along the pitch length toward the
-  attacked goal. When the ball starts inside the shooting area it is instead
-  the reduction in distance to the goal-mouth center, so working the ball along
-  the goal line toward the goal counts as progress.
+- Progress (`ball_progress_mm`): the reduction in distance to the
+  goal-mouth center, everywhere on the pitch while
+  `PROGRESS_TOWARD_GOAL_EVERYWHERE` is on (Q106 A, kept 2026-12-18), so a
+  flick that brings the ball in from the wing counts. With it off, only
+  movement along the pitch length counts outside the shooting area.
+- Controlled flicks (Q106 B, `PREFER_CONTROLLED_FLICKS`, on;
+  `CONTROLLED_TRAVEL_MM` = 200): `_control_rank` sits in `_rank_key` and
+  `_sampled_rank_key` after the support rank and before progress (the rank
+  key now has nine elements; the safety keys are still the first five). An
+  advance or exploratory flick that does not score or reach a teammate and
+  sends the ball more than 200 mm ranks below a controlled one; shots,
+  passes and setup passes are exempt.
 - Next contact: `has_next_contact()` checks that at least one piece that may
   flick next (touches left, the receiver, or the flicker after a pass) has the
   ball within flick range (600 mm at full strength) on a straight path no
@@ -521,7 +536,10 @@ verifier.
   dummy and flicks it.
 - `knock_plans()`: the keeper slides toward the ball's side, as far as
   the post limit (`GOALKEEPER_RANGE_MM`), at `KNOCK_SPEEDS_MM_S` (300,
-  600 and 900 mm/s), only where its sweep can meet the ball.
+  600 and 900 mm/s), only where its sweep can meet the ball. Not used
+  by the planner while `KEEPER_KNOCK_PLAY_OUT` is off (Q104: the rod
+  keeper into the ball is a foul); kept for tests and the later full
+  dummy swap.
 - `dummy_plans()`: aims from straight out to 60 degrees either side
   every 15 degrees (`DUMMY_AIM_ANGLES_DEG`) at `DUMMY_STRENGTHS` (30%,
   50%, 70% and full strength), the dummy `DUMMY_GAP_MM` (2 mm) behind
@@ -534,11 +552,14 @@ verifier.
   nothing else first, no own goal), keeps possession, a next contact for
   a field piece, the ball out of the goal area, and the gap to the
   nearest teammate; `rank_key` orders them.
-- `plan_goalkeeper_play_out(world, team, touch_counts)`: the first knock
-  that keeps the ball and leaves the goal area; else the best knock that
-  keeps it; else the best dummy flick that keeps it (Q76); else the best
-  legal knock; else the best legal dummy flick; else `None`. At most
-  `MAX_PLAY_OUT_SIMULATIONS` (40) simulations.
+- `plan_goalkeeper_play_out(world, team, touch_counts)`: with
+  `KEEPER_KNOCK_PLAY_OUT` off (the default since Q104), the best dummy
+  flick that keeps the ball, else the best legal dummy flick, else
+  `None`. With it on, knocks come first: the first knock that keeps the
+  ball and leaves the goal area; else the best knock that keeps it; else
+  the best dummy flick that keeps it (Q76); else the best legal knock;
+  else the best legal dummy flick. At most `MAX_PLAY_OUT_SIMULATIONS`
+  (40) simulations.
 - Behind the keeper (Q99): `ball_behind_keeper(world, team)` is true
   when a play-out is due and the ball's centre is in the net, or less
   than `KEEPER_FRONT_MM` (26 mm, the keeper's front face) from the goal
@@ -602,7 +623,7 @@ defender's response after each flick.
   that is not a planned one (sampled or last resort) and no kick-off,
   it asks `plan_dummy_play_out()` and plays the dummy's flick instead
   if there is one (Q99, Q101 A). `_start_play_out` starts a
-  knock at once; for a dummy flick the dummy first slides in for
+  knock (if the knock is switched on) at once; for a dummy flick the dummy first slides in for
   `DUMMY_SLIDE_SECONDS` (0.5 s on the match clock), then
   `_launch_play_out` flicks it with the flick error (a knock stays
   exact). Events `goalkeeper_knock` and `dummy_flick` carry
@@ -988,7 +1009,7 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
 | `test_sim_ai_flick.py` | Aiming and strength limits, plus the training UI's coordinate panel and rulers. |
 | `test_sim_ai_brain.py` | Waypoints, contact planning, passes, setup passes, touch limits, attack direction, candidate ordering, shot aim points across the goal mouth, advance distances and the 100 mm limit, the block-flick cap, progress steps, bank-pass geometry (restitution, goal-area span, no own goal line, mirroring), no banked shots, sampled flicks, and pieces as circles (millimetre clearance, exact path check, a piece beside the start, which pieces become circles, a blocked shot aim, mirroring), and the route search (candidate 5, `FindPathSpeedTests`: random boards and walled-in targets give the same paths as a copy of the old search). |
 | `test_sim_variation.py` | Seeded flick variation (step 5.6): the default figures, bad settings refused (a negative close range included), the close-range aim factor (Q88 C: scaled within 100 mm, full beyond, off at 0; the controller scaling an attacking flick's aim but not its strength), errors within the limits and bell-shaped, the same seed giving the same errors, zero limits giving no error; the aim turned about the piece in millimetres and the strength scaled and capped; the controller (zero variation matching exact flicks, a seed replaying an attack, events carrying the error, varied block-flicks within their cap (the cap plus the shot-line bonus for a shot-line move near goal), a weakened kick-off falling short); the match (on by default, a seed replaying the match, another seed or none differing); and the harness (off by default, seeded with the option). |
-| `test_sim_ai_verify.py` | Simulated outcomes, foul-before-ball detection, smashing, verified selection, the sampled fallback, the next-contact check, step-back, repeat and dead-end ranking, the shot check, the lone forward reaching the shooting area, an angled shot beating a piece on the centre line, progress measurement inside and outside the shooting area, the balanced ranking (longer safe advance first, possession safety before progress, the 100 mm limit) the exposure check with a static opposing piece, bank passes (a blocked lane kept by a setup or bank pass, bank passes reaching the receiver, not used when the lane is open, always tried with the trigger off), the planner no longer proposing flicks into an opposing piece it can see, and the defender lookahead (final-touch flag, a final touch cut off by the defender's reply, both settings off and no defenders, ranking as a dead end, the check budget), and the single-route check (Q69: the flag set only when one piece can reach the ball, the chooser checking such a flick only with the setting on, the flicker with touches left counting as a route); and the kick-off (the whole ball past the halfway line for each direction, only the taker flicking although a teammate is closer, an away kick-off toward decreasing X); and the last-resort flick (Q65: the deadlocked ball from a seed 10 match, where neither team can keep the ball but each can still play it; a ball pinned beside the keeper on the goal line, and one wedged between the keeper's back face and the goal line that only a near-grazing contact reaches (seed 5); spent pieces and the kick-off taker limiting the choice; an own goal flagged and never a legal touch; a shot ranked first past a keeper that may save it); and own goals (the seed 15 match board, ball 6.6 mm from the team's own goal line, where no chosen flick may be a simulated own goal); and the own keeper (Q96: the seed 6 board with the 2-2, where a flick rebounding off home's own keeper is refused, the chooser plays a short nudge instead, and the rebound comes back with the setting off); and the support preference (Q71: routes counted after the flick, a supported advance beating a longer lone one with the setting on, progress deciding with it off, a goal counting as supported); the one-two lookahead (Q98, `OneTwoTests`: a shorter advance with a good follow-up beating a longer one, the best kept when none has one, never preferred over a safer flick, a goal used unchecked, at most three checks, a follow-up needing a different piece on a real board, more simulations when on, off by default); and strong shots (Q97, `StrongShotTests`: stronger versions added and tried first, capped at full strength, no change without shots, a harder scoring shot chosen on a real board, on for equal players); and a remembered candidate board (candidate 5) answering the defender check exactly as a fresh simulation does, a second check simulating again. |
+| `test_sim_ai_verify.py` | Simulated outcomes, foul-before-ball detection, smashing, verified selection, the sampled fallback, the next-contact check, step-back, repeat and dead-end ranking, the shot check, the lone forward reaching the shooting area, an angled shot beating a piece on the centre line, progress measurement inside and outside the shooting area, the balanced ranking (longer safe advance first, possession safety before progress, the 100 mm limit) the exposure check with a static opposing piece, bank passes (a blocked lane kept by a setup or bank pass, bank passes reaching the receiver, not used when the lane is open, always tried with the trigger off), the planner no longer proposing flicks into an opposing piece it can see, and the defender lookahead (final-touch flag, a final touch cut off by the defender's reply, both settings off and no defenders, ranking as a dead end, the check budget), and the single-route check (Q69: the flag set only when one piece can reach the ball, the chooser checking such a flick only with the setting on, the flicker with touches left counting as a route); and the kick-off (the whole ball past the halfway line for each direction, only the taker flicking although a teammate is closer, an away kick-off toward decreasing X); and the last-resort flick (Q65: the deadlocked ball from a seed 10 match, where neither team can keep the ball but each can still play it; a ball pinned beside the keeper on the goal line, and one wedged between the keeper's back face and the goal line that only a near-grazing contact reaches (seed 5); spent pieces and the kick-off taker limiting the choice; an own goal flagged and never a legal touch; a shot ranked first past a keeper that may save it); and own goals (the seed 15 match board, ball 6.6 mm from the team's own goal line, where no chosen flick may be a simulated own goal); and the own keeper (Q96: the seed 6 board with the 2-2, where a flick rebounding off home's own keeper is refused, the chooser plays a short nudge instead, and the rebound comes back with the setting off); and the support preference (Q71: routes counted after the flick, a supported advance beating a longer lone one with the setting on, progress deciding with it off, a goal counting as supported); the one-two lookahead (Q98, `OneTwoTests`: a shorter advance with a good follow-up beating a longer one, the best kept when none has one, never preferred over a safer flick, a goal used unchecked, at most three checks, a follow-up needing a different piece on a real board, more simulations when on, off by default); and strong shots (Q97, `StrongShotTests`: stronger versions added and tried first, capped at full strength, no change without shots, a harder scoring shot chosen on a real board, on for equal players); and a remembered candidate board (candidate 5) answering the defender check exactly as a fresh simulation does, a second check simulating again. Q106: progress toward the goal-mouth centre outside the shooting area (an inward flick beats one up the wing) and a long advance ranking below a controlled one (passes exempt). |
 | `test_sim_ai_defence.py` | Route order (far from and near goal, the home goal for a home defender), the blocking test, lanes for a stuck attacker, a legal block within the cap that ends across its route, planning leaving the world unchanged, the closest piece moving, a blocking piece staying put, no block when out of reach, never using a route through an attacker, an illegal simulated block, the closing move (legal, within the cap, at least 10 mm nearer; aimed at the shot line even when pass lanes come first; none when every route is already blocked), near goal closing in on the shot line before a pass-lane block (and the old order with the setting off), a reachable shot line still blocked, the shot-line cap bonus turning a closing move into a block above the usual cap, pass lanes to pieces beyond 700 mm left out, a lane guard leaving its lane to block the shot line (and the old behaviour with the Q90 settings off), seed 15's 01:10 board where a piece beside its keeper no longer counts as blocking the shot line and steps up outside the goal area (Q92 A, and the old pass-lane move with it off), the goal-area limit lifted for a ball inside it when that setting is on, the stuck attacker's move, and its never closing in. |
 | `test_sim_turns.py` | Controller outcomes, hand-over, direction, the three-touch limit, decision statistics, the recorded ball stops, fouls in play (illegal contact, teammate contact, smashing, a planned shot exempt), the defender's block-flick, an illegal block undone with touch counts reset, no legal block, the response window and moving blocker reported to views, the response switched off, and the stuck attacker with and without a move; the last-resort flick played instead of the stuck move when no flick keeps the ball, and none without a responding defence (`no_plan`); the kick-off (the taker plays the first flick once, a kick-off left in the own half losing possession with reason `kick_off`, no kick-off after an ordinary reset); and background planning (`BackgroundPlanningTests`, with a `ManualExecutor` that runs jobs only when told: the same events, board and decision counts as planning in step, including both kinds of stuck attacker; the board waiting while a plan is made; a plan dropped by a reset, and one finishing after it, never used; a real worker thread then `close()`; planning in step by default). |
 | `test_demo_ai_flick.py` | The ATTACK VS DEFENCE tallies: each attack outcome and possession-loss reason in its own tally, the defender's responses (closing moves counted apart from block-flicks), and events that change nothing; and the control layout: the touch steppers only without the ball, and SANDBOX's MENU button to the left of "Distance to". |
@@ -998,7 +1019,7 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
 | `test_sim_replay.py` | The replay recording (Q79), on seed 7 with 20-second halves: its events match `run_match` line for line with the same score and goals; frame 0 is the kick-off board (ball on the centre spot, eight pieces and two keepers, no dummies); playback time always grows and finds its frames; a frame is a copy; an unrecorded frame raises; the next-flick, next-key-event and last-flick lookups agree with the events; the goal and full time are key events and flicks are not; and a background recording stopped part way keeps its frames. |
 | `test_sim_match_harness.py` | The match harness (step 5.6 part 2): the nearest-rank percentile, the clock counting up through both halves, the seed list, runs refused without seeds or jobs; a short seeded match repeating, its counts agreeing with the match and controller (goals and attack ends, saves, responses, decisions and goalkeeper play-outs), goals scaled to 30 minutes, event lines only when asked; two processes giving the same results; the report; and the command line with `--seeds` and `--events`. |
 | `test_sim_goalkeeper.py` | The goalkeeper (step 5.5): the body (21 × 8 mm, 22 mm out, immovable), overlap by the rectangle rather than a circle, a straight rebound off the face and a diagonal one off a corner, the contact logged as a ball contact, a field piece stopped by it; where it goes (the middle when the ball is far, the angle bisector of the posts, central straight on, the near post covered close in, stopping at the posts) and its slide (sideways to the target, stopping short of a piece, no move without a keeper or when in place); the controller (the slide after the response with the next flick waiting, a ball into the keeper ruled a save and counted); the planner (the keeper as a rectangle obstacle, the segment-to-box distance, a keeper blocking the next contact, an attack scoring round it); the match (keepers placed and reset at each kick-off), the harness option and the save message. |
-| `test_sim_ai_play_out.py` | The goalkeeper play-out (Q73, Q75, Q76): the knock (the keeper sliding to its stop and never pushed, the ball taking its speed, refused for a body that is not a goalkeeper), the dummy (staying in its own net, kept out of the other net, removed again), the goal area (its bounds; not due while the ball moves or outside it), the planner (the seed 15 deadlock played out by the dummy with no own goal, dummy spots inside the net, a ball level with the keeper knocked, an own-goal knock refused, the dummy tried when every knock loses the ball, the world left unchanged), the ball behind the keeper (`BehindKeeperTests`: the zone, a fallback flick giving way to the dummy, a planned flick still first, a spot in the frame beside the net, the dummy held behind the line within the goal area), the controller (a legal flick preferred with the behind-keeper setting off, a dummy flick and a knock in play), and the match view (the dummy's resting spot in the frame, its view positions and the message). |
+| `test_sim_ai_play_out.py` | The goalkeeper play-out (Q73, Q75, Q76): the knock (the keeper sliding to its stop and never pushed, the ball taking its speed, refused for a body that is not a goalkeeper), the dummy (staying in its own net, kept out of the other net, removed again), the goal area (its bounds; not due while the ball moves or outside it), the planner (the seed 15 deadlock played out by the dummy with no own goal, dummy spots inside the net, a ball level with the keeper knocked with the knock switched on and played out by the dummy with it off (Q104), an own-goal knock refused, the dummy tried when every knock loses the ball, the world left unchanged), the ball behind the keeper (`BehindKeeperTests`: the zone, a fallback flick giving way to the dummy, a planned flick still first, a spot in the frame beside the net, the dummy held behind the line within the goal area), the controller (a legal flick preferred with the behind-keeper setting off, a dummy flick and a knock in play), and the match view (the dummy's resting spot in the frame, its view positions and the message). |
 | `test_sim_scenarios.py` | Seed reproducibility, home and away symmetry over a short horizon, blocker placement (unchanged pieces and ball, clear of the ball, mirrored for the away team), defender placement (formation spots, unchanged pieces and ball, mirrored, the count limit), the defender report, and report content. |
 
 ## How a flick flows through the modules
@@ -1025,7 +1046,8 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
    ball legally (a shot first), which loses the ball in the normal way
    (Q65); only if none exists does the controller try the goalkeeper
    play-out (`plan_goalkeeper_play_out()`, when the ball rests in the
-   team's own goal area: a knock or a dummy goalkeeper flick, the team
+   team's own goal area: a dummy goalkeeper flick (the keeper's knock is
+   off since Q104), the team
    keeping the ball if it can), and only then make the stuck attacker's
    move, after which possession changes.
 5. The controller applies the chosen plan to the real world with

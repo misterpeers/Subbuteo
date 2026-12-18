@@ -44,7 +44,7 @@ from sim_physics import (
     opposing_team,
 )
 
-_RankKey = tuple[int, int, int, int, int, int, float, float]
+_RankKey = tuple[int, int, int, int, int, int, int, float, float]
 
 SIMULATION_STEP_SECONDS = 1.0 / 60.0
 MAX_SIMULATION_STEPS = 600
@@ -111,6 +111,18 @@ SHOT_STRENGTH_FACTORS = (1.5, 2.0, 3.0)
 # Rank-key elements up to and including the safety keys (category or tier,
 # forward contact, near teammate, exposed, support).
 _SAFETY_KEY_LENGTH = 5
+# Q106 A: measure a flick's progress everywhere as how much nearer the ball
+# gets to the centre of the attacked goal mouth (as inside the shooting
+# area), not only along the pitch, so inward flicks count. Kept 2026-12-18
+# with B: over 120 seeds a tenth more shots, fewer attacks entering the
+# shooting area out wide, scoring about the same.
+PROGRESS_TOWARD_GOAL_EVERYWHERE = True
+# Q106 B: an advance or exploratory flick whose ball travels more than
+# CONTROLLED_TRAVEL_MM (twice the balanced limit) ranks below controlled
+# flicks of the same kind, after the safety keys. Goals, shots, passes and
+# setup passes are exempt. Kept 2026-12-18 with A.
+PREFER_CONTROLLED_FLICKS = True
+CONTROLLED_TRAVEL_MM = 200.0
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
 MAX_LAST_RESORT_CANDIDATES = 48
@@ -699,11 +711,13 @@ def _ball_progress_mm(start: Vector2, end: Vector2, team: str) -> float:
 
     Returns:
         float: Progress along the pitch length, or, when the ball started in
-            the shooting area, the reduction in distance to the goal-mouth
-            center. Negative values mean the ball moved away.
+            the shooting area (or everywhere, with
+            ``PROGRESS_TOWARD_GOAL_EVERYWHERE``, Q106 A), the reduction in
+            distance to the goal-mouth center. Negative values mean the ball
+            moved away.
     """
     direction = attack_direction(team)
-    if not _in_shooting_area(start, team):
+    if not PROGRESS_TOWARD_GOAL_EVERYWHERE and not _in_shooting_area(start, team):
         return direction * (end.x - start.x) * PITCH_LENGTH_MM
     goal_center = Vector2(1.0 if direction > 0 else 0.0, 0.5)
     return distance_between_mm(start, goal_center) - distance_between_mm(
@@ -1047,9 +1061,12 @@ def _rank_key(
     possession-first rule applies: possession safety first (a teammate left
     behind the ball, then a ball that stops within safe reach of a teammate,
     then a position that is not exposed to a block-flick, then at least two
-    pieces able to reach the ball, Q71), then more forward
-    progress in ``PROGRESS_STEP_MM`` steps up to ``MAX_ADVANCE_MM``, then lower
-    flick strength, then shorter ball travel.
+    pieces able to reach the ball, Q71), then a controlled flick (an advance
+    whose ball travels no more than ``CONTROLLED_TRAVEL_MM``, Q106 B; see
+    ``_control_rank``), then more progress toward the centre of the goal
+    mouth (Q106 A; see ``_ball_progress_mm``) in ``PROGRESS_STEP_MM`` steps up
+    to ``MAX_ADVANCE_MM``, then lower flick strength, then shorter ball
+    travel.
     """
     if outcome.goal:
         category = 0
@@ -1075,10 +1092,33 @@ def _rank_key(
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
         _support_rank(outcome),
+        _control_rank(plan, outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,
     )
+
+
+def _control_rank(plan: FlickPlan, outcome: FlickOutcome) -> int:
+    """Return the controlled-flick element of a rank key (Q106 B).
+
+    Args:
+        plan: The flick.
+        outcome: The flick's simulated outcome.
+
+    Returns:
+        int: 1 when the preference is on and an advance or exploratory flick
+        that does not score or reach a teammate sends the ball more than
+        ``CONTROLLED_TRAVEL_MM``, else 0.
+    """
+    if (
+        not PREFER_CONTROLLED_FLICKS
+        or outcome.goal
+        or outcome.receiver_id is not None
+        or plan.action in ("shot", "pass", "setup")
+    ):
+        return 0
+    return 1 if outcome.ball_travel_mm > CONTROLLED_TRAVEL_MM else 0
 
 
 def _support_rank(outcome: FlickOutcome) -> int:
@@ -1868,7 +1908,8 @@ def _sampled_rank_key(
     flicks on the same tier, one that leaves a teammate behind the ball is
     preferred, so a step back sets up a forward move; then the same
     possession-first order as ``_rank_key`` (near a teammate, not exposed,
-    supported, more progress up to ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
+    supported, controlled, more progress toward the goal mouth up to
+    ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
     ball to a position where it has already stopped ranks next to last, and a
     dead end (see ``FlickOutcome.dead_end``) ranks last.
     """
@@ -1894,6 +1935,7 @@ def _sampled_rank_key(
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
         _support_rank(outcome),
+        _control_rank(plan, outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,

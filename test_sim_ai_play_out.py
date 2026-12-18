@@ -226,6 +226,7 @@ class PlannerTests(unittest.TestCase):
             self.assertLessEqual(depth, 0.0)
             self.assertGreaterEqual(depth, -(GOAL_DEPTH_MM - PIECE_RADIUS_MM))
 
+    @patch("sim_ai_play_out.KEEPER_KNOCK_PLAY_OUT", True)
     def test_ball_level_with_the_keeper_is_knocked(self) -> None:
         """The keeper slides into it at its normal 300 mm/s, both ends."""
         for team, sign in ((AWAY, -1.0), (HOME, -1.0)):
@@ -238,6 +239,17 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(outcome.keeps_possession)
             self.assertTrue(outcome.ball_out_of_area)
 
+    def test_no_knock_when_the_knock_is_switched_off(self) -> None:
+        """Q104: with the knock off, the dummy plays the level ball out."""
+        with patch("sim_ai_play_out.KEEPER_KNOCK_PLAY_OUT", False):
+            for team in (AWAY, HOME):
+                world = level_ball_world(team)
+                plan = plan_goalkeeper_play_out(world, team)
+                assert plan is not None
+                self.assertEqual(plan.kind, "dummy", team)
+                self.assertEqual(plan.piece_id, dummy_goalkeeper_id(team))
+                self.assertTrue(simulate_play_out(world, plan).legal)
+
     def test_own_goal_knock_is_refused(self) -> None:
         """A knock whose keeper corner would push the ball in is not legal."""
         world = build_match_world()
@@ -249,6 +261,7 @@ class PlannerTests(unittest.TestCase):
         assert plan is not None
         self.assertEqual(plan.kind, "dummy")
 
+    @patch("sim_ai_play_out.KEEPER_KNOCK_PLAY_OUT", True)
     def test_dummy_when_every_knock_loses_the_ball(self) -> None:
         """Q76 A: legal knocks that hand the ball over give way to the dummy."""
         world = build_match_world()
@@ -314,6 +327,7 @@ class ControllerTests(unittest.TestCase):
             DUMMY_GOALKEEPER_KIND, {body.kind for body in world.pieces}
         )
 
+    @patch("sim_ai_play_out.KEEPER_KNOCK_PLAY_OUT", True)
     def test_knock_in_play(self) -> None:
         """A knock is ruled like a flick; nothing else can reach the ball."""
         world = level_ball_world(AWAY)

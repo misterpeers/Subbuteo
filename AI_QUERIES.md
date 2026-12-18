@@ -126,6 +126,11 @@ you. The last column says what is waiting on each one.
 | Q100 | Decision time: stop at the exact speed-ups, or try ones that change play? (candidate 5) | Answered: A, stop; revisit at 11-a-side | 11-a-side step |
 | Q101 | Q99 build: when the dummy's play-out beats the team's field flick | Answered: A (in session) | Candidate 6 (Q99 build) |
 | Q102 | The dummy play-out behind the keeper, measured: keep it? | Answered: A, kept 2026-12-17 (confirmed on 120 seeds) | Nothing |
+| Q103 | Candidate 6 traced: illegal block-flicks and the ball squeezed past the goal line | Answered: B; wall fix kept 2026-12-18 (confirmed on 120 seeds) | Nothing |
+| Q104 | The expert's goalkeeper spec: what to adopt (knock, dummy swap, walls) | Answered: C, walls kept; knock removed 2026-12-18 | Full swap later |
+| Q105 | Stuck attacks after lone runs: what to do (candidate 6, last item) | Answered: C, to confirm after Q106 and Q107 | Q106, Q107 |
+| Q106 | Your replay notes: hard flicks, play drifting to the corners, a "miss" in the shooting area | Answered: C; A + B kept 2026-12-18 | Q95, Q105 |
+| Q107 | Shoot more: take shots the keeper may save (Q64 C brought forward?) | Answered: A, after Q106 | Tuning |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q95 (from your 2026-12-15 notes),
@@ -4268,6 +4273,432 @@ play-out and update the docs.
 > `DUMMY_FRAME_SPOTS` stay on. The rules ("Goalkeeper", "Stuck
 > attacker", the dummy's look, "Physics" and "Goalkeeper playing the
 > ball out"), `MODULES.md`, `AI_SEEDS.md` and the baselines are updated.
+
+### Q103 — Candidate 6 traced: illegal block-flicks and the squeezed ball (2026-12-18)
+
+Traced on seeds 0 to 59 (harness settings), with no project code changed.
+
+**Illegal block-flicks: 5 in 60 matches** (seed 3 at 01:04, seed 7 at
+03:20, seed 27 at 00:32, seed 41 at 00:15, seed 54 at 03:20).
+
+- **All 5 come from the flick error.** Replayed exactly as planned, every
+  one is legal. The real flick was 0.4 to 1.3 degrees off, over 140 to
+  370 mm.
+- 1 touched the ball (seed 3, a closing move from 371 mm). 3 touched an
+  attacking piece directly. In 1 (seed 41), the defender's piece knocked
+  its own teammate into an attacker.
+- The rules already deal with them: the block is undone, and the attacker
+  keeps the ball with its touch counts reset. So an illegal block only
+  ever helps the attack.
+
+**The ball squeezed past the goal line:**
+
+- In 60 matches the ball's centre went past the goal-line limit outside
+  the goal mouth 29 times. Each time it was by 0.5 to 2.6 mm. Most of
+  these happened while it rolled along the line, and it came back out by
+  itself. The 4 mm case of 2026-12-05 did not recur.
+- Cause: the goal-line wall pushes the ball back only while the ball is
+  moving **toward** the line. If a piece's or the keeper's push moves it
+  past the line, it is left there until it moves toward the line again.
+- Only one case was beside a keeper with the ball at rest: seed 20 at
+  01:57, after a save. Since Q99 the dummy goalkeeper played it out at
+  01:59, so it no longer jams play.
+
+Options:
+
+- **A. Accept both.** Illegal block-flicks are a fair, rare result of the
+  flick error (about 1 match in 12). A defender that leaves itself more
+  margin could come with a discipline or defensive trait (T6, T7). The
+  overlap is cosmetic.
+- **B. As A, and fix the wall:** the goal line always pushes the ball's
+  centre back to its limit outside the goal mouth, whichever way the ball
+  is moving. The change is small, but it changes matches slightly, so it
+  would be measured on 60 seeds first.
+- **C. Also make block-flicks allow for their own error:** simulate each
+  planned block-flick with the aim turned by the error limit each way,
+  and refuse it if either is illegal. Fewer illegal blocks, but fewer
+  blocks overall. It also means the AI allows for its own error, which
+  Q62 left for the traits stage.
+
+Suggested: **B**. It needs no gameplay decision, and the wall fix removes
+a physics oddity. C goes against the Q62 decision for equal players.
+
+**Your response (given in the session on 2026-12-18):** B: build the wall fix and
+measure it on 60 seeds.
+
+> **AI note (2026-12-18, measured):** built as `GOAL_LINE_HOLDS_BALL` in
+> `sim_physics.py` (off until you decide). Seeds 0 to 59, today's code
+> against the fix: the ball past the goal line 29 times to 0; goals 41 to
+> 48 (5 of 60 scores changed, seed 40 alone 1-0 to 0-3); saves 42 / 41;
+> stuck 65 / 71; goal-line transfers 35 / 32; illegal block-flicks 5 / 6;
+> decision time the same. A rise of a sixth on 60 short matches has been
+> chance before (Q83, Q97). Suggested: confirm on seeds 60 to 119.
+
+> **AI note (2026-12-18, confirmed on seeds 60 to 119, at your request):**
+> today's code against the fix, side by side: goals 42 (1 own) / 43 (0);
+> saves 64 / 63; stuck 72 / 70; goal-line transfers 40 / 41; missed 89 /
+> 83; illegal block-flicks 6 / 8; decision time the same; 6 of 60 scores
+> changed. Over all 120 seeds: goals 83 / 91, saves 106 / 104, stuck 137
+> / 141, goal-line transfers 75 / 73. The rise in goals on seeds 0 to 59
+> did not repeat, so it was chance. Suggested: keep the fix.
+
+**Your response (given in the session on 2026-12-18):** Keep the wall fix and
+update the docs.
+
+> **AI note (2026-12-18):** Kept: `GOAL_LINE_HOLDS_BALL = True`. The illegal
+> block-flicks are accepted (flick error, already ruled by the rules). The
+> rules ("Goal lines", "Physics"), `MODULES.md`, `AI_SEEDS.md` and the
+> baselines are updated.
+
+### Q104 — The expert's goalkeeper spec: what to adopt? (2026-12-18)
+
+You added `subbuteo-goalkeeper-rules-spec.md`, from a Subbuteo expert.
+Compared with what is built and decided:
+
+| Point | The spec | The simulator today |
+|---|---|---|
+| Rod keeper into the ball | **A foul**: shoving or flicking the rod keeper into a stationary ball | The **sideways knock** (Q75 A) does exactly this, as one of the two play-outs |
+| Dummy goalkeeper | **Replaces** the rod keeper: the rod keeper is taken out of play, and the dummy plays as a normal figure (3 touches, anywhere on the pitch, block-flicks when the team is defending) | Comes on for **one flick** only (a play-out), then goes off; the rod keeper stays in place throughout |
+| When it comes on | Ball at rest and the team in possession (spawned in or behind the goal area) | Ball at rest in its own goal area with no legal flick, or behind its own keeper instead of a fallback flick (Q99) |
+| Open goal | While the dummy is on, the goal has no rod keeper; it can't come back until the ball is at rest **and** (the team regains possession after the dummy has touched the ball, a dead-ball restart, or the opponent makes 5 flicks in a row) | Never open |
+| Both on at once | A foul (penalty) | The dummy is only on while the rod keeper is also on |
+| Walls | None: the ball leaves play over the lines (goal kicks, corners, throw-ins); its option B | Solid walls on purpose (rules: throw-ins, corners and free flicks removed; a goal-line touch in the goal-area span is the "goal kick") |
+
+I have not checked the spec's details (for example the 5-flick limit)
+against the FISTF rules text. Please confirm with your expert if any of
+them matter to your choice.
+
+Options:
+
+- **A. Remove the sideways knock only.** The dummy plays every play-out,
+  and the rest stays as built. Small change; knocks are rare (1 in 20
+  matches). Measured on 60 seeds first.
+- **B. The full swap, as the spec describes.** The dummy replaces the rod
+  keeper and plays as a figure, the goal is open until a return condition
+  is met, and the AI decides when the risk is worth it. A large step,
+  planned and built in stages (physics and rules, then the AI's swap and
+  return decisions, then the view), each measured.
+- **C. A now, B planned later** (for example before the 11-a-side step,
+  or with traits, where a bold player might use the dummy more).
+- **D. Keep everything as built**, and file the spec for later.
+
+On the walls (the spec's option B): suggested **keep the walls**. Out of
+play, with goal kicks, corners and throw-ins, would reverse a basic
+decision in the rules and change every part of the game.
+
+Suggested: **C**. Removing the knock makes the play-out authentic at
+little cost. The full swap is a real change to how the game plays (an
+open goal is a big risk to model), so it is better planned as its own
+step.
+
+**Your response (given in the session on 2026-12-18):** Keep the walls ("I like
+the pinball style we have"); go with C.
+
+> **AI note (2026-12-18):** Recorded: the walls stay. The sideways knock is
+> removed now (behind a named setting, measured on 60 seeds before it is
+> kept); the full dummy swap is planned as its own step later.
+
+> **AI note (2026-12-18, measured and kept):** seeds 0 to 59: the knock was
+> used once (seed 15, 03:21); with it off only seed 15 changed (0-1 to
+> 0-0: the dummy plays out instead, and Away's 03:23 goal does not
+> happen). You chose to switch it off and update the docs:
+> `KEEPER_KNOCK_PLAY_OUT = False` in `sim_ai_play_out.py` (the knock code
+> stays for the later full swap). The rules ("Goalkeeper",
+> "Implementation status"), `MODULES.md` and `AI_SEEDS.md` are updated.
+
+### Q105 — Stuck attacks after lone runs: what to do? (candidate 6, 2026-12-18)
+
+The last item of candidate 6, and the cause behind your "lone wolf" note.
+About 1 attack in 9 still ends **stuck**: no attacking piece can legally
+reach the ball, so the attacker makes a blocking move and loses it. Over
+120 seeds (harness settings, current code): 141 stuck attacks in about
+1,280.
+
+What is known (traced 2026-12-08 on seeds 0 to 19, before Q81, Q90, Q92,
+Q96 and Q99 changed the defending and the goal line):
+
+- Most stuck attacks came at the end of a **lone run**. One piece carries
+  the ball up the pitch on its three touches. Its teammates stay on their
+  line-defence spots, 300 to 600 mm or more back, because a piece only
+  moves when it plays the ball. The defender then cuts the one lane left.
+- What has been tried, and did not help:
+  - preferring flicks that leave two pieces in reach (Q71 A, Q72);
+  - alternating pieces, bringing a partner in, or both (Q94 A, B and D);
+  - a one-two lookahead (Q98).
+  The partners are usually too far away for any choice of flick to bring
+  them in.
+- What did help was the formation. With the 2-2, two pieces start near
+  the halfway line, and the attack scored 44% more with a quarter fewer
+  stuck attacks (Q94).
+- In real Subbuteo the attacker cannot move a piece without it playing
+  the ball (Q17: no repositioning; a flick that misses the ball loses
+  it). So a "support run" by a piece off the ball is not allowed, and
+  only flicks of the ball can bring support up.
+
+Options:
+
+- **A. Trace the current stuck attacks first** (report only, about 60
+  seeds). Much has changed since the 2026-12-08 trace, so check what now
+  causes them (lone runs, goal-line play, kick-off attacks) before
+  choosing. Cheap.
+- **B. Look two touches ahead (Q71 B).** On a piece's first or second
+  touch, simulate its next touch after the defender's reply, and rank a
+  flick that leads to a dead end two touches later with the dead ends.
+  The runner would see sooner that it is getting cut off, and pass or set
+  up while a teammate is still in range. Decisions get slower (perhaps
+  twice as many simulations on those touches), and the one-two lookahead
+  (Q98) found few useful follow-ups. Measure on 60 seeds.
+- **C. Accept it for equal players.** Leave lone runs to the formation
+  (T10: each team choosing its formation, for example the 2-2) and to
+  traits (T1 lookahead depth, T9 passing style). Equal players stay as
+  they are.
+- **D. Revisit the default formation** for equal players (the 2-2 instead
+  of the line defence). This would reverse your Q54 decision and the
+  rules. Listed for completeness.
+
+Suggested: **A, then most likely C.** Only build B if the trace shows
+stuck attacks still come mostly from lone runs that a two-touch look
+could have avoided.
+
+**Your response (given in the session on 2026-12-18):** Trace the current stuck
+attacks first (A).
+
+> **AI note (2026-12-18, traced):** seeds 0 to 59, current code: 71 stuck
+> attacks.
+>
+> - **5** came straight after winning the ball, with the ball deep in the
+>   team's own goal area and no legal touch or play-out.
+> - **66** came after the team's own flicks. 48 of these had the ball in
+>   the opponent's shooting area, and 11 elsewhere in the opponent's half.
+>   - **55 ended a three-touch run by one piece**, and the last flick was
+>     mostly an advance (53 of 66). 25 were in the attack that started at
+>     the kick-off.
+>   - The usual board (30): the runner has used its touches, one
+>     teammate is blocked by a defender, and two are out of flick range.
+>     Only 3 had any clear route left. The defender's last move was a
+>     block or closing move in 49.
+> - **Support when the run began** (another piece with touches left, in
+>   flick range, on a clear path):
+>   - none in 24 of the 55 runs. The runner was alone from its first
+>     touch, so no ranking of flicks could have helped.
+>   - one or more in 29. By the last flick, that support had been lost
+>     in 26 of them: carried out of range, or cut off by the defender.
+>     **These 29 (about 40% of all stuck attacks) are what a two-touch
+>     lookahead (B) could reach.**
+> - So lone runs are still the main cause, but most are lone from the
+>   start, as the earlier preference and lookahead trials found. B could
+>   help at most about two stuck attacks in five, at the cost of slower
+>   decisions.
+> - Seeds to watch (harness settings): 26 at about 02:14 (home-1 runs
+>   away from two supporting pieces); 23 at 00:18 (the kick-off attack);
+>   20 at 00:41; 15 at 00:58.
+>
+> Options now: **B**, build the two-touch lookahead behind a setting and
+> measure it on 60 seeds; or **C**, accept it for equal players and
+> leave it to formations (T10) and traits (T1, T9). Suggested: **C**. The
+> part B can reach is under half, and the earlier lookahead (Q98) gave
+> no gain for 60% slower decisions.
+
+**Your response (given in the session on 2026-12-18):** Agreed: C (accept for
+equal players), settled after Q106 and Q107 are measured.
+
+### Q106 — Your replay notes: hard flicks, the corners and a "miss" (2026-12-18)
+
+Traced on the current code (harness settings), no project code changed.
+
+**1. Seed 23, 00:14 (hard flick).** home-4 is on its third touch, 112 mm
+from the ball, and only exploratory flicks are left. Three keep the ball:
+strength 0.59 (ball moves 155 mm, 35 mm forward), 0.59 (251 mm, 74 mm
+forward) and **1.00 (227 mm, 116 mm forward)**. The ranking puts forward
+progress (counted up to 100 mm) before strength, so the full-strength
+flick won. A gentler flick that kept the ball existed. The real flick, with
+its error, sent the ball 320 mm into the corner, and the attack ended
+stuck at 00:18. You are right that the gentler flick would probably have
+kept the attack going.
+
+**2. Seed 15, 00:16 (hard flick).** home-2 is on its third touch,
+touching the ball, boxed in by three Away pieces. Every gentle flick was
+rejected: each one handed the ball over, or the defender's reply would
+cut every route (the Q44 lookahead). The only flicks left were 0.70 to
+0.90, sending the ball 300 to 460 mm, so the AI played 0.70. A lone-run
+symptom, as in Q95.
+
+**3. Seed 20, around 00:30 to 00:38 (towards the corner; your screenshot
+`S20_0037.png`).** home-1 carries the ball up the wide channel, about
+170 mm off the centre line, with advances of 115 and 129 mm, then a
+setup. The attack ends stuck at 00:41. Cause: outside the shooting area,
+**progress is measured only along the pitch** (how much nearer the
+opponent's goal line). A flick straight up the wing gains the most of
+that. A flick angled toward the middle gains less, so it ranks lower,
+though the advance targets themselves point toward the goal. The ball
+therefore stays wide until it reaches the shooting area at a tight
+angle. Of the 48 stuck attacks in the shooting area (seeds 0 to 59), 28
+had the ball more than 120 mm off centre (outside the goal area's width).
+
+**4. Seed 26, 03:24 (the "miss").** This was not a missed shot. At 03:21
+away-2 (its third touch, the ball 251 mm from goal but 209 mm wide) had no
+shot that scored in simulation: the angle was tight and home-1 and the
+keeper covered it. So it played a setup pass toward away-4, about 480 mm
+away. Home then closed in across that lane. With away-2 spent and no
+other piece able to reach the ball, Away was stuck. The rules then make
+it move one piece off the ball (the stuck move, Q21), and possession
+changes, which looks like a complete miss. It is the same wide-angle
+problem as point 3, plus "shoot only at a simulated goal" (Q64).
+
+Options (each one named setting, measured on 60 seeds before keeping):
+
+- **A. Progress toward the goal, not only up the pitch.** Measure
+  progress everywhere as how much nearer the ball gets to the centre of
+  the goal mouth (as already done inside the shooting area). An inward
+  flick then counts as more progress, and play should drift to the
+  middle, giving better shooting angles. Makes the attack stronger.
+- **B. Prefer controlled flicks.** A flick whose ball travels more than
+  200 mm (twice the 100 mm balanced limit) ranks below every controlled
+  flick of the same kind, unless it scores. In seed 23 the 0.59 flick
+  would then be chosen. In seed 15 nothing changes, because every option
+  was long. This fits the rules' balanced advance rule ("power is never
+  used merely to maximize distance") and is a possible answer to Q95.
+- **C. Measure A and B separately, then together.** Three runs of 60
+  seeds against today's code.
+- **D. Leave it.**
+
+On point 4: the stuck move is a rule (a player always makes a move), so
+it stays. Shooting at a likely save (Q64 C) waits for traits. The view
+already names it ("stuck") in the message line.
+
+Suggested: **C**. Q105 (stuck attacks after lone runs) and Q95 (hard
+flicks) are best settled after this, since both changes touch the same
+attacks.
+
+**Your response (given in the session on 2026-12-18):** Agreed: C.
+
+> **AI note (2026-12-18):** Built behind `PROGRESS_TOWARD_GOAL_EVERYWHERE` (A)
+> and `PREFER_CONTROLLED_FLICKS` with `CONTROLLED_TRAVEL_MM` = 200 (B) in
+> `sim_ai_verify.py`, both off; measuring A, B and both on seeds 0 to 59.
+
+> **AI note (2026-12-18, measured):** seeds 0 to 59, against today's code:
+>
+> | | Today | A | B | A + B |
+> |---|---|---|---|---|
+> | Goals (own goals) | 48 (0) | 44 (0) | 40 (1) | 44 (0) |
+> | Saves | 41 | 43 | 45 | 56 |
+> | Stuck attacks | 71 | 62 | 66 | 65 |
+> | Blocked by a defender | 169 | 176 | 170 | 175 |
+> | Missed flicks | 71 | 77 | 76 | 80 |
+> | Goal-line transfers | 32 | 38 | 28 | 32 |
+> | Last-resort flicks | 190 | 152 | 193 | 168 |
+> | Scores changed (of 60) | | 39 | 22 | 40 |
+>
+> No option raises scoring. A + B gives more saves (more shots reach the
+> keeper) and a few fewer stuck attacks; all moves are within what has been
+> chance before. Decision times were not comparable (the three ran side by
+> side). Not yet known: whether shots now come from more central positions,
+> which is what A is for.
+
+> **AI note (2026-12-18, shot positions traced, at your request):** seeds 0 to
+> 59, today against A + B. Distances are across the pitch from the centre
+> line:
+
+> | | Today | A + B |
+> |---|---|---|
+> | Shots (planned / last resort) | 122 (94 / 28) | 131 (105 / 26) |
+> | Shots in front of the goal mouth (under 60 mm) | 41 | 52 |
+> | Shots from wide (over 195 mm) | 25 | 16 |
+> | Shot distance off centre, median | 80 mm | 76 mm |
+> | Attacks reaching the shooting area | 308 of 610 | 300 of 628 |
+> | Entering the area wide (over 195 mm) | 76 | 62 |
+> | Entry distance off centre, median | 104 mm | 96 mm |
+
+> A + B does move play inward: more shots, more of them in front of the
+> goal, a third fewer from wide, and fewer attacks entering the area out
+> wide. The change is modest, and goals did not rise (48 to 44). Suggested:
+> confirm A + B on seeds 60 to 119, then keep it and measure Q107
+> (chance-based shooting) on top, since central positions give shots a
+> better chance.
+
+> **AI note (2026-12-18, confirmed on seeds 60 to 119, at your request):**
+
+> | | Seeds 60 to 119: today | A + B | All 120: today | A + B |
+> |---|---|---|---|---|
+> | Goals (own goals) | 43 (0) | 50 (1) | 91 (0) | 94 (1) |
+> | Shots | 134 | 151 | 256 | 282 |
+> | Shots in front of the mouth / from wide | 44 / 30 | 44 / 29 | 85 / 53 | 96 / 45 |
+> | Attacks entering the area wide | 87 | 74 | 163 | 136 |
+> | Saves | 63 | 59 | 104 | 115 |
+> | Stuck attacks | 70 | 76 | 141 | 141 |
+> | Missed flicks | 83 | 74 | 154 | 154 |
+> | Goal-line transfers | 41 | 37 | 73 | 69 |
+
+> Over 120 seeds A + B gives a tenth more shots, a sixth fewer attacks
+> entering the area out wide, and fewer shots from wide. Scoring, stuck
+> attacks and misses are about the same. 40 of these 60 scores changed.
+> The effect is modest but holds in both sets. Suggested: keep A + B, then
+> measure Q107 on top.
+
+**Your response (given in the session on 2026-12-18):** Keep A + B and update
+the docs.
+
+> **AI note (2026-12-18):** Kept: both settings on. The rules ("Balanced
+> advance rule", "Attacking AI", the harness figures), `MODULES.md`,
+> `AI_SEEDS.md` and the baselines are updated. Next: Q107.
+
+### Q107 — Shoot more: take shots the keeper may save? (your question, 2026-12-18)
+
+You asked whether shooting only at a goal in the AI's simulation harms the
+game by cutting shots and saves, when some of those shots might lead to
+goals.
+
+How it works today:
+
+- The attacker plans with perfect aim. A shot that its simulation shows
+  being saved loses the ball (any keeper touch is a save, and the
+  defender takes over), so it is rejected like any flick that loses the
+  ball (Q64 A).
+- Saveable shots are played only as a last resort, when no flick keeps
+  the ball at all (Q65).
+- So in practice a shot is taken only when the simulation says it goes
+  in. The real shot then varies with the flick error, and saves come
+  from that.
+
+What a saveable shot could still give:
+
+- **A goal by error or deflection.** With the flick error, a shot aimed
+  just inside the keeper may go past it, or deflect off the keeper and
+  in. A goal counts if the ball enters the net, even after touching the
+  keeper first.
+- **Not much from rebounds.** Unlike real football, a ball that touches
+  the keeper or a defender gives possession to the defending team at
+  once, so the attacker cannot follow up a rebound. A shot that goes
+  wide and rebounds off the goal line outside the goal-area span, or
+  off a touchline, does keep the ball.
+- **The look of the game.** More shots and more saves, instead of setup
+  passes from wide that get cut off (seed 26, 03:21).
+
+Current rates (seeds 0 to 59): about 2 shots and 0.7 saves per 4-minute
+match.
+
+Options (each one named setting, measured on 60 seeds before keeping):
+
+- **A. Chance-based shooting (Q64 C, brought forward for equal players).**
+  Simulate each shot a few times (for example 8) with sampled flick
+  errors, estimate its chance of scoring, and shoot when the chance
+  clears a threshold (for example 25%). The shot then ranks with the
+  other moves by that chance. The most realistic option; decisions get
+  slower near goal (up to about 8 more simulations per shot aim). The
+  threshold is a natural later trait (T1, T2, T8).
+- **B. A shot on a piece's final touch in the shooting area.** If the
+  piece is on its last touch and the best alternative is a setup or an
+  advance that the defender's reply would cut off, play a shot the keeper
+  may save instead. Cheap and narrow, and it targets seed 26's kind of
+  moment.
+- **C. Keep today's rule**, and leave chance-based shooting to traits.
+
+Suggested: **A**, measured, after Q106. It is the real answer to your
+point and makes the attack stronger, not weaker. B is a cheaper fallback
+if A is too slow.
+
+**Your response (given in the session on 2026-12-18):** Agreed: A, measured
+after Q106.
 
 ## Player traits (later stage)
 

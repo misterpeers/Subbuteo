@@ -622,10 +622,46 @@ class RankingTests(unittest.TestCase):
         self.assertAlmostEqual(toward, mirrored)
 
     def test_progress_outside_shooting_area_is_along_the_length(self) -> None:
-        """Outside the shooting area only movement along X counts."""
-        self.assertAlmostEqual(
-            _ball_progress_mm(Vector2(0.5, 0.5), Vector2(0.55, 0.3), HOME),
-            0.05 * 1200.0,
+        """With Q106 A off, only movement along X counts outside the area."""
+        with patch("sim_ai_verify.PROGRESS_TOWARD_GOAL_EVERYWHERE", False):
+            self.assertAlmostEqual(
+                _ball_progress_mm(Vector2(0.5, 0.5), Vector2(0.55, 0.3), HOME),
+                0.05 * 1200.0,
+            )
+
+    def test_progress_toward_the_goal_everywhere(self) -> None:
+        """Q106 A: outside the area an inward flick counts more than one up the wing."""
+        start = Vector2(779.0 / 1200.0, 231.0 / 800.0)
+        up_the_wing = Vector2(879.0 / 1200.0, 231.0 / 800.0)
+        inward = Vector2(
+            (779.0 + 100.0 * 0.928) / 1200.0, (231.0 + 100.0 * 0.372) / 800.0
+        )
+        for team, mirror in ((HOME, False), (AWAY, True)):
+            def frame(point: Vector2) -> Vector2:
+                return Vector2(1.0 - point.x, point.y) if mirror else point
+            wing = _ball_progress_mm(frame(start), frame(up_the_wing), team)
+            middle = _ball_progress_mm(frame(start), frame(inward), team)
+            self.assertGreater(middle, wing, team)
+            self.assertGreater(wing, 0.0, team)
+
+    def test_long_advance_ranks_below_a_controlled_one(self) -> None:
+        """Q106 B: past 200 mm of travel an advance gives way to a controlled one."""
+        long_run = replace(
+            _outcome(Vector2(0.7, 0.5), progress_mm=116.0), ball_travel_mm=227.0
+        )
+        controlled = replace(
+            _outcome(Vector2(0.6, 0.5), progress_mm=74.0), ball_travel_mm=151.0
+        )
+        strong = replace(_ADVANCE, strength=1.0)
+        gentle = replace(_ADVANCE, strength=0.59)
+        self.assertLess(_rank_key(gentle, controlled), _rank_key(strong, long_run))
+        with patch("sim_ai_verify.PREFER_CONTROLLED_FLICKS", False):
+            self.assertLess(
+                _rank_key(strong, long_run), _rank_key(gentle, controlled)
+            )
+        long_pass = replace(_ADVANCE, action="pass")
+        self.assertEqual(
+            _rank_key(long_pass, long_run)[5], 0, "passes are exempt"
         )
 
     def test_dead_end_ranks_after_a_repeat(self) -> None:

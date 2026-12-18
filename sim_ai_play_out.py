@@ -71,6 +71,10 @@ DUMMY_PLAY_OUT_BEHIND_KEEPER = True
 # Q99: the dummy may stand in the frame beside the net, behind the goal
 # line within the goal-area width, not only inside the net.
 DUMMY_FRAME_SPOTS = True
+# Q75 A: the rod keeper may knock the ball out by sliding into it. The
+# expert's spec (Q104) calls that a foul; switching this off leaves every
+# play-out to the dummy goalkeeper.
+KEEPER_KNOCK_PLAY_OUT = False
 # The keeper's front face: a ball whose centre is nearer the goal line than
 # this is "behind the keeper" (Q99).
 KEEPER_FRONT_MM = GOALKEEPER_LINE_OFFSET_MM + GOALKEEPER_DEPTH_MM / 2.0
@@ -469,7 +473,9 @@ def plan_goalkeeper_play_out(
     the ball, dummy flicks are tried too (Q76 A) and the best legal one that
     keeps it is used. If nothing keeps the ball, the best legal knock is
     played (the keeper can reach the ball), else the best legal dummy flick.
-    The caller has already found that the team has no legal flick.
+    The caller has already found that the team has no legal flick. With
+    ``KEEPER_KNOCK_PLAY_OUT`` off (Q104), no knock is tried and only dummy
+    flicks are considered.
 
     Args:
         world: The settled world; it is not modified.
@@ -484,7 +490,10 @@ def plan_goalkeeper_play_out(
         return None
     budget = max_simulations
     knocks: list[tuple[PlayOutOutcome, PlayOutPlan]] = []
-    for plan in knock_plans(world, team):
+    knock_candidates = (
+        knock_plans(world, team) if KEEPER_KNOCK_PLAY_OUT else []
+    )
+    for plan in knock_candidates:
         if budget <= 0:
             break
         budget -= 1

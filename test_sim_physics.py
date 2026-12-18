@@ -1,6 +1,7 @@
 """Focused headless tests for the Subbuteo physics engine."""
 
 import unittest
+import unittest.mock
 from math import hypot
 from random import Random
 
@@ -892,6 +893,54 @@ class FastPairLoopTests(unittest.TestCase):
                     fast.step(1.0 / 60.0)
                     reference.step(1.0 / 60.0)
                     self.assertEqual(_state(fast), _state(reference), frame)
+
+
+class GoalLineHoldTests(unittest.TestCase):
+    """Q103: the goal line holds a ball past its limit, outside the mouth."""
+
+    def _ball_past_line(self, x_mm: float, y_mm: float) -> PhysicsWorld:
+        """Return a world with the ball at rest at a point in mm."""
+        world = _empty_world(
+            Vector2(x_mm / PITCH_LENGTH_MM, y_mm / PITCH_WIDTH_MM)
+        )
+        world.possession = HOME
+        return world
+
+    def test_ball_at_rest_past_the_line_is_put_back(self) -> None:
+        """Both goal lines, inside the goal-area span: back on the limit."""
+        for x_mm, limit_mm in ((8.0, BALL_RADIUS_MM),
+                               (1192.0, PITCH_LENGTH_MM - BALL_RADIUS_MM)):
+            world = self._ball_past_line(x_mm, 470.0)
+            with unittest.mock.patch("sim_physics.GOAL_LINE_HOLDS_BALL", True):
+                world.step(1.0 / 60.0)
+            self.assertAlmostEqual(
+                world.ball.position.x * PITCH_LENGTH_MM, limit_mm, places=6
+            )
+            self.assertEqual(world.ball.velocity.x, 0.0)
+            self.assertEqual(world.possession, HOME)
+
+    def test_ball_rolling_along_the_line_is_held_without_a_bounce(self) -> None:
+        """A ball moving along the line keeps its speed along the line."""
+        world = self._ball_past_line(9.0, 600.0)
+        world.ball.velocity = Vector2(0.0, 200.0)
+        with unittest.mock.patch("sim_physics.GOAL_LINE_HOLDS_BALL", True):
+            world.step(1.0 / 60.0)
+        self.assertAlmostEqual(
+            world.ball.position.x * PITCH_LENGTH_MM, BALL_RADIUS_MM, places=6
+        )
+        self.assertEqual(world.ball.velocity.x, 0.0)
+        self.assertGreater(world.ball.velocity.y, 0.0)
+
+    def test_goal_mouth_and_switched_off_are_unchanged(self) -> None:
+        """In the goal mouth, or with the setting off, the ball stays put."""
+        world = self._ball_past_line(8.0, 400.0)
+        with unittest.mock.patch("sim_physics.GOAL_LINE_HOLDS_BALL", True):
+            world.step(1.0 / 60.0)
+        self.assertAlmostEqual(world.ball.position.x * PITCH_LENGTH_MM, 8.0)
+        world = self._ball_past_line(8.0, 470.0)
+        with unittest.mock.patch("sim_physics.GOAL_LINE_HOLDS_BALL", False):
+            world.step(1.0 / 60.0)
+        self.assertAlmostEqual(world.ball.position.x * PITCH_LENGTH_MM, 8.0)
 
 
 if __name__ == "__main__":

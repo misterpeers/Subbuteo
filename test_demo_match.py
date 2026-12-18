@@ -297,8 +297,8 @@ class ReplayPlayerTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """Record seed 7 with 20-second halves (away scores) to full time."""
-        cls.recording = MatchRecording(7, MatchSettings(half_seconds=20.0))
+        """Record seed 4 with 20-second halves (away scores) to full time."""
+        cls.recording = MatchRecording(4, MatchSettings(half_seconds=20.0))
         cls.recording.record_all()
 
     def setUp(self) -> None:
@@ -402,7 +402,7 @@ class ReplayPlayerTests(unittest.TestCase):
         labels = replay_button_labels(self.player)
         self.assertEqual(tuple(labels), REPLAY_BUTTONS)
         self.assertEqual(labels["speed"], "SPEED 4X")
-        self.assertEqual(replay_side_text(self.player), "Replay seed 7")
+        self.assertEqual(replay_side_text(self.player), "Replay seed 4")
 
     def test_frames_carry_the_touch_indicator(self) -> None:
         """The kick-off taker has 3 touches left, then 2 after its flick."""

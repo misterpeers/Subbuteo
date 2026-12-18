@@ -26,6 +26,10 @@ NET_RESTITUTION = 0.3
 # goal-area width (inside the net, or in the frame beside it), not only
 # level with the goal mouth (``GOAL_WIDTH_MM / 2.0`` before Q99).
 DUMMY_BEHIND_LINE_HALF_WIDTH_MM = GOAL_AREA_WIDTH_MM / 2.0
+# Q103: the goal lines, outside the goal mouth, always hold the ball's
+# centre on its limit (as the touchlines do), not only while the ball moves
+# toward the line. Kept 2026-12-18 (Q103 B, measured on 120 seeds).
+GOAL_LINE_HOLDS_BALL = True
 MAX_FLICK_SPEED_MM_S = 1200.0
 MAX_DRAG_MM = 300.0
 MIN_FLICK_DRAG_MM = 4.0
@@ -1188,6 +1192,16 @@ class PhysicsWorld:
                 self._reflect_velocity(ball, "x", WALL_RESTITUTION)
                 if goal_kick_contact:
                     self._transfer_possession()
+
+        # Q103: outside the goal mouth, hold the ball's centre on its limit
+        # whichever way it moves, as the touchlines do. A push from a piece
+        # or the keeper could otherwise leave it past the line. Only the
+        # position is corrected: no rebound and no goal-line contact.
+        if GOAL_LINE_HOLDS_BALL and self.ball_in_net is None and not in_goal_mouth:
+            if ball.position.x < radius_x:
+                ball.position = Vector2(radius_x, ball.position.y)
+            elif ball.position.x > 1.0 - radius_x:
+                ball.position = Vector2(1.0 - radius_x, ball.position.y)
 
     def _handle_goal_line(self, goal_side: str) -> None:
         """Score an eligible shot or stop an ineligible attempt in the net.
