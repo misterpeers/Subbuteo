@@ -387,7 +387,15 @@ match for both teams, with the line defence as the default.
   further up the pitch, so a flick that brings the ball in from the wing
   counts as much as one straight up it, or more. Progress beyond the
   limit earns nothing extra, and power is never used merely to maximize
-  distance. The 100 mm and 200 mm figures are provisional, to be tuned in
+  distance. **No slow siege:** getting the ball nearer than **150 mm**
+  to the centre of the goal mouth counts as no extra progress, so the
+  attack does not inch the ball to the goal line and walk it in.
+  Instead, inside the shooting area, among equally safe and controlled
+  flicks, prefer the one that leaves **more open goal** from where the
+  ball stops: the angle of the goal mouth, as seen from the ball, that no
+  piece or goalkeeper blocks (a ball within 60 mm of the goal line counts
+  none). This comes before progress. The 100 mm, 150 mm and 200 mm
+  figures are provisional, to be tuned in
   testing; possession-based and counter-attacking styles that change it
   are a later per-team option.
 - After the third consecutive flick, the ball must touch another friendly
@@ -921,7 +929,19 @@ turn controller.
   close range (Q106; `PROGRESS_TOWARD_GOAL_EVERYWHERE` and
   `PREFER_CONTROLLED_FLICKS`): over 120 seeded matches, a tenth more shots
   and a sixth fewer attacks entering the shooting area out wide, with
-  scoring about the same (91 to 94 goals). The "exposed" test uses the
+  scoring about the same (91 to 94 goals). On 2026-12-20 the "slow siege"
+  was stopped (Q109): with every shot blocked, the attack used to inch
+  the ball toward the goal mouth and walk it in, so a fifth of goals
+  began under 100 mm from the goal line. Progress now counts only until
+  the ball is 150 mm from the goal-mouth centre (`STOP_THE_SLOW_SIEGE`),
+  and inside the shooting area a flick that leaves more open goal from
+  the ball ranks before progress (`PREFER_SHOOTING_ANGLE`: 25 rays across
+  the goal mouth, each blocked by any piece or keeper in the way, the
+  open part counted as an angle in 3-degree steps, none within 60 mm of
+  the goal line). Over 120 seeded matches: goals beginning under 100 mm
+  out 19 to 15 (inside the goal area 12 to 10), all goals 94 to 87,
+  fewer stuck attacks (141 to 131) and missed flicks (154 to 142). The
+  "exposed" test uses the
   block-flick strength cap. The planner sees every opposing field piece as a
   circle of its real size, so it does not propose shots, passes or advances
   through them, and the opposing goalkeeper as its rectangle. Shots are aimed at several points across the
@@ -941,6 +961,18 @@ turn controller.
   scoring and three-touch runs unchanged and made decisions about 60%
   slower, so it is off; kept as a named setting for a later
   intelligence trait.
+- **Chance-based shooting (built, switched off):** with the ball in the
+  shooting area and no shot that scores with perfect aim, up to three
+  shots (planned with and without the keeper as an obstacle) are each
+  simulated eight times with flick errors drawn as for a real flick,
+  from a generator seeded from the board; a shot with a chance of 50%
+  or more ranks like a goal, one of 25% to 50% beats a flick on the
+  piece's last touch and fallback flicks but not a safe move on touches
+  1 and 2 (`CHANCE_BASED_SHOOTING`, Q107, Q108). Measured over 120
+  matches on 2026-12-20: a quarter more shots and about a fifth more
+  goals (94 to 112), but the extra goals came from close in (under
+  100 mm out, 19 to 33), so it is off; kept as a named setting for later
+  traits (intelligence, risk, composure).
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
   copy of the world through the normal physics. Flicks that miss the ball,
   strike another piece before the ball, touch an opposing piece, lose
@@ -1099,25 +1131,25 @@ turn controller.
 - **Scenario harness:** Seeded random attacking scenarios run headlessly to
   report goal rate, flicks per goal, outcome counts, decision statistics and
   reproducible failing seeds. Reference result, 100 seeds with three pieces:
-  100% goal rate (5.6 flicks per goal)
+  100% goal rate (5.5 flicks per goal)
   with verification, against 23% without it. With four pieces, as in a
   5-a-side team: 100% (5.6 flicks per goal). For testing only, the harness
   can add static opposing pieces between the ball and the goal; with two
-  of them the goal rate stays at 100% (5.8 flicks per goal with three
+  of them the goal rate stays at 100% (5.7 flicks per goal with three
   pieces, 5.6 with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 85% goals with three attackers
-  against two defenders, 92% with four against two, and 83% with four
-  against four (about 9.3 to 10.1 flicks per goal); failed attacks end
+  that block-flick (and close in): 80% goals with three attackers
+  against two defenders, 91% with four against two, and 82% with four
+  against four (about 9.5 to 10.7 flicks per goal); failed attacks end
   about equally with the attacker stuck or with the ball hitting a
   defender. (These runs have no goalkeeper, and a field piece does not
   block the shot line inside the goal area, so a ball worked that deep
   is left open; with the goalkeeper the rate is far lower.) An option
-  adds the opposing goalkeeper (off by default): 99% with three pieces
+  adds the opposing goalkeeper (off by default): 100% with three pieces
   and 100% with four (it stays central, as with no defenders there is
-  no response window), and 27% with four against four defenders and the
-  goalkeeper (9.7 flicks per goal), with 36 attacks ending in a save
-  and 24 stuck.
+  no response window), and 33% with four against four defenders and the
+  goalkeeper (11.1 flicks per goal), with 17 attacks ending in a save
+  and 25 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
   unless asked for flick accuracy (`--variation`). These per-attack
@@ -1170,12 +1202,16 @@ turn controller.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
   matches from seed 0 with 2-minute halves (4 minutes each): 6 goals
-  (0 to 3 a match, no own goal), about 4.5 per 30 minutes; 115 attacks,
-  ending blocked by a defender 30% of the time, time up 17%, a missed
-  flick 15%, a save 10%, a foul 10%, stuck 7%, a goal-line transfer 6%
-  and a goal 5%; six goalkeeper play-outs (all dummy flicks); no short
-  kick-off and one illegal block-flick. Seeds 0 to 19 gave 13 goals,
-  about 4.9 per 30 minutes; ten short matches are only a rough guide.
+  (0 to 2 a match, no own goal), about 4.5 per 30 minutes; 106 attacks,
+  ending blocked by a defender 27% of the time, time up 19%, a missed
+  flick 17%, a foul 11%, a save 8%, stuck 8%, a goal 6% and a goal-line
+  transfer 4%; four goalkeeper play-outs (all dummy flicks); no short
+  kick-off and two illegal block-flicks. Seeds 0 to 19 gave 16 goals,
+  about 6.0 per 30 minutes; ten short matches are only a rough guide.
+  Over 120 matches (seeds 0 to 119), stopping the slow siege near goal
+  (Q109, 2026-12-20) took goals beginning under 100 mm from the goal
+  line from 19 to 15 and all goals from 94 to 87, with fewer stuck
+  attacks (141 to 131).
   Over 120 matches (seeds 0 to 119), measuring progress toward the goal
   mouth and preferring controlled flicks (Q106) gave a tenth more shots
   (256 to 282) and a sixth fewer attacks entering the shooting area out
@@ -1284,9 +1320,12 @@ turn controller.
   decision time was cut by about 40% without changing any result (over
   60 harness matches: on average about 0.14 s a decision, the longest
   about 1.5 s; it was 0.24 s and 3.6 s); cuts that would change play wait
-  for the 11-a-side step. Tuning continues: shooting at a likely save
-  (chance-based shooting, decided and to be measured) and stuck attacks
-  after lone runs. Illegal block-flicks (about 1 match in 10, all from
+  for the 11-a-side step. Shooting at a likely save (chance-based
+  shooting) was built and measured on 2026-12-20 and left off, and the
+  slow siege near goal was stopped the same day (see "Attacking AI").
+  Tuning continues: stuck attacks after lone runs, and tap-ins after a
+  defending team's fallback flick at its own goal hits an attacker.
+  Illegal block-flicks (about 1 match in 10, all from
   flick error) are accepted; the ball squeezed behind the goalkeeper
   and the attacks that looped along a goal line were resolved on
   2026-12-18 (the goal-line hold and the dummy goalkeeper playing out

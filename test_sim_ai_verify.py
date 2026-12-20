@@ -1,5 +1,6 @@
 """Focused tests for headless what-if flick simulation."""
 
+import math
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
@@ -643,6 +644,80 @@ class RankingTests(unittest.TestCase):
             middle = _ball_progress_mm(frame(start), frame(inward), team)
             self.assertGreater(middle, wing, team)
             self.assertGreater(wing, 0.0, team)
+
+    def test_slow_siege_floor(self) -> None:
+        """Q109 A: nearer than the floor to the goal mouth gains nothing."""
+        def at(mm_out: float) -> Vector2:
+            return Vector2((1200.0 - mm_out) / 1200.0, 0.5)
+
+        def mirrored(point: Vector2) -> Vector2:
+            return Vector2(1.0 - point.x, point.y)
+
+        floor = sim_ai_verify.SLOW_SIEGE_FLOOR_MM
+        with patch.object(sim_ai_verify, "STOP_THE_SLOW_SIEGE", True):
+            for team, frame in ((HOME, lambda p: p), (AWAY, mirrored)):
+                inside = _ball_progress_mm(frame(at(140.0)), frame(at(40.0)), team)
+                across = _ball_progress_mm(frame(at(300.0)), frame(at(100.0)), team)
+                self.assertAlmostEqual(inside, 0.0, msg=team)
+                self.assertAlmostEqual(across, 300.0 - floor, msg=team)
+        with patch.object(sim_ai_verify, "STOP_THE_SLOW_SIEGE", False):
+            self.assertAlmostEqual(_ball_progress_mm(at(140.0), at(40.0), HOME), 100.0)
+
+    def test_open_goal_counts_what_the_keeper_and_pieces_leave(self) -> None:
+        """Q109 B: an empty goal is fully open; the keeper and a blocker cut it."""
+        ball = Vector2(1.0 - 150.0 / 1200.0, 0.5)
+        half_span = 60.0 - BALL_RADIUS_MM
+        span = math.degrees(2.0 * math.atan(half_span / 150.0))
+
+        empty = _world([], ball)
+        keeper = _world([goalkeeper_body(AWAY)], ball)
+        walled = _world(
+            [goalkeeper_body(AWAY), _piece("away-1", AWAY, Vector2(1.0 - 75.0 / 1200.0, 0.5))],
+            ball,
+        )
+
+        open_empty = sim_ai_verify.open_goal_deg(empty, HOME)
+        open_keeper = sim_ai_verify.open_goal_deg(keeper, HOME)
+        open_walled = sim_ai_verify.open_goal_deg(walled, HOME)
+
+        self.assertAlmostEqual(open_empty, span)
+        self.assertLess(open_keeper, open_empty)
+        self.assertGreater(open_keeper, 0.0)
+        self.assertLess(open_walled, open_keeper)
+        mirrored = _world([goalkeeper_body(HOME)], Vector2(150.0 / 1200.0, 0.5))
+        self.assertAlmostEqual(sim_ai_verify.open_goal_deg(mirrored, AWAY), open_keeper)
+
+    def test_open_goal_counts_nothing_in_the_goal_area_depth(self) -> None:
+        """Q109 B: on the goal line beside the post the open angle is zero."""
+        beside_post = _world([goalkeeper_body(AWAY)], Vector2(1.0 - 20.0 / 1200.0, 0.6))
+        far_out = _world([goalkeeper_body(AWAY)], Vector2(1.0 - 250.0 / 1200.0, 0.6))
+        wide = _world([goalkeeper_body(AWAY)], Vector2(1.0 - 150.0 / 1200.0, 0.8))
+        centred = _world([goalkeeper_body(AWAY)], Vector2(1.0 - 150.0 / 1200.0, 0.5))
+
+        self.assertEqual(sim_ai_verify.open_goal_deg(beside_post, HOME), 0.0)
+        self.assertGreater(sim_ai_verify.open_goal_deg(far_out, HOME), 0.0)
+        self.assertLess(
+            sim_ai_verify.open_goal_deg(wide, HOME),
+            sim_ai_verify.open_goal_deg(centred, HOME),
+        )
+
+    def test_more_open_goal_ranks_first(self) -> None:
+        """Q109 B: with the setting on, more open goal beats more progress."""
+        wide_open = replace(
+            _outcome(Vector2(0.9, 0.5), progress_mm=30.0), open_goal_deg=60.0
+        )
+        closer = replace(
+            _outcome(Vector2(0.95, 0.5), progress_mm=90.0), open_goal_deg=10.0
+        )
+        with patch.object(sim_ai_verify, "PREFER_SHOOTING_ANGLE", True):
+            self.assertLess(_rank_key(_ADVANCE, wide_open), _rank_key(_ADVANCE, closer))
+        with patch.object(sim_ai_verify, "PREFER_SHOOTING_ANGLE", False):
+            self.assertGreater(_rank_key(_ADVANCE, wide_open), _rank_key(_ADVANCE, closer))
+        self.assertTrue(sim_ai_verify.PREFER_SHOOTING_ANGLE)
+
+    def test_slow_siege_floor_on_for_equal_players(self) -> None:
+        """Kept on 2026-12-20 (Q109 A)."""
+        self.assertTrue(sim_ai_verify.STOP_THE_SLOW_SIEGE)
 
     def test_long_advance_ranks_below_a_controlled_one(self) -> None:
         """Q106 B: past 200 mm of travel an advance gives way to a controlled one."""
@@ -1968,6 +2043,113 @@ class StrongShotTests(unittest.TestCase):
     def test_on_for_equal_players(self) -> None:
         """Kept on 2026-12-16 (Q97 A)."""
         self.assertTrue(sim_ai_verify.PREFER_STRONG_SHOTS)
+
+
+class ChanceShotTests(unittest.TestCase):
+    """Q107 A, Q108 B: shots judged by their chance of scoring."""
+
+    @staticmethod
+    def _likely_save_board() -> PhysicsWorld:
+        """Return a board whose best shot scores about three times in eight."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.726, 0.68)),
+                _piece("away-1", AWAY, Vector2(0.835, 0.599)),
+                goalkeeper_body(AWAY, y=0.536),
+            ],
+            Vector2(0.784, 0.669),
+        )
+        world.possession = HOME
+        return world
+
+    @staticmethod
+    def _good_chance_board() -> PhysicsWorld:
+        """Return a board whose best shot scores at least half the time."""
+        world = _world(
+            [
+                _piece("home-1", HOME, Vector2(0.84, 0.507)),
+                _piece("away-1", AWAY, Vector2(0.955, 0.526)),
+                goalkeeper_body(AWAY, y=0.491),
+            ],
+            Vector2(0.907, 0.496),
+        )
+        world.possession = HOME
+        return world
+
+    def test_off_until_measured(self) -> None:
+        """Built off; switched on only if the measurement is kept."""
+        self.assertFalse(sim_ai_verify.CHANCE_BASED_SHOOTING)
+
+    def test_estimate_repeats_and_leaves_the_board_alone(self) -> None:
+        """The same board gives the same chance, and nothing moves."""
+        world = self._likely_save_board()
+        ball = world.ball.position
+
+        first, simulated = sim_ai_verify._plan_chance_shot(world, HOME, {}, None, [])
+        second, _ = sim_ai_verify._plan_chance_shot(world, HOME, {}, None, [])
+
+        assert first is not None and second is not None
+        self.assertFalse(first.outcome.goal)
+        self.assertEqual(first.chance, second.chance)
+        self.assertEqual(first.plan, second.plan)
+        self.assertGreaterEqual(first.chance, sim_ai_verify.CHANCE_SHOT_MIN_CHANCE)
+        self.assertLess(first.chance, sim_ai_verify.CHANCE_SHOT_SURE_CHANCE)
+        self.assertLessEqual(
+            simulated,
+            sim_ai_verify.CHANCE_SHOT_AIMS
+            * (len(sim_ai_verify.SHOT_STRENGTH_FACTORS) + 1
+               + sim_ai_verify.CHANCE_SHOT_SAMPLES),
+        )
+        self.assertEqual(world.ball.position, ball)
+
+    def test_good_chance_ranks_like_a_goal(self) -> None:
+        """A chance of a half or more is shot, where today it is not."""
+        world = self._good_chance_board()
+
+        off = plan_verified_team_flick(world, HOME, {}, chance_shots=False)
+        on = plan_verified_team_flick(world, HOME, {}, chance_shots=True)
+
+        assert off is not None and on is not None
+        self.assertNotEqual(off.plan.action, "shot")
+        self.assertEqual(on.plan.action, "shot")
+        assert on.chance is not None
+        self.assertGreaterEqual(on.chance, sim_ai_verify.CHANCE_SHOT_SURE_CHANCE)
+
+    def test_safe_move_on_an_early_touch_beats_a_likely_save(self) -> None:
+        """On touch 1 the safe advance is kept over a 25-50% shot."""
+        world = self._likely_save_board()
+
+        off = plan_verified_team_flick(world, HOME, {}, chance_shots=False)
+        on = plan_verified_team_flick(world, HOME, {}, chance_shots=True)
+
+        assert off is not None and on is not None
+        self.assertEqual(on.plan, off.plan)
+        self.assertIsNone(on.chance)
+
+    def test_last_touch_takes_the_likely_save(self) -> None:
+        """On the piece's last touch the 25-50% shot is taken."""
+        world = self._likely_save_board()
+
+        on = plan_verified_team_flick(world, HOME, {"home-1": 2}, chance_shots=True)
+
+        assert on is not None
+        self.assertEqual(on.plan.action, "shot")
+        assert on.chance is not None
+        self.assertGreaterEqual(on.chance, sim_ai_verify.CHANCE_SHOT_MIN_CHANCE)
+        self.assertLess(on.chance, sim_ai_verify.CHANCE_SHOT_SURE_CHANCE)
+
+    def test_no_estimate_outside_the_shooting_area(self) -> None:
+        """With the ball outside the shooting area no shot is estimated."""
+        world = _world(
+            [_piece("home-1", HOME, Vector2(0.55, 0.5)), goalkeeper_body(AWAY)],
+            Vector2(0.6, 0.5),
+        )
+        world.possession = HOME
+
+        with patch.object(sim_ai_verify, "_plan_chance_shot") as estimate:
+            plan_verified_team_flick(world, HOME, {}, chance_shots=True)
+
+        estimate.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -128,9 +128,11 @@ you. The last column says what is waiting on each one.
 | Q102 | The dummy play-out behind the keeper, measured: keep it? | Answered: A, kept 2026-12-17 (confirmed on 120 seeds) | Nothing |
 | Q103 | Candidate 6 traced: illegal block-flicks and the ball squeezed past the goal line | Answered: B; wall fix kept 2026-12-18 (confirmed on 120 seeds) | Nothing |
 | Q104 | The expert's goalkeeper spec: what to adopt (knock, dummy swap, walls) | Answered: C, walls kept; knock removed 2026-12-18 | Full swap later |
-| Q105 | Stuck attacks after lone runs: what to do (candidate 6, last item) | Answered: C, to confirm after Q106 and Q107 | Q106, Q107 |
+| Q105 | Stuck attacks after lone runs: what to do (candidate 6, last item) | Answered: C, to confirm (Q106 and Q107 now done) | Your confirmation |
 | Q106 | Your replay notes: hard flicks, play drifting to the corners, a "miss" in the shooting area | Answered: C; A + B kept 2026-12-18 | Q95, Q105 |
-| Q107 | Shoot more: take shots the keeper may save (Q64 C brought forward?) | Answered: A, after Q106 | Tuning |
+| Q107 | Shoot more: take shots the keeper may save (Q64 C brought forward?) | Answered: A; built and measured 2026-12-20, not kept (Q108) | Nothing |
+| Q108 | Chance-based shooting (Q107 A): where a likely-save shot ranks, and the figures to measure | Answered: B built and measured; not kept (C), code stays off | Traits (T1, T2, T8) |
+| Q109 | Goals from around the 6-yard box (dull to watch) | Answered: A + refined B kept 2026-12-20 | Nothing (tap-ins after a mistake left for later) |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q95 (from your 2026-12-15 notes),
@@ -4699,6 +4701,375 @@ if A is too slow.
 
 **Your response (given in the session on 2026-12-18):** Agreed: A, measured
 after Q106.
+
+### Q108 — Chance-based shooting: design to agree before building (Q107 A, 2026-12-20)
+
+How shots work today: shots are planned with the opposing keeper as an
+obstacle, so the planner aims round it. Each shot (and its stronger
+versions, Q97) is simulated with perfect aim. A shot that scores is
+played. A shot that hits the keeper is rejected, because a save loses
+the ball.
+
+Proposed, behind one named setting (`CHANCE_BASED_SHOOTING`, off until
+measured):
+
+1. **When:** only with the ball strictly inside the shooting area, not
+   at a kick-off, and only when no shot scores with perfect aim.
+2. **Which shots:** the planner's shots, planned **with and without**
+   the keeper as an obstacle (as the last resort already does), with
+   their stronger versions. Up to **3** shot aims per decision are
+   tested, strongest first. Shots that miss the ball, foul or are own
+   goals are skipped as today.
+3. **The chance:** each tested shot is simulated **8** times with flick
+   errors drawn exactly as a real flick's would be (1.5 degrees and 4.5%,
+   with the smaller aim error close to the ball). The draws come from a
+   generator local to the decision and seeded from the board, so the
+   match's own flick draws and seeded results stay repeatable. The
+   chance is the share of the 8 that score.
+4. **Usable:** a shot with a chance of at least **25%** (2 of 8) becomes
+   a usable flick, even though it may be saved. Among usable shots, the
+   best chance wins, then the stronger shot.
+5. **Cost:** at most 24 extra simulations, only in those decisions (an
+   estimated 0.1 to 0.2 s more in each).
+
+The open choice is **where a usable shot ranks** against the team's
+other flicks (a shot with a perfect-aim goal stays first in every case):
+
+- **A. Above every flick but a sure goal.** Always take a good-chance
+  shot. Shoots the most, and gives up the ball whenever the keeper
+  saves.
+- **B. By chance.** A chance of **50% or more** ranks like a goal. A
+  chance of 25% to 50% ranks above flicks that use up the piece's
+  last touch (setup passes and advances on touch 3), fallback
+  (exploratory) flicks, step backs and dead ends, but below a safe
+  move on touches 1 and 2, so the attack can still work the ball
+  closer first.
+- **C. Last touch only.** A usable shot is taken only when the piece is
+  on its last touch, or when nothing but fallback flicks is left. This
+  is the narrowest change (close to Q107 B).
+
+Measured as before: seeds 0 to 59 against today's code (goals, shots,
+saves, stuck attacks, missed flicks, where shots come from, decision
+time), then confirmed on seeds 60 to 119, before anything is kept.
+
+Suggested: **B**, with the figures as written (3 aims, 8 samples, 25%
+and 50%). It shoots when the chance is good and keeps the attack's
+build-up when it is not. The figures are natural trait settings later
+(T1 intelligence, T2 risk, T8 composure).
+
+**Your response (given in the session on 2026-12-20):** Agree B; build it
+and measure on 60 seeds.
+
+> **AI note (2026-12-20, built and measured):** built behind
+> `CHANCE_BASED_SHOOTING` in `sim_ai_verify.py` (off), with
+> `CHANCE_SHOT_AIMS` = 3, `CHANCE_SHOT_SAMPLES` = 8,
+> `CHANCE_SHOT_MIN_CHANCE` = 0.25 and `CHANCE_SHOT_SURE_CHANCE` = 0.5.
+> 60 seeded matches each (seeds 0 to 59, line defence, 2-minute halves),
+> today's code against the setting on, run side by side:
+>
+> | | Today | Chance-based shooting |
+> |---|---|---|
+> | Goals (own goals) | 44 (0) | 45 (0) |
+> | Shots (planned) | 131 (105) | 167 (155) |
+> | Shots in front of the mouth / from wide | 52 / 16 | 58 / 21 |
+> | Saves | 56 | 66 |
+> | Blocked by a defender | 175 | 193 |
+> | Stuck attacks | 65 | 57 |
+> | Missed flicks | 80 | 81 |
+> | Last-resort flicks | 168 | 162 |
+> | Attacks | 637 | 661 |
+> | Attacker decision mean / p95 | 174 / 509 ms | 190 / 563 ms |
+>
+> - **More shots, not more goals.** Shots rise by a quarter and saves by
+>   a sixth; goals are unchanged. 25 of 60 scores changed.
+> - **Most of the new shots are not saveable ones.** The chance step ran
+>   in 991 decisions. In 42 of them a shot planned *without* the keeper
+>   as an obstacle scores with perfect aim: the usual planner never
+>   offered it, because it treats the keeper's rectangle as blocking the
+>   lane. Only 14 shots were taken on an estimated chance (6 at 25%, 2 at
+>   37.5%, 2 at 50%, 3 at 62.5%, 1 at 75%). In 749 decisions no legal
+>   shot existed at all, and in 148 the best had no chance in 8 tries.
+>   So shots are limited mostly by whether a piece can reach a shooting
+>   line, not by the keeper.
+> - A change of this size on 60 short matches can still be chance (Q83).
+
+**Options:** A. confirm on seeds 60 to 119, then decide; B. keep it now;
+C. keep only the keeper-free planning of sure shots (the 42), without the
+chance estimate; D. do not keep it. Suggested: **A**. It makes the game
+livelier (more shots and saves, fewer stuck attacks) without weakening
+anything, but the goal figure needs the second set.
+
+**Your response (given in the session on 2026-12-20):** A, and draw the
+goal heat map with it on, to see whether it cuts the goals from around
+the 6-yard box, which are not very entertaining to watch.
+
+> **AI note (2026-12-20, confirmed on seeds 60 to 119):**
+>
+> | | Seeds 60 to 119: today | On | All 120: today | On |
+> |---|---|---|---|---|
+> | Goals (own goals) | 50 (1) | 67 (1) | 94 (1) | 112 (1) |
+> | Goals per 30 minutes | 6.2 | 8.4 | 5.9 | 7.0 |
+> | Saves | 59 | 57 | 115 | 123 |
+> | Stuck attacks | 76 | 64 | 141 | 121 |
+> | Blocked by a defender | 165 | 174 | 340 | 367 |
+> | Missed flicks | 74 | 80 | 154 | 161 |
+> | Attacker decision mean | 241 ms | 255 ms | | |
+>
+> 26 of these 60 scores changed. Over 120 seeds the attack scores about
+> a fifth more, with fewer stuck attacks; the rise is mostly on these
+> seeds (17 more goals; 1 more on seeds 0 to 59).
+>
+> **Goal heat maps** (scratch `heatmap_goals_today.png` and
+> `heatmap_goals_chance.png` in
+> `C:\Users\peers\AppData\Local\Temp\claude\s\624424543561\scratchpad`;
+> where the ball was when the scoring flick began, own goals left out):
+>
+> | Where the scoring flick began | Today (93) | On (111) |
+> |---|---|---|
+> | Inside the goal area (6-yard box) | 12 (12%) | 16 (14%) |
+> | Under 100 mm from the goal line | 19 (20%) | 33 (29%) |
+> | 100 to 200 mm | 31 (33%) | 33 (29%) |
+> | 200 to 280 mm (near the shooting line) | 43 (46%) | 45 (40%) |
+> | Within 60 mm of the centre line | 48 (51%) | 46 (41%) |
+>
+> **It does not cut the goals from around the 6-yard box; it adds some.**
+> Nearly all the extra goals are from under 100 mm, mostly beside the
+> posts: shots the keeper may save, taken from close in, where the flick
+> error squeezes the ball past it. Goals from near the shooting line are
+> unchanged.
+
+**Options now:** A. keep it (more goals and shots, fewer stuck attacks,
+but more close-in goals); B. keep only the keeper-free planning of sure
+shots; C. do not keep it, and look at the close-in goals as their own
+question (Q109). Suggested: **C, then Q109**: you want fewer
+goal-mouth goals, and chance shooting adds them.
+
+**Your response (given in the session on 2026-12-20):** Leave chance
+shooting off and trace the 6-yard box goals.
+
+> **AI note (2026-12-20):** Recorded: C. Not kept; the code stays in
+> `sim_ai_verify.py` with `CHANCE_BASED_SHOOTING = False`, a named
+> setting for later traits (T1, T2, T8). Q109 traced next.
+
+### Q109 — Goals from around the 6-yard box (your note, 2026-12-20)
+
+You find goals from around the goal area dull to watch. With today's
+code a fifth of goals start under 100 mm from the goal line (19 of 93
+over 120 seeds), 12 of them inside the goal area, mostly beside the
+posts. Before choosing a change, suggested: **trace them first** (what
+the play looks like before them: a ball worked along the goal line, a
+rebound, a keeper beaten at the near post, a pass across the mouth),
+with seeds to watch, then propose options. Watch now: seed 6 at 03:41
+(Home, from about 20 mm out) and seed 18 at 03:57 (Away, about 20 mm
+out).
+
+**Your response (given in the session on 2026-12-20):** Trace the 6-yard
+box goals.
+
+> **AI note (2026-12-20, traced):** every goal over seeds 0 to 119
+> (today's code) whose scoring flick began under 100 mm from the goal
+> line: 19, plus 1 own goal. Scratch `trace_close_goals.py`, output
+> `close_goals.txt` in
+> `C:\Users\peers\AppData\Local\Temp\claude\s\624424543561\scratchpad`.
+>
+> - **12 of 19 are a slow siege.** The attack spends 12 to 58 seconds
+>   within about 250 mm of goal. After each flick a defending piece
+>   blocks the shot line again, about 50 mm from the ball, and the
+>   keeper covers the rest, so no shot scores in the AI's simulation.
+>   The attacker therefore keeps making small advances (many of them
+>   exploratory or last-resort flicks) that bring the ball nearer the
+>   goal mouth. The ball crawls toward the goal line, often along it
+>   beside the post, until a flick finally gets it past the keeper.
+>   **Eight of the 12 go in from an "advance", not a shot:** the ball is
+>   walked in. Seeds 2, 6 (both goals), 18, 31, 50, 59 (03:26), 68, 86
+>   (both goals), 104, 105.
+> - **4 are a quick tap-in after a mistake by the defending team at its
+>   own goal:** its last-resort or exploratory flick from its own goal
+>   area hits an attacker or a teammate, and the attacker scores within
+>   3 seconds. Seeds 53, 54, 79, 116.
+> - **3 are other:** a shot from 278 mm that came back to the attacker,
+>   then a second shot (seed 8); a hard run down the wing (seeds 16 and
+>   59 at 01:30).
+>
+> **Why the siege:** inside the shooting area the attacker's flicks are
+> ranked by progress toward the centre of the goal mouth (Q106 A, and
+> inside the area since step 2.4). With every shot blocked, getting
+> nearer is the best thing on offer, so it crawls in. Nothing rewards
+> making a shooting chance (an open angle) from where the ball is.
+>
+> **Seeds to watch** (default settings): seed 18 from 03:19 to 03:57;
+> seed 31 from 02:07 to 03:05 (nearly a minute); seed 50 from 00:36 to
+> 00:57 (worked along the goal line beside the post); seed 54 at 03:56
+> and seed 116 at 00:52 (tap-ins after a mistake).
+
+**Options** (each one named setting, measured on 120 seeds against
+today's code with the heat map, judged by the share of goals from
+under 100 mm, total goals, shots and saves; the attacker is not
+weakened):
+
+- **A. Stop rewarding the crawl:** inside the shooting area, progress
+  counts only until the ball is about 150 mm from the goal line;
+  nearer gains nothing extra. The attack then prefers passes, setups
+  and recycling over inching in. Cheap.
+- **B. Reward a shooting chance:** inside the shooting area, rank flicks
+  by how much open goal (the part of the mouth not covered by the
+  keeper or a defender) the next piece would see from the ball, not by
+  nearness. Builds toward a shot; more work and slower decisions.
+- **C. Both**, A first.
+- **D. Leave it.** The tap-ins after a mistake (4 of 19) are a separate
+  matter and are left for now either way.
+
+Suggested: **measure A first**, and B only if A does not cut the
+close-in goals.
+
+**Your response (given in the session on 2026-12-20):** Slow siege is the
+perfect name for this behaviour. Go for A.
+
+> **AI note (2026-12-20):** Built behind `STOP_THE_SLOW_SIEGE` in
+> `sim_ai_verify.py` (off), with `SLOW_SIEGE_FLOOR_MM` = 150 (measured
+> from the centre of the goal mouth). Being measured on 120 seeds.
+
+> **AI note (2026-12-20, measured on 120 seeds):** today's code against
+> the setting on (seeds 0 to 119, harness settings; baselines from this
+> session). Heat maps on one colour scale: scratch
+> `heatmap_goals_today.png` and `heatmap_goals_siege.png`.
+>
+> | | Today | Slow siege stopped |
+> |---|---|---|
+> | Goals (own goals) | 94 (1) | 81 (1) |
+> | Goals per 30 minutes | 5.9 | 5.1 |
+> | Goals from under 100 mm | 19 (20%) | 12 (14%) |
+> | Goals from inside the goal area | 12 | 7 |
+> | Goals from 100 to 200 mm | 31 | 31 |
+> | Goals from 200 to 280 mm | 43 | 37 |
+> | Saves | 115 | 99 |
+> | Stuck attacks | 141 | 138 |
+> | Missed flicks | 154 | 168 |
+> | Goal-line transfers | 69 | 74 |
+> | Attacks | 1,286 | 1,258 |
+>
+> - **The close-in goals fall by a third** (19 to 12; goal area 12 to 7).
+>   Goals from 100 to 200 mm hold up.
+> - **They are not replaced:** total goals fall by about an eighth, and
+>   saves fall too, so fewer shots reach the keeper. Without the crawl,
+>   the attack has no better way through a blocked shot line yet.
+> - 41 of 120 scores changed. Seeds 0 to 59: 44 to 35 goals; seeds 60
+>   to 119: 50 to 46. (Corrected the same day: the first heat map of
+>   this run also logged two balls that went in after time was up,
+>   which do not count; the figures above are the corrected ones.)
+> - The trial matches cannot be watched in the replay viewer (it plays
+>   the code as it is, with the setting off).
+
+**Options now:**
+
+- **A. Keep it.** Fewer walked-in goals, about an eighth fewer goals
+  overall (5.1 per 30 minutes, inside the 2 to 8 guide).
+- **B. Keep it, and build Q109 B on top:** inside the shooting area,
+  prefer flicks that open up a shooting angle (more open goal visible
+  from the ball), so the attack builds toward a shot instead of
+  crawling. This aims to win back the lost goals as shots. Measured on
+  120 seeds before keeping.
+- **C. Do not keep it.**
+
+Suggested: **B**. A alone removes dull goals but weakens the attack a
+little (your Q77 principle); B tries to replace them with shots.
+
+**Your response (given in the session on 2026-12-20):** Build the
+shooting-angle preference on top and measure it.
+
+> **AI note (2026-12-20, A + B measured on 120 seeds):** built behind
+> `PREFER_SHOOTING_ANGLE` (off): after a flick that leaves the ball in
+> the shooting area, rays from the ball to 25 points across the goal
+> mouth count how much of it is open past the keeper and every piece;
+> more open goal ranks after the safety keys and before progress.
+> Heat map: scratch `heatmap_goals_angle.png`.
+>
+> | | Today | A (siege stopped) | A + B (plus shooting angle) |
+> |---|---|---|---|
+> | Goals (own goals) | 94 (1) | 81 (1) | 85 (0) |
+> | Goals from under 100 mm | 19 | 12 | 15 |
+> | Goals from inside the goal area | 12 | 7 | 13 |
+> | Goals from 100 to 200 mm | 31 | 31 | 31 |
+> | Goals from 200 to 280 mm | 43 | 37 | 39 |
+> | Saves | 115 | 99 | 90 |
+> | Blocked by a defender | 340 | 334 | 362 |
+> | Stuck attacks | 141 | 138 | 148 |
+> | Goal-line transfers | 69 | 74 | 59 |
+>
+> - **B brings the goal-area goals back** (7 to 13). The open-goal count
+>   is highest with the ball on the goal line beside the mouth: from
+>   there the rays to the mouth run along the line, past the keeper. So
+>   B rewards walking the ball to the line, the thing A stopped.
+> - It wins back only 4 goals, and saves fall further (99 to 90).
+> - 71 of 120 scores changed against today's code.
+
+**Options now:**
+
+- **A. Keep A alone** (no B): goal-area goals 12 to 7, goals 94 to 81.
+- **B. Refine B and measure once more:** count open goal only from at
+  least the goal-area depth (60 mm) out, and as the angle the open part
+  makes from the ball (which shrinks as the ball gets wider and nearer
+  the line), so the line beside the post no longer scores well.
+- **C. Keep neither**; leave the slow siege for the traits stage.
+
+Suggested: **B**, one more try. If it still does not win back goals
+without bringing the goal-area goals back, then A alone.
+
+**Your response (given in the session on 2026-12-20):** Refine the
+shooting angle and measure it again.
+
+> **AI note (2026-12-20, refined B measured with A on 120 seeds):** the
+> open part of the goal now counts as the angle it makes from the ball
+> (less from wide or far out), and nothing within 60 mm of the goal
+> line. Heat maps (all on one 1 to 7 scale): scratch
+> `heatmap_goals_today.png`, `heatmap_goals_siege.png`,
+> `heatmap_goals_angle.png`, `heatmap_goals_angle2.png`.
+>
+> | | Today | A | A + first B | A + refined B |
+> |---|---|---|---|---|
+> | Goals (own goals) | 94 (1) | 81 (1) | 85 (0) | 87 (1) |
+> | Goals from under 100 mm | 19 | 12 | 15 | 15 |
+> | Goals from inside the goal area | 12 | 7 | 13 | 10 |
+> | Goals from 100 to 200 mm | 31 | 31 | 31 | 31 |
+> | Goals from 200 to 280 mm | 43 | 37 | 39 | 40 |
+> | Saves | 115 | 99 | 90 | 94 |
+> | Blocked by a defender | 340 | 334 | 362 | 363 |
+> | Stuck attacks | 141 | 138 | 148 | 131 |
+> | Missed flicks | 154 | 168 | 164 | 142 |
+> | Goal-line transfers | 69 | 74 | 59 | 77 |
+>
+> - The refined B wins back about half of A's lost goals (81 to 87,
+>   today 94), with the fewest stuck attacks and missed flicks of all.
+> - The goals from close in stay below today (under 100 mm 19 to 15;
+>   goal area 12 to 10), but above A alone (12 and 7). Differences of 3
+>   to 5 goals out of about 85 can be chance (Q83).
+> - 52 of 120 scores changed against today's code. Decision time is not
+>   slower.
+> - None of these can be watched in the replay viewer until a setting is
+>   kept (it plays the code as it is).
+
+**Options now:**
+
+- **A. Keep A + refined B** (both on). Refresh the baselines and
+  `AI_SEEDS.md`, so you can watch seeds in the replay viewer and judge
+  whether the sieges look better; either setting can be switched off
+  again.
+- **B. Keep A alone:** fewest close-in goals, about a seventh fewer
+  goals.
+- **C. Keep neither.**
+
+Suggested: **A**. It cuts the dull goals with the smallest cost to
+scoring, and lets you judge the play by eye.
+
+**Your response (given in the session on 2026-12-20):** Switch both on and
+refresh the baselines and AI_SEEDS. Update the docs too.
+
+> **AI note (2026-12-20):** Kept: `STOP_THE_SLOW_SIEGE` and
+> `PREFER_SHOOTING_ANGLE` are on. 459 tests pass; baselines,
+> `AI_SEEDS.md`, the rules ("Balanced advance rule", "Attacking AI",
+> the chance-shooting item, "Match harness", "Tuning") and `MODULES.md`
+> are updated. Still open from the trace: the tap-ins after a defending
+> team's fallback flick at its own goal hits an attacker (4 of 19).
 
 ## Player traits (later stage)
 

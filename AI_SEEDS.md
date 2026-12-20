@@ -87,54 +87,55 @@ event.
 
 ## Match harness seeds 0 to 19
 
-**Code state:** 2026-12-18, after Q106 A and B (progress is measured
-toward the centre of the goal mouth everywhere, so play comes in from the
-wings; an advance or exploratory flick sending the ball more than 200 mm
-ranks below a controlled one), Q104 (no keeper knock; every play-out is a
-dummy goalkeeper flick) and Q103 (the goal lines hold the ball outside the
-goal mouth). Q106 changes how the attack chooses its flicks, so every
-match below plays differently from the earlier listing.
+**Code state:** 2026-12-20, after Q109 (the "slow siege" stopped:
+getting the ball nearer than 150 mm to the centre of the goal mouth no
+longer counts as progress, and inside the shooting area a flick that
+leaves more open goal from the ball ranks before progress). Earlier:
+Q106 (play brought in from the wings, controlled flicks), Q104 (every
+play-out is a dummy goalkeeper flick) and Q103 (the goal lines hold the
+ball). Q109 changes how the attack plays near goal, so most matches
+below play differently from the earlier listing.
 **Settings:** the harness defaults: 5-a-side, line defence, goalkeepers,
 coin toss on, flick accuracy on, 2-minute halves.
-**Totals:** 13 goals in 20 matches (no own goals), 18 saves, 9
-goalkeeper play-outs (all dummy flicks), 1 illegal block-flick.
+**Totals:** 16 goals in 20 matches (no own goals), 12 saves, 5
+goalkeeper play-outs (all dummy flicks), 2 illegal block-flicks.
 
 | Seed | Score (Home-Away) | Kicks off | Goals | Saves | Also |
 |---|---|---|---|---|---|
-| 0 | 0-0 | Home | | 02:49 Away keeper | 6 attacks blocked; 3 missed flicks; 2 stuck attacks; 01:27 foul by Away |
-| 1 | 0-0 | Away | | 01:26 Home keeper | 4 attacks blocked; 3 missed flicks; 00:30 foul by Home |
-| 2 | 0-1 | Home | 02:25 Away | 00:56 Away keeper | Fouls by Away 00:25 and 03:17 |
-| 3 | 0-0 | Away | | 01:36 Home keeper | 01:01 illegal block-flick by Away, undone; 03:40 Away dummy flick; 4 attacks blocked |
-| 4 | 0-1 | Home | 01:14 Away | 00:24, 03:54 Away keeper; 02:51 Home keeper | Away dummy flicks 00:30, 00:37 and 03:56; 4 missed flicks |
-| 5 | 0-0 | Home | | | |
-| 6 | 1-2 | Away | 01:20 Away, 03:03 Away, 03:41 Home | | 3 fouls |
-| 7 | 0-0 | Home | | 00:57 Home keeper; 01:43 Away keeper | 01:46 Away dummy flick |
+| 0 | 0-1 | Home | 01:20 Away | 03:33 Home keeper | 4 attacks blocked; 2 stuck attacks; 02:49 foul by Home; 03:36 Home dummy flick |
+| 1 | 0-0 | Away | | 01:26 Home keeper | 3 attacks blocked; 3 missed flicks; 00:30 foul by Home |
+| 2 | 0-1 | Home | 02:25 Away | 00:56 Away keeper | Fouls by Away 00:25 and 03:13, by Home 03:41 |
+| 3 | 0-0 | Away | | 01:36 Home keeper | 01:01 illegal block-flick by Away, undone; 2 stuck attacks |
+| 4 | 0-1 | Home | 01:14 Away | 00:24 Away keeper; 02:51 Home keeper | Away dummy flicks 00:30 and 00:37; 4 missed flicks |
+| 5 | 0-0 | Home | | | 02:45 illegal block-flick by Away, undone; 03:28 foul by Home |
+| 6 | 0-2 | Away | 01:20 Away, 03:03 Away | | 3 fouls |
+| 7 | 0-0 | Home | | 00:57, 02:32 Home keeper; 03:27 Away keeper | 3 missed flicks |
 | 8 | 0-1 | Home | 01:45 Away | | 00:18 Away dummy flick; 5 attacks blocked; fouls by Away 00:53 and Home 03:13 |
-| 9 | 0-0 | Home | | 00:37, 01:12, 03:29 Away keeper | Fouls by Away 00:58 and 02:33 |
-| 10 | 1-1 | Away | 01:32 Away, 02:22 Home | 03:16 Home keeper | 03:19 Home dummy flick; 01:50 foul by Home |
-| 11 | 0-1 | Away | 01:44 Away | 03:05, 03:10 Away keeper | 03:13 Away dummy flick; 3 fouls |
-| 12 | 0-0 | Away | | 02:52 Away keeper | 02:55 Away dummy flick; 5 attacks blocked; 3 missed flicks |
+| 9 | 0-0 | Home | | | 3 attacks blocked; 03:48 foul by Away |
+| 10 | 0-1 | Away | 01:30 Away | | 3 missed flicks; fouls by Home 02:14 and 03:20 |
+| 11 | 0-1 | Away | 01:45 Away | | 4 fouls |
+| 12 | 0-0 | Away | | | 5 attacks blocked |
 | 13 | 1-1 | Home | 03:30 Home, 03:58 Away | | Fouls by Away 01:32 and 02:21 |
-| 14 | 0-0 | Home | | 02:43 Away keeper | Fouls 00:14 (Home) and 02:11 (Away) |
-| 15 | 0-0 | Home | | | 3 missed flicks; 02:44 foul by Home |
-| 16 | 0-1 | Home | 02:26 Away | 03:18 Home keeper | 3 fouls; 4 missed flicks |
-| 17 | 0-0 | Away | | | 5 fouls; 4 attacks blocked |
-| 18 | 0-1 | Away | 03:57 Away | | 00:14 foul by Away |
-| 19 | 0-0 | Home | | | 03:52 foul by Away |
+| 14 | 0-1 | Home | 01:38 Away | | 2 goal-line transfers; 00:14 foul by Home |
+| 15 | 0-0 | Home | | | 2 stuck attacks; 02:44 foul by Home |
+| 16 | 1-1 | Home | 01:21 Home, 02:11 Away | | 5 missed flicks; 01:01 Away dummy flick; 2 fouls |
+| 17 | 0-1 | Away | 02:45 Away | | 5 attacks blocked; 4 fouls |
+| 18 | 1-0 | Away | 01:50 Home | 02:46 Away keeper; 03:57 Home keeper | 7 attacks blocked; 02:48 Away dummy flick |
+| 19 | 0-1 | Home | 01:24 Away | 02:42 Away keeper | 02:11 foul by Away |
 
 ### Good seeds to start with
 
 | To see | Watch |
 |---|---|
-| Goals | 6 (three: 01:20, 03:03, 03:41), 10 (01:32 and 02:22), 13 (03:30 and 03:58, two late goals) |
-| Saves | 9 (three, all by the Away keeper), 4 (three, then a dummy play-out at 03:56), 11 (two in five seconds, 03:05 and 03:10) |
-| The goalkeeper playing the ball out | 4 (Away dummy at 00:30 and 00:37), 12 (a save at 02:52, then the dummy at 02:55), 10 (a save at 03:16, then the dummy at 03:19) |
-| Play brought in from the wing (Q106) | any attack; compare with your earlier notes on seeds 20 and 23, which now play differently |
-| Missed flicks | 4 and 16 (four each), 0, 1, 12 and 15 (three each) |
-| Defenders blocking | 0 (six attacks blocked), 8 and 12 (five) |
-| Fouls | 17 (five), 6, 11 and 16 (three) |
-| Illegal block-flicks | 3 (01:01) |
-| A goalless match | 5 (nothing but attacks and blocks) |
+| Goals | 6 (01:20 and 03:03), 13 (03:30 and 03:58, two late goals), 16 (01:21 and 02:11) |
+| Play near goal without the slow siege (Q109) | 18 (Home scores at 01:50; at 03:57, where the old listing had Away walking the ball in, the Home keeper now saves), 6 (the 03:41 goal from the goal line no longer happens) |
+| Saves | 7 (three), 4 (00:24 and 02:51), 18 (02:46 and 03:57) |
+| The goalkeeper playing the ball out | 4 (Away dummy at 00:30 and 00:37), 18 (a save at 02:46, then the dummy at 02:48), 0 (03:36) |
+| Missed flicks | 16 (five), 4 (four), 1, 7 and 10 (three each) |
+| Defenders blocking | 18 (seven attacks blocked), 8, 12 and 17 (five) |
+| Fouls | 11 and 17 (four), 2 and 6 (three) |
+| Illegal block-flicks | 3 (01:01), 5 (02:45) |
+| A goalless match | 12 (nothing but attacks and blocks) |
 
 ## Keeping this file up to date
 

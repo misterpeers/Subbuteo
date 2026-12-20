@@ -8,7 +8,8 @@ happened. Nothing here changes the world it is given.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from math import sqrt
+from math import atan2, degrees, sqrt
+from random import Random
 
 from sim_ai_brain import (
     FlickPlan,
@@ -32,6 +33,7 @@ from sim_fouls import FoulTracker
 from sim_physics import (
     ATTACK_TOWARD_DECREASING_X,
     BALL_RADIUS_MM,
+    GOAL_WIDTH_MM,
     MAX_FLICK_SPEED_MM_S,
     PIECE_FRICTION_MM_S2,
     PITCH_LENGTH_MM,
@@ -43,8 +45,15 @@ from sim_physics import (
     attack_direction,
     opposing_team,
 )
+from sim_variation import (
+    EQUAL_PLAYER_VARIATION,
+    FlickVariation,
+    apply_flick_error,
+    close_range_aim_factor,
+    draw_flick_error,
+)
 
-_RankKey = tuple[int, int, int, int, int, int, int, float, float]
+_RankKey = tuple[int, int, int, int, int, int, int, int, float, float]
 
 SIMULATION_STEP_SECONDS = 1.0 / 60.0
 MAX_SIMULATION_STEPS = 600
@@ -108,6 +117,23 @@ ONE_TWO_MIN_PROGRESS_MM = 10.0
 # 0.66 to 0.91 with scoring about the same.
 PREFER_STRONG_SHOTS = True
 SHOT_STRENGTH_FACTORS = (1.5, 2.0, 3.0)
+# Q107 A, Q108 B: chance-based shooting. With the ball inside the shooting
+# area and no shot that scores with perfect aim, up to CHANCE_SHOT_AIMS shots
+# (planned with and without the opposing keeper as an obstacle, strongest
+# first) are each simulated CHANCE_SHOT_SAMPLES times with flick errors drawn
+# as for a real flick, from a generator local to the decision and seeded
+# from the board. A shot whose share of goals is at least
+# CHANCE_SHOT_MIN_CHANCE may be played even though it may be saved: from
+# CHANCE_SHOT_SURE_CHANCE it ranks like a goal; below that it beats a flick
+# on the piece's last touch, fallback flicks, step backs and dead ends, but
+# not a safe move on touches 1 and 2. Read at call time, so a trial can
+# switch it.
+CHANCE_BASED_SHOOTING = False
+CHANCE_SHOT_AIMS = 3
+CHANCE_SHOT_SAMPLES = 8
+CHANCE_SHOT_MIN_CHANCE = 0.25
+CHANCE_SHOT_SURE_CHANCE = 0.5
+CHANCE_SHOT_VARIATION: FlickVariation = EQUAL_PLAYER_VARIATION
 # Rank-key elements up to and including the safety keys (category or tier,
 # forward contact, near teammate, exposed, support).
 _SAFETY_KEY_LENGTH = 5
@@ -123,6 +149,30 @@ PROGRESS_TOWARD_GOAL_EVERYWHERE = True
 # setup passes are exempt. Kept 2026-12-18 with A.
 PREFER_CONTROLLED_FLICKS = True
 CONTROLLED_TRAVEL_MM = 200.0
+# Q109 A: the "slow siege". With every shot blocked, progress toward the
+# goal mouth was the best thing on offer, so the attack inched the ball to
+# the goal line and walked it in. With this on, progress counts only until
+# the ball is SLOW_SIEGE_FLOOR_MM from the centre of the goal mouth; nearer
+# gains nothing extra (see _ball_progress_mm). Read at call time.
+# Kept 2026-12-20 with PREFER_SHOOTING_ANGLE: over 120 seeds goals from under
+# 100 mm 19 to 15 (goal area 12 to 10), goals 94 to 87, fewer stuck attacks.
+STOP_THE_SLOW_SIEGE = True
+SLOW_SIEGE_FLOOR_MM = 150.0
+# Q109 B: build toward a shot. When a flick leaves the ball inside the
+# shooting area (without scoring), count how much of the goal mouth is
+# open from the ball: rays to OPEN_GOAL_RAYS points across the span the
+# ball's centre can pass through, each blocked if any piece or keeper (its
+# footprint widened by the ball's radius) lies across it; the open part is
+# measured as the angle it makes from the ball, and counts nothing within
+# OPEN_GOAL_MIN_DEPTH_MM (the goal-area depth) of the goal line, so a ball
+# walked to the line beside the post does not score well. With this on,
+# more open angle ranks after the safety and controlled-flick keys and
+# before progress, in OPEN_GOAL_STEP_DEG steps. Read at call time.
+# Kept 2026-12-20 with STOP_THE_SLOW_SIEGE.
+PREFER_SHOOTING_ANGLE = True
+OPEN_GOAL_RAYS = 25
+OPEN_GOAL_STEP_DEG = 3.0
+OPEN_GOAL_MIN_DEPTH_MM = 60.0
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
 MAX_LAST_RESORT_CANDIDATES = 48
@@ -147,12 +197,15 @@ class VerifiedFlick:
         candidates_tried: How many candidates were simulated to find it.
         source: ``"planned"`` for a geometric candidate or ``"sampled"`` for
             an exploratory one.
+        chance: For a shot chosen by chance-based shooting (Q107, Q108),
+            its estimated chance of scoring; ``None`` otherwise.
     """
 
     plan: FlickPlan
     outcome: "FlickOutcome"
     candidates_tried: int
     source: str = "planned"
+    chance: float | None = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +276,9 @@ class FlickOutcome:
         own_keeper_contact: Whether the ball touched the flicking team's
             own goalkeeper. With ``NEVER_PLAY_OFF_OWN_KEEPER`` such a flick
             neither keeps the ball nor is a legal touch (Q96).
+        open_goal_deg: With ``PREFER_SHOOTING_ANGLE`` on (Q109 B), the
+            angle of open goal from where the ball stopped inside the
+            shooting area (``open_goal_deg``); 0.0 otherwise.
     """
 
     flick_applied: bool
@@ -249,6 +305,7 @@ class FlickOutcome:
     own_goal: bool = False
     next_routes: int = 0
     own_keeper_contact: bool = False
+    open_goal_deg: float = 0.0
 
     @property
     def off_own_keeper(self) -> bool:
@@ -714,16 +771,20 @@ def _ball_progress_mm(start: Vector2, end: Vector2, team: str) -> float:
             the shooting area (or everywhere, with
             ``PROGRESS_TOWARD_GOAL_EVERYWHERE``, Q106 A), the reduction in
             distance to the goal-mouth center. Negative values mean the ball
-            moved away.
+            moved away. With ``STOP_THE_SLOW_SIEGE`` (Q109 A) both distances
+            are taken as at least ``SLOW_SIEGE_FLOOR_MM``, so moving the
+            ball nearer than that gains nothing.
     """
     direction = attack_direction(team)
     if not PROGRESS_TOWARD_GOAL_EVERYWHERE and not _in_shooting_area(start, team):
         return direction * (end.x - start.x) * PITCH_LENGTH_MM
     goal_center = Vector2(1.0 if direction > 0 else 0.0, 0.5)
-    return distance_between_mm(start, goal_center) - distance_between_mm(
-        end,
-        goal_center,
-    )
+    before = distance_between_mm(start, goal_center)
+    after = distance_between_mm(end, goal_center)
+    if STOP_THE_SLOW_SIEGE:
+        before = max(before, SLOW_SIEGE_FLOOR_MM)
+        after = max(after, SLOW_SIEGE_FLOOR_MM)
+    return before - after
 
 
 def _everything_stopped(world: PhysicsWorld) -> bool:
@@ -948,8 +1009,79 @@ def _run_flick(
         own_goal=own_goal,
         next_routes=routes,
         own_keeper_contact=own_keeper_contact,
+        open_goal_deg=(
+            open_goal_deg(trial, team)
+            if PREFER_SHOOTING_ANGLE and in_area and not goal
+            else 0.0
+        ),
     )
     return outcome, trial
+
+
+def open_goal_deg(world: PhysicsWorld, team: str) -> float:
+    """Return the angle of open goal seen from the ball, in degrees (Q109 B).
+
+    Rays go from the ball's centre to ``OPEN_GOAL_RAYS`` points spread
+    evenly across the span of the goal line that the ball's centre can pass
+    through (the mouth less a ball radius at each post). A ray is blocked
+    if any piece or goalkeeper of either team lies across it: a circular
+    piece within its radius plus the ball's, a goalkeeper within the ball's
+    radius of its rectangle. A piece the ball rests against from behind
+    does not block. Each open ray adds the angle its share of the span
+    makes from the ball, so the same open width counts less from wide or
+    far out. A ball within ``OPEN_GOAL_MIN_DEPTH_MM`` of the goal line
+    (the goal-area depth) counts nothing.
+
+    Args:
+        world: The board after a flick.
+        team: The attacking team.
+
+    Returns:
+        float: The open angle, in degrees.
+    """
+    span = GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM
+    goal_x = PITCH_LENGTH_MM if attack_direction(team) > 0 else 0.0
+    start = _to_mm(world.ball.position)
+    depth = abs(goal_x - start[0])
+    if depth < OPEN_GOAL_MIN_DEPTH_MM:
+        return 0.0
+    spacing = 2.0 * span / (OPEN_GOAL_RAYS - 1)
+    bodies = [
+        body
+        for body in world.pieces
+        if body.kind in ("piece", "goalkeeper")
+    ]
+    shapes = [
+        (_to_mm(body.position), body)
+        for body in bodies
+    ]
+    open_angle = 0.0
+    for index in range(OPEN_GOAL_RAYS):
+        offset = -span + spacing * index
+        end = (goal_x, PITCH_WIDTH_MM / 2.0 + offset)
+        blocked = False
+        for centre, body in shapes:
+            if body.is_rectangle:
+                distance = _segment_box_distance_mm(
+                    start,
+                    end,
+                    centre,
+                    (body.half_length_mm or 0.0, body.half_width_mm or 0.0),
+                )
+                clearance = BALL_RADIUS_MM
+            else:
+                distance = _point_segment_distance_mm(centre, start, end)
+                clearance = body.radius_mm + BALL_RADIUS_MM
+            if distance < clearance - 1e-6:
+                blocked = True
+                break
+        if not blocked:
+            low = PITCH_WIDTH_MM / 2.0 + max(-span, offset - spacing / 2.0)
+            high = PITCH_WIDTH_MM / 2.0 + min(span, offset + spacing / 2.0)
+            open_angle += atan2(high - start[1], depth) - atan2(
+                low - start[1], depth
+            )
+    return degrees(open_angle)
 
 
 def simulate_plan(
@@ -1063,7 +1195,9 @@ def _rank_key(
     then a position that is not exposed to a block-flick, then at least two
     pieces able to reach the ball, Q71), then a controlled flick (an advance
     whose ball travels no more than ``CONTROLLED_TRAVEL_MM``, Q106 B; see
-    ``_control_rank``), then more progress toward the centre of the goal
+    ``_control_rank``), then, with ``PREFER_SHOOTING_ANGLE`` (Q109 B), more
+    open goal from where the ball stops inside the shooting area (see
+    ``_angle_rank``), then more progress toward the centre of the goal
     mouth (Q106 A; see ``_ball_progress_mm``) in ``PROGRESS_STEP_MM`` steps up
     to ``MAX_ADVANCE_MM``, then lower flick strength, then shorter ball
     travel.
@@ -1093,6 +1227,7 @@ def _rank_key(
         1 if outcome.exposed else 0,
         _support_rank(outcome),
         _control_rank(plan, outcome),
+        _angle_rank(outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,
@@ -1119,6 +1254,22 @@ def _control_rank(plan: FlickPlan, outcome: FlickOutcome) -> int:
     ):
         return 0
     return 1 if outcome.ball_travel_mm > CONTROLLED_TRAVEL_MM else 0
+
+
+def _angle_rank(outcome: FlickOutcome) -> int:
+    """Return the shooting-angle element of a rank key (Q109 B).
+
+    Args:
+        outcome: The flick's simulated outcome.
+
+    Returns:
+        int: Minus the open goal from where the ball stopped, in
+        ``OPEN_GOAL_STEP_DEG`` steps, when ``PREFER_SHOOTING_ANGLE`` is on
+        (more open goal ranks first); 0 when it is off or for a goal.
+    """
+    if not PREFER_SHOOTING_ANGLE or outcome.goal:
+        return 0
+    return -int(outcome.open_goal_deg // OPEN_GOAL_STEP_DEG)
 
 
 def _support_rank(outcome: FlickOutcome) -> int:
@@ -1188,6 +1339,163 @@ def _with_strong_shots(candidates: list[FlickPlan]) -> list[FlickPlan]:
     return [*strong, *others]
 
 
+@dataclass(frozen=True)
+class _ChanceShot:
+    """A shot chosen by chance-based shooting (Q107, Q108).
+
+    Attributes:
+        plan: The shot.
+        outcome: The shot simulated with perfect aim (it may be a save).
+        chance: Share of the varied simulations that scored.
+    """
+
+    plan: FlickPlan
+    outcome: FlickOutcome
+    chance: float
+
+
+def _chance_shot_rng(world: PhysicsWorld, team: str) -> Random:
+    """Return the decision's generator for chance-based shooting.
+
+    Seeded from the team and the ball's position, so the same board always
+    gives the same estimate and the match's own flick draws are untouched.
+    """
+    ball = world.ball.position
+    return Random(f"chance-shot:{team}:{ball.x!r}:{ball.y!r}")
+
+
+def _plan_chance_shot(
+    world: PhysicsWorld,
+    team: str,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle] | None,
+    planned_shots: Sequence[FlickPlan],
+) -> tuple[_ChanceShot | None, int]:
+    """Estimate shots' chances of scoring with flick error (Q107 A, Q108 B).
+
+    Shots come from the planner twice: as planned for the decision (with
+    the opposing keeper as an obstacle, ``planned_shots``) and planned
+    without the keeper as an obstacle, as the last resort plans them, so a
+    shot the keeper may save is still offered. With ``PREFER_STRONG_SHOTS``
+    each also comes at greater strengths. Shots are grouped by piece and
+    aim; at most ``CHANCE_SHOT_AIMS`` groups are tested, strongest first.
+    In a group the strongest variant that touches the ball legally with
+    perfect aim is tested: it is simulated ``CHANCE_SHOT_SAMPLES`` times,
+    each with an error drawn as for a real flick
+    (``CHANCE_SHOT_VARIATION``, with the smaller aim error close to the
+    ball), and its chance is the share that scored.
+
+    Args:
+        world: The current world; it is not modified.
+        team: The attacking team.
+        touch_counts: Consecutive touches already used by each piece.
+        obstacles: Areas the planner should avoid.
+        planned_shots: The decision's planned shots (with strong variants).
+
+    Returns:
+        tuple[_ChanceShot | None, int]: The tested shot with the best
+            chance (ties to the stronger), whatever its chance, or ``None``
+            if no shot touches the ball legally; and the number of flicks
+            simulated. The caller applies ``CHANCE_SHOT_MIN_CHANCE``.
+    """
+    attackers = [
+        piece
+        for piece in world.pieces
+        if piece.team == team
+        and piece.movable
+        and piece.kind == "piece"
+        and touch_counts.get(piece.body_id, 0) < MAX_CONSECUTIVE_TOUCHES
+    ]
+    if not attackers:
+        return None, 0
+    keeper_free = [
+        plan
+        for plan in plan_team_flick_candidates(
+            [
+                (piece.body_id, piece.position, touch_counts.get(piece.body_id, 0))
+                for piece in attackers
+            ],
+            world.ball.position,
+            [
+                *(obstacles or []),
+                *opposing_piece_circles(world.pieces, team),
+            ],
+            attack_direction=attack_direction(team),
+        )
+        if plan.action == "shot"
+    ]
+    if PREFER_STRONG_SHOTS:
+        keeper_free = _with_strong_shots(keeper_free)
+    groups: dict[tuple[str, float, float], list[FlickPlan]] = {}
+    for plan in [*planned_shots, *keeper_free]:
+        if plan.flicking_piece_id is None:
+            continue
+        key = (plan.flicking_piece_id, plan.piece_target.x, plan.piece_target.y)
+        variants = groups.setdefault(key, [])
+        if all(variant.strength != plan.strength for variant in variants):
+            variants.append(plan)
+    ordered = sorted(
+        groups.values(), key=lambda variants: -max(p.strength for p in variants)
+    )
+    pieces = {piece.body_id: piece for piece in attackers}
+    rng = _chance_shot_rng(world, team)
+    variation = CHANCE_SHOT_VARIATION
+    simulated = 0
+    tested = 0
+    best: _ChanceShot | None = None
+    for variants in ordered:
+        if tested >= CHANCE_SHOT_AIMS:
+            break
+        for plan in sorted(variants, key=lambda p: -p.strength):
+            piece = pieces.get(plan.flicking_piece_id or "")
+            if piece is None:
+                break
+            outcome, _ = _run_flick(
+                world,
+                piece.body_id,
+                plan.piece_target,
+                plan.strength,
+                touch_counts,
+                is_shot=True,
+            )
+            simulated += 1
+            if not outcome.is_legal_touch:
+                continue
+            tested += 1
+            if outcome.goal:
+                return _ChanceShot(plan, outcome, 1.0), simulated
+            factor = close_range_aim_factor(
+                variation, distance_between_mm(piece.position, world.ball.position)
+            )
+            goals = 0
+            for _ in range(CHANCE_SHOT_SAMPLES):
+                error = draw_flick_error(variation, rng)
+                if factor < 1.0:
+                    error = replace(error, aim_deg=error.aim_deg * factor)
+                target, strength = apply_flick_error(
+                    piece.position, plan.piece_target, plan.strength, error
+                )
+                trial_outcome, _ = _run_flick(
+                    world,
+                    piece.body_id,
+                    target,
+                    strength,
+                    touch_counts,
+                    is_shot=True,
+                )
+                simulated += 1
+                if trial_outcome.goal:
+                    goals += 1
+            chance = goals / CHANCE_SHOT_SAMPLES
+            if best is None or (chance, plan.strength) > (
+                best.chance,
+                best.plan.strength,
+            ):
+                best = _ChanceShot(plan, outcome, chance)
+            break
+    return best, simulated
+
+
 def plan_verified_team_flick(
     world: PhysicsWorld,
     team: str,
@@ -1203,6 +1511,7 @@ def plan_verified_team_flick(
     anticipate_single_route: bool = ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
     kick_off_piece_id: str | None = None,
     one_two_lookahead: bool | None = None,
+    chance_shots: bool | None = None,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
 
@@ -1248,6 +1557,15 @@ def plan_verified_team_flick(
     then reach the ball, it counts as a dead end (ranked last, never
     forbidden).
 
+    With chance-based shooting on (``CHANCE_BASED_SHOOTING``, Q107 A, Q108
+    B), the ball inside the shooting area and no planned flick that scores
+    with perfect aim, shots are also judged by their chance of scoring with
+    flick error (``_plan_chance_shot``). A shot with a chance of at least
+    ``CHANCE_SHOT_SURE_CHANCE`` is played at once. One with at least
+    ``CHANCE_SHOT_MIN_CHANCE`` is played unless the best planned flick is a
+    forward or sideways move by a piece with more than its last touch left;
+    it then also takes the place of exploratory flicks. Not at a kick-off.
+
     Args:
         world: The current world; it is not modified.
         team: The attacking team.
@@ -1275,6 +1593,8 @@ def plan_verified_team_flick(
         one_two_lookahead: Whether the best equally safe flicks are
             checked for a good follow-up by a different piece (Q94 C,
             Q98). ``None`` uses ``ONE_TWO_LOOKAHEAD``.
+        chance_shots: Whether chance-based shooting is on (Q107, Q108).
+            ``None`` uses ``CHANCE_BASED_SHOOTING``.
 
     Returns:
         VerifiedFlick | None: The best verified flick, or ``None`` if every
@@ -1282,6 +1602,8 @@ def plan_verified_team_flick(
     """
     if one_two_lookahead is None:
         one_two_lookahead = ONE_TWO_LOOKAHEAD
+    if chance_shots is None:
+        chance_shots = CHANCE_BASED_SHOOTING
     attackers = [
         piece
         for piece in world.pieces
@@ -1369,7 +1691,56 @@ def plan_verified_team_flick(
                 (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
             )
 
+    chance_shot: _ChanceShot | None = None
+    if (
+        chance_shots
+        and kick_off_piece_id is None
+        and not any(entry[2].goal for entry in planned)
+        and _in_shooting_area(world.ball.position, team)
+    ):
+        chance_shot, extra_simulations = _plan_chance_shot(
+            world,
+            team,
+            touch_counts,
+            obstacles,
+            [plan for plan in candidates if plan.action == "shot"],
+        )
+        tried += extra_simulations
+        if (
+            chance_shot is not None
+            and not chance_shot.outcome.goal
+            and chance_shot.chance < CHANCE_SHOT_MIN_CHANCE
+        ):
+            chance_shot = None
+        if chance_shot is not None and (
+            chance_shot.outcome.goal
+            or chance_shot.chance >= CHANCE_SHOT_SURE_CHANCE
+        ):
+            return VerifiedFlick(
+                chance_shot.plan,
+                chance_shot.outcome,
+                tried + checker.simulated,
+                chance=chance_shot.chance,
+            )
+
     best = _select(planned, checker, DEAD_END_CATEGORY)
+    if chance_shot is not None:
+        if (
+            best is not None
+            and _planned_level(best[0][0]) <= LEVEL_ADVANCE
+            and (
+                best[2].goal
+                or touch_counts.get(best[1].flicking_piece_id or "", 0)
+                < MAX_CONSECUTIVE_TOUCHES - 1
+            )
+        ):
+            return VerifiedFlick(best[1], best[2], tried + checker.simulated)
+        return VerifiedFlick(
+            chance_shot.plan,
+            chance_shot.outcome,
+            tried + checker.simulated,
+            chance=chance_shot.chance,
+        )
     planned_level = LEVEL_DEAD_END + 1
     if best is not None:
         planned_level = _planned_level(best[0][0])
@@ -1743,6 +2114,7 @@ class _ShotChecker:
             counts,
             self._obstacles,
             one_two_lookahead=False,
+            chance_shots=False,
         )
         if result is None:
             return False
@@ -1908,7 +2280,8 @@ def _sampled_rank_key(
     flicks on the same tier, one that leaves a teammate behind the ball is
     preferred, so a step back sets up a forward move; then the same
     possession-first order as ``_rank_key`` (near a teammate, not exposed,
-    supported, controlled, more progress toward the goal mouth up to
+    supported, controlled, more open goal inside the shooting area (Q109 B,
+    when on), more progress toward the goal mouth up to
     ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
     ball to a position where it has already stopped ranks next to last, and a
     dead end (see ``FlickOutcome.dead_end``) ranks last.
@@ -1936,6 +2309,7 @@ def _sampled_rank_key(
         1 if outcome.exposed else 0,
         _support_rank(outcome),
         _control_rank(plan, outcome),
+        _angle_rank(outcome),
         -progress_steps(outcome.ball_progress_mm),
         plan.strength,
         outcome.ball_travel_mm,
