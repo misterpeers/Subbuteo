@@ -2152,5 +2152,119 @@ class ChanceShotTests(unittest.TestCase):
         estimate.assert_not_called()
 
 
+
+class LongPassVerifyTests(unittest.TestCase):
+    """Check when an aimed long pass replaces a hoof on a last touch (Q95 D)."""
+
+    def _board(
+        self, receiver: Vector2, passer: Vector2 = Vector2(0.4578, 0.5403)
+    ) -> PhysicsWorld:
+        """Return a board with home-1 behind the ball and home-2 far away."""
+        world = _world(
+            [
+                _piece("home-1", HOME, passer),
+                _piece("home-2", HOME, receiver),
+            ],
+            Vector2(0.5, 0.5),
+        )
+        world.possession = HOME
+        return world
+
+    @staticmethod
+    def _hoof():
+        """Return a fake exploratory flick that sends the ball 360 mm."""
+        return (
+            replace(_ADVANCE, strength=1.0),
+            replace(
+                _outcome(Vector2(0.8, 0.5), progress_mm=360.0),
+                ball_travel_mm=360.0,
+            ),
+            1,
+            sim_ai_verify.LEVEL_ADVANCE,
+        )
+
+    @staticmethod
+    def _controlled():
+        """Return a fake exploratory flick that sends the ball 60 mm."""
+        return (
+            _ADVANCE,
+            _outcome(Vector2(0.55, 0.5), progress_mm=60.0),
+            1,
+            sim_ai_verify.LEVEL_ADVANCE,
+        )
+
+    def _plan(self, world, sampled, setting=True, **kwargs):
+        """Plan with no planned flicks and the given exploratory flick."""
+        with patch.object(
+            sim_ai_verify, "LONG_PASSES_ON_LAST_TOUCH", setting
+        ), patch.object(
+            sim_ai_verify, "plan_team_flick_candidates", return_value=[]
+        ), patch.object(
+            sim_ai_verify, "_best_sampled_flick", return_value=sampled
+        ):
+            return plan_verified_team_flick(world, HOME, {"home-1": 2}, **kwargs)
+
+    def test_forward_long_pass_replaces_a_hoof(self) -> None:
+        """An aimed pass toward the teammate is played instead of the hoof."""
+        result = self._plan(self._board(Vector2(0.75, 0.3)), self._hoof())
+
+        assert result is not None
+        self.assertEqual(result.source, "planned")
+        self.assertEqual(result.plan.action, "pass")
+        self.assertEqual(result.plan.receiver_piece_id, "home-2")
+        self.assertTrue(result.outcome.keeps_possession)
+        if result.outcome.receiver_id is None:
+            assert result.outcome.teammate_gap_mm is not None
+            self.assertLess(result.outcome.teammate_gap_mm, 200.0)
+        else:
+            self.assertEqual(result.outcome.receiver_id, "home-2")
+
+    def test_backward_long_pass_replaces_a_hoof(self) -> None:
+        """A step-back pass to a teammate behind also replaces the hoof."""
+        world = self._board(Vector2(0.25, 0.5), passer=Vector2(0.55, 0.5))
+        result = self._plan(world, self._hoof())
+
+        assert result is not None
+        self.assertEqual(result.plan.receiver_piece_id, "home-2")
+        self.assertLess(
+            result.outcome.ball_progress_mm, -sim_ai_verify.STEP_BACK_MM
+        )
+
+    def test_a_controlled_exploratory_flick_is_kept(self) -> None:
+        """A short exploratory flick is never replaced, and no pass is tried."""
+        with patch.object(sim_ai_verify, "long_pass_candidates") as candidates:
+            result = self._plan(
+                self._board(Vector2(0.75, 0.3)), self._controlled()
+            )
+
+        assert result is not None
+        self.assertEqual(result.source, "sampled")
+        candidates.assert_not_called()
+
+    def test_switched_off_keeps_the_hoof(self) -> None:
+        """With the setting off the hoof is played."""
+        result = self._plan(
+            self._board(Vector2(0.75, 0.3)), self._hoof(), setting=False
+        )
+
+        assert result is not None
+        self.assertEqual(result.source, "sampled")
+
+    def test_never_at_a_kick_off(self) -> None:
+        """The kick-off taker plays no long pass."""
+        with patch.object(sim_ai_verify, "long_pass_candidates") as candidates:
+            self._plan(
+                self._board(Vector2(0.75, 0.3)),
+                self._hoof(),
+                kick_off_piece_id="home-1",
+            )
+
+        candidates.assert_not_called()
+
+    def test_on_for_equal_players(self) -> None:
+        """The setting is on for equal players (kept 2026-12-21)."""
+        self.assertTrue(sim_ai_verify.LONG_PASSES_ON_LAST_TOUCH)
+
+
 if __name__ == "__main__":
     unittest.main()

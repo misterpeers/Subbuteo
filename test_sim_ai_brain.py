@@ -22,6 +22,7 @@ from sim_ai_brain import (
     block_flick_cap,
     choose_waypoint,
     estimate_contact_strength,
+    long_pass_candidates,
     plan_piece_flick,
     plan_team_flick,
     plan_team_flick_candidates,
@@ -1176,6 +1177,78 @@ class FindPathSpeedTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(_find_path(start, target, obstacles, 0.012), expected)
         self.assertGreater(unreachable, 3)
+
+
+
+class LongPassTests(unittest.TestCase):
+    """Check aimed long passes into space on a last touch (Q95 D)."""
+
+    def _pieces(self, passer_touches: int = 2) -> list[tuple[str, Vector2, int]]:
+        """Return a passer beside the ball and a teammate far up the pitch."""
+        return [
+            ("p1", Vector2(0.4578, 0.5403), passer_touches),
+            ("p2", Vector2(0.75, 0.3), 0),
+        ]
+
+    def test_passes_stop_short_of_the_teammate(self) -> None:
+        """Every long pass is aimed to stop on the ball side of the teammate."""
+        ball = Vector2(0.5, 0.5)
+        plans = long_pass_candidates(self._pieces(), ball)
+
+        self.assertTrue(plans)
+        receiver = Vector2(0.75, 0.3)
+        gap_mm = hypot(
+            (receiver.x - ball.x) * PITCH_LENGTH_MM,
+            (receiver.y - ball.y) * PITCH_WIDTH_MM,
+        )
+        for plan in plans:
+            self.assertEqual(plan.action, "pass")
+            self.assertEqual(plan.flicking_piece_id, "p1")
+            self.assertEqual(plan.receiver_piece_id, "p2")
+            short_mm = hypot(
+                (plan.ball_target.x - receiver.x) * PITCH_LENGTH_MM,
+                (plan.ball_target.y - receiver.y) * PITCH_WIDTH_MM,
+            )
+            travel_mm = hypot(
+                (plan.ball_target.x - ball.x) * PITCH_LENGTH_MM,
+                (plan.ball_target.y - ball.y) * PITCH_WIDTH_MM,
+            )
+            self.assertGreaterEqual(short_mm, 59.0)
+            self.assertLessEqual(short_mm, 160.0)
+            self.assertLess(travel_mm, gap_mm)
+
+    def test_strength_grows_with_the_distance_and_is_sorted(self) -> None:
+        """Passes are listed weakest first; a longer pass needs more strength."""
+        plans = long_pass_candidates(self._pieces(), Vector2(0.5, 0.5))
+        strengths = [plan.strength for plan in plans]
+
+        self.assertEqual(strengths, sorted(strengths))
+        self.assertLess(strengths[-1], 1.0)
+
+    def test_only_a_piece_on_its_last_touch_passes(self) -> None:
+        """A piece with two touches left offers no long pass."""
+        self.assertEqual(
+            long_pass_candidates(self._pieces(passer_touches=0), Vector2(0.5, 0.5)),
+            [],
+        )
+
+    def test_same_for_both_ends(self) -> None:
+        """Mirrored boards give mirrored passes of the same strength."""
+        home = long_pass_candidates(self._pieces(), Vector2(0.5, 0.5))
+        away = long_pass_candidates(
+            [
+                ("p1", Vector2(0.5422, 0.5403), 2),
+                ("p2", Vector2(0.25, 0.3), 0),
+            ],
+            Vector2(0.5, 0.5),
+        )
+
+        self.assertEqual(len(home), len(away))
+        for home_plan, away_plan in zip(home, away):
+            self.assertAlmostEqual(home_plan.strength, away_plan.strength)
+            self.assertAlmostEqual(
+                away_plan.ball_target.x, 1.0 - home_plan.ball_target.x
+            )
 
 
 if __name__ == "__main__":

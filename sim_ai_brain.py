@@ -38,6 +38,9 @@ BLOCK_CAP_NEAR_MM = 100.0
 BLOCK_CAP_FAR_MM = 400.0
 BANK_STRENGTH_FACTORS = (0.9, 1.0, 1.15)
 BANK_WALL_MARGIN_MM = 20.0
+LONG_PASS_STOP_SHORT_MM = (60.0, 100.0, 150.0)
+LONG_PASS_SIDE_OFFSET_MM = 50.0
+LONG_PASS_EDGE_MARGIN_MM = 15.0
 SHOT_AIM_DEPTH_MM = 24.0
 SHOT_AIM_OFFSETS_MM = (0.0, -20.0, 20.0, -38.0, 38.0)
 SETUP_OFFSETS_MM = (15.0, 30.0)
@@ -885,6 +888,128 @@ def bank_pass_candidates(
         for plan in plans
         if (mirrored := _mirror_plan(plan, mirror)) is not None
     ]
+
+
+def _long_pass_targets(
+    ball_position: Vector2,
+    receiver_position: Vector2,
+) -> list[Vector2]:
+    """Return points short of a teammate where a long pass may stop (Q95 D).
+
+    Each point lies on the teammate's side facing the ball:
+    ``LONG_PASS_STOP_SHORT_MM`` short of its centre along the line from the
+    ball, and at the middle distance also ``LONG_PASS_SIDE_OFFSET_MM`` to
+    either side of that line. Points beyond the teammate as seen from the
+    ball, or too near the pitch edge, are left out.
+
+    Args:
+        ball_position: Normalized ball position.
+        receiver_position: Normalized position of the teammate.
+
+    Returns:
+        list[Vector2]: Normalized stopping points, nearest the teammate
+            first.
+    """
+    offset = Vector2(
+        (ball_position.x - receiver_position.x) * PITCH_LENGTH_MM,
+        (ball_position.y - receiver_position.y) * PITCH_WIDTH_MM,
+    )
+    gap_mm = offset.length
+    if gap_mm == 0.0:
+        return []
+    back = offset.normalized()
+    side = Vector2(-back.y, back.x)
+    middle = LONG_PASS_STOP_SHORT_MM[len(LONG_PASS_STOP_SHORT_MM) // 2]
+    spots: list[tuple[float, float]] = [
+        (short_mm, 0.0) for short_mm in LONG_PASS_STOP_SHORT_MM
+    ]
+    spots += [(middle, LONG_PASS_SIDE_OFFSET_MM), (middle, -LONG_PASS_SIDE_OFFSET_MM)]
+    targets: list[Vector2] = []
+    for short_mm, side_mm in spots:
+        if short_mm >= gap_mm - BALL_RADIUS_MM:
+            continue
+        x_mm = (
+            receiver_position.x * PITCH_LENGTH_MM
+            + back.x * short_mm
+            + side.x * side_mm
+        )
+        y_mm = (
+            receiver_position.y * PITCH_WIDTH_MM
+            + back.y * short_mm
+            + side.y * side_mm
+        )
+        margin = BALL_RADIUS_MM + LONG_PASS_EDGE_MARGIN_MM
+        if not (
+            margin <= x_mm <= PITCH_LENGTH_MM - margin
+            and margin <= y_mm <= PITCH_WIDTH_MM - margin
+        ):
+            continue
+        targets.append(Vector2(x_mm / PITCH_LENGTH_MM, y_mm / PITCH_WIDTH_MM))
+    return targets
+
+
+def long_pass_candidates(
+    player_pieces: list[tuple[str, Vector2, int]],
+    ball_position: Vector2,
+    obstacles: list[PlanObstacle] | None = None,
+    *,
+    passer_touches_used: int = 2,
+) -> list[FlickPlan]:
+    """List aimed long passes into space by pieces on their last touch (Q95 D).
+
+    A piece that has used ``passer_touches_used`` touches (its last one
+    next) may pass the ball to stop just short of a teammate with touches
+    left, at the strength that distance needs (see ``_long_pass_targets``),
+    instead of an unaimed exploratory flick. The pass does not reach the
+    teammate; the teammate plays it next. Passes whose approach runs
+    through a teammate are left out. The geometry is the same at both ends,
+    so no mirroring is needed.
+
+    Args:
+        player_pieces: Identifier, normalized position and consecutive touch
+            count for each field piece of the attacking team.
+        ball_position: Normalized ball position.
+        obstacles: Areas that piece and ball paths must avoid.
+        passer_touches_used: Touches a passer must already have used.
+
+    Returns:
+        list[FlickPlan]: Passes with their flicking piece and intended
+            receiver set, weakest first.
+    """
+    plans: list[FlickPlan] = []
+    for piece_id, piece_position, touches_used in player_pieces:
+        if touches_used != passer_touches_used:
+            continue
+        for receiver_id, receiver_position, receiver_touches in player_pieces:
+            if receiver_id == piece_id or receiver_touches >= 3:
+                continue
+            for target in _long_pass_targets(ball_position, receiver_position):
+                plan = _ball_contact_plan(
+                    piece_position,
+                    ball_position,
+                    target,
+                    obstacles or [],
+                    action="pass",
+                )
+                if plan is None:
+                    continue
+                if any(
+                    _approach_intersects_teammate(
+                        piece_position, plan.piece_target, other_position
+                    )
+                    for other_id, other_position, _ in player_pieces
+                    if other_id != piece_id
+                ):
+                    continue
+                plans.append(
+                    replace(
+                        plan,
+                        receiver_piece_id=receiver_id,
+                        flicking_piece_id=piece_id,
+                    )
+                )
+    plans.sort(key=lambda plan: plan.strength)
+    return plans
 
 
 def _shot_plans(

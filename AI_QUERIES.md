@@ -118,7 +118,7 @@ you. The last column says what is waiting on each one.
 | Q92 | Shot-line blocks parked in front of the goalkeeper (seed 15, EXACT) | Answered: A alone, measured on 120 seeds and kept 2026-12-13 | Nothing |
 | Q93 | Rename EXACT to UNSEEDED, and a GOAL! overlay (your notes) | Answered: (1) agreed, (2) B banner; both built 2026-12-13 | Nothing |
 | Q94 | "Lone wolf" attacks: attack in pairs, one flick each (your notes, 2026-12-15) | Answered: A, B, D not kept; C measured 2026-12-16 (Q98), not kept | Nothing |
-| Q95 | Flicks that look too hard (your notes, seeds 1, 2, 5) | Open | Tuning |
+| Q95 | Flicks that look too hard (your notes, seeds 1, 2, 5) | Answered: D, narrowed to replace only hoofs; kept 2026-12-21 | Nothing |
 | Q96 | A flick played off the team's own goalkeeper (seed 6, 2-2, own goal at 01:50) | Answered: never; built and kept 2026-12-15 | Nothing |
 | Q97 | Shots trickle into the net: review shot speed (your request) | Answered: A, confirmed on 120 seeds and kept 2026-12-16 | Nothing |
 | Q98 | The one-two lookahead (Q94 C): design to agree before building | Answered: A; measured 2026-12-16, not kept (code kept, switched off) | Traits stage (T1) |
@@ -128,15 +128,16 @@ you. The last column says what is waiting on each one.
 | Q102 | The dummy play-out behind the keeper, measured: keep it? | Answered: A, kept 2026-12-17 (confirmed on 120 seeds) | Nothing |
 | Q103 | Candidate 6 traced: illegal block-flicks and the ball squeezed past the goal line | Answered: B; wall fix kept 2026-12-18 (confirmed on 120 seeds) | Nothing |
 | Q104 | The expert's goalkeeper spec: what to adopt (knock, dummy swap, walls) | Answered: C, walls kept; knock removed 2026-12-18 | Full swap later |
-| Q105 | Stuck attacks after lone runs: what to do (candidate 6, last item) | Answered: C, to confirm (Q106 and Q107 now done) | Your confirmation |
+| Q105 | Stuck attacks after lone runs: what to do (candidate 6, last item) | Answered: C, confirmed 2026-12-21 | Nothing |
 | Q106 | Your replay notes: hard flicks, play drifting to the corners, a "miss" in the shooting area | Answered: C; A + B kept 2026-12-18 | Q95, Q105 |
 | Q107 | Shoot more: take shots the keeper may save (Q64 C brought forward?) | Answered: A; built and measured 2026-12-20, not kept (Q108) | Nothing |
 | Q108 | Chance-based shooting (Q107 A): where a likely-save shot ranks, and the figures to measure | Answered: B built and measured; not kept (C), code stays off | Traits (T1, T2, T8) |
 | Q109 | Goals from around the 6-yard box (dull to watch) | Answered: A + refined B kept 2026-12-20 | Nothing (tap-ins after a mistake left for later) |
+| Q110 | Quick goals after a team loses the ball at its own goal (tap-ins after a mistake) | Answered: A, leave it | Nothing |
+| Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Open | Next session |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q95 (from your 2026-12-15 notes),
-Q70 (for later
+Open: Q111 (next stage), Q70 (for later
 league work, nothing waits on it now) and the
 traits log (T1 to T13, G1 to G4), which waits for the traits stage,
 after the full match.
@@ -3733,6 +3734,165 @@ fallback.
 > ended in a stuck attack. Suggested: no separate change for now; settle
 > Q94 first and see whether these flicks become rarer.
 
+> **AI note (2026-12-21, answering your question in the session: why
+> would a player flick its last touch at full power?):** A real player
+> would not, and the reason it happens here is that the flick is not
+> aimed. On a last touch with no planned pass, setup or shot, the AI
+> falls back to exploratory flicks: fixed directions round the ball at
+> fixed strengths, not aimed at a teammate or a space. Each is checked
+> against the defender's reply (Q44): afterwards some other piece with
+> touches left must still have a clear path to the ball. With the line
+> defence the teammates are usually 300 to 600 mm back, so a gentle
+> flick leaves the ball by the spent piece, where one block cuts the
+> only lane. A full-power flick in a lucky direction sends the ball
+> far enough that a route survives, so it is the only one that passes.
+> It works as a clearance, but it looks like a random hoof.
+>
+> New options, following on from A to C above (each one named setting,
+> measured on 60 seeds first):
+>
+> - **D. Aimed long passes on a last touch:** add candidates that aim
+>   the ball to stop within easy reach (for example 150 mm) of a
+>   teammate with touches left, at the strength that distance needs, as
+>   a "pass into space", ranked before exploratory flicks. The flick is
+>   then purposeful and only as hard as it needs to be.
+> - **E. Prefer a controlled loss:** on a last touch, an exploratory
+>   flick sending the ball more than 200 mm ranks below a gentle one
+>   even if the defender would then cut the attacker off. Calmer to
+>   watch, but more stuck attacks (it hands the ball over).
+> - **F. Leave it.**
+>
+> Suggested: **D**. It fixes the look by making the flick a real
+> pass, and does not weaken the attack (your Q77 principle).
+
+**Your response (given in the session on 2026-12-21):** A (the aimed
+long passes, relabelled D here so the letters do not clash with the
+options above).
+
+> **AI note (2026-12-21):** Recorded: D. On a last touch, the AI also
+> offers flicks aimed to stop the ball within easy reach of a teammate
+> with touches left, at the strength that distance needs, ranked before
+> exploratory flicks. Built behind a named setting, off until measured on
+> 60 seeds; the plan is agreed with you before building.
+
+> **AI note (2026-12-21, built and measured):** built behind
+> `LONG_PASSES_ON_LAST_TOUCH` in `sim_ai_verify.py` (off), with the passes
+> from `sim_ai_brain.long_pass_candidates`: aimed to stop 60, 100 or 150 mm
+> short of a teammate (and 50 mm to either side at 100 mm), up to 20 per
+> decision. A forward or sideways long pass is played before exploratory
+> flicks; a backward one beats an exploratory flick that sends the ball
+> over 200 mm. Seeds 0 to 59 (harness settings), off and on side by side:
+>
+> | | Off (today) | Long passes on |
+> |---|---|---|
+> | Goals (own goals) | 44 (0) | 38 (0) |
+> | Saves | 45 | 41 |
+> | Stuck attacks | 64 | 66 |
+> | Missed flicks | 81 | 78 |
+> | Fouls | 67 | 68 |
+> | Last-touch decisions | 731 | 731 |
+> | Long passes played | 0 | 37 (median strength 0.67, ball travel 231 mm) |
+> | Exploratory last touches sending the ball over 300 mm | 43 | 31 |
+> | Last touches at 90% strength or more | 83 | 75 |
+> | Attacker decision mean / p95 | 166 / 475 ms | 165 / 484 ms |
+>
+> - The long passes are used in about 1 last touch in 20. Unaimed hoofs
+>   on a last touch fall by about a quarter (43 to 31), and full-strength
+>   last touches a little (83 to 75). The rest of the hard last touches
+>   are planned flicks or cases where no long pass survives the
+>   defender's reply.
+> - Goals 44 to 38 and saves 45 to 41; 12 of 60 scores changed. A change
+>   of this size on 60 short matches has been chance before (Q83).
+>   Decision time is unchanged.
+> - The planner's pass strengths run 35 to 60 mm long in simulation, so
+>   the ball usually stops nearer the teammate than aimed.
+>
+> Options: **A.** confirm on seeds 60 to 119, then decide; **B.** keep it
+> now; **C.** do not keep it. Suggested: **A**, since the fall in goals
+> needs a second set before it is judged against your Q77 principle.
+
+**Your response (given in the session on 2026-12-21):** A, confirm on
+seeds 60 to 119.
+
+> **AI note (2026-12-21, confirmed on seeds 60 to 119):**
+>
+> | | Seeds 60 to 119: off | On | All 120: off | On |
+> |---|---|---|---|---|
+> | Goals (own goals) | 43 (1) | 41 (1) | 87 (1) | 79 (1) |
+> | Saves | 49 | 45 | 94 | 86 |
+> | Stuck attacks | 67 | 71 | 131 | 137 |
+> | Missed flicks | 61 | 57 | 142 | 135 |
+> | Long passes played | 0 | 41 | 0 | 78 |
+> | Exploratory last touches over 300 mm | 52 | 36 | 95 | 67 |
+> | Last touches at 90% strength or more | 86 | 74 | 169 | 149 |
+> | Attacker decision mean | 163 ms | 161 ms | | |
+>
+> - **The look improves:** unaimed hoofs on a last touch fall by about
+>   30% over 120 seeds (95 to 67), and full-strength last touches by about
+>   12% (169 to 149).
+> - **Goals fall a little in both sets** (44 to 38, then 43 to 41; 87 to
+>   79 over 120, about 9%), with a few fewer saves and a few more stuck
+>   attacks. Each set alone is within chance, but both point the same
+>   way, so it may cost the attack slightly. 11 of these 60 scores
+>   changed.
+> - A likely reason: a forward long pass is played at once, before
+>   exploratory flicks are even tried, so it also replaces gentle
+>   exploratory flicks that would have kept the attack going.
+>
+> Options:
+>
+> - **A.** Keep it as built.
+> - **B.** Narrow it and measure once more on 120 seeds: a long pass
+>   replaces only an exploratory flick that sends the ball over 200 mm
+>   (a hoof), never a controlled one, forward or backward.
+> - **C.** Do not keep it (code stays, off, for a passing-style trait,
+>   T9).
+>
+> Suggested: **B**. It targets exactly the flicks you objected to, and
+> should leave the attack as it is.
+
+**Your response (given in the session on 2026-12-21):** B.
+
+> **AI note (2026-12-21):** Narrowed as B: the long pass is looked for
+> only when the chosen flick would be an exploratory one sending the ball
+> over 200 mm without scoring, and replaces only that (forward, sideways
+> or a step back; never a repeat or dead end). Being measured on 120
+> seeds; still off.
+
+> **AI note (2026-12-21, narrowed version measured on 120 seeds):**
+> against the same off runs:
+>
+> | | Off (today) | As first built | Narrowed (B) |
+> |---|---|---|---|
+> | Goals (own goals) | 87 (1) | 79 (1) | 84 (1) |
+> | Saves | 94 | 86 | 89 |
+> | Stuck attacks | 131 | 137 | 134 |
+> | Missed flicks | 142 | 135 | 129 |
+> | Long passes played | 0 | 78 | 39 |
+> | Exploratory last touches over 300 mm | 95 | 67 | 64 |
+> | Last touches at 90% strength or more | 169 | 149 | 150 |
+> | Scores changed (of 120) | | 23 | 15 |
+>
+> - **Same improvement in the look, without the cost:** hoofs on a last
+>   touch fall by a third (95 to 64), as with the first version, from half
+>   as many long passes. Goals 87 to 84 and saves 94 to 89 are within
+>   chance (each 60-seed set: 44 to 40, 43 to 44). Decision time unchanged.
+> - The long passes that remain are fairly firm (median strength 0.77),
+>   since they replace flicks that were hard already; they are aimed at a
+>   teammate rather than into nowhere.
+>
+> Options: **A.** keep it (switch it on; refresh the baselines and
+> `AI_SEEDS.md`, so you can watch it in the replay viewer); **B.** do not
+> keep it. Suggested: **A**.
+
+**Your response (given in the session on 2026-12-21):** Yes, switch them on
+and refresh the baselines and AI_SEEDS; update the docs too.
+
+> **AI note (2026-12-21):** Kept: `LONG_PASSES_ON_LAST_TOUCH = True`. The
+> rules ("An aimed pass, not a hoof, on a last touch" and "Aimed long
+> passes on a last touch"), `MODULES.md`, `AI_SEEDS.md` and the baselines
+> are updated. Q95 is closed.
+
 ### Q96 — A flick played off the team's own goalkeeper (your note on seed 6, 2-2, 2026-12-15)
 
 Seed 6 with the 2-2 formation (2-minute halves), Away's goal at 01:50 is
@@ -4504,6 +4664,13 @@ attacks first (A).
 **Your response (given in the session on 2026-12-18):** Agreed: C (accept for
 equal players), settled after Q106 and Q107 are measured.
 
+**Your response (given in the session on 2026-12-21):** Agree C.
+
+> **AI note (2026-12-21):** Closed: stuck attacks after lone runs (131
+> over 120 seeds, about 1 attack in 10, after Q106 and Q109) are accepted
+> for equal players; formations (T10) and traits (T1, T9) may change them
+> later. No code change.
+
 ### Q106 — Your replay notes: hard flicks, the corners and a "miss" (2026-12-18)
 
 Traced on the current code (harness settings), no project code changed.
@@ -5070,6 +5237,89 @@ refresh the baselines and AI_SEEDS. Update the docs too.
 > the chance-shooting item, "Match harness", "Tuning") and `MODULES.md`
 > are updated. Still open from the trace: the tap-ins after a defending
 > team's fallback flick at its own goal hits an attacker (4 of 19).
+
+### Q110 — Quick goals after a team loses the ball at its own goal (2026-12-21)
+
+From the Q109 trace (4 of 19 close-in goals were tap-ins after a mistake).
+Traced again with today's code (seeds 0 to 119, harness settings, no
+project code changed; scratch `trace_tapins.py`). For every goal, the
+trace found how the scorer won the ball and what the conceding team had
+just done.
+
+- **86 goals** (own goals left out). 61 followed a change of possession
+  (the rest came from kick-offs). **6 (7%)** followed the conceding team
+  losing the ball with it within 150 mm of its own goal line. Each was
+  scored 2 to 8 seconds later, from 11 to 88 mm out. That is about 1
+  match in 20.
+- **What the conceding team had done:**
+  - **No legal touch at all, 2:** seed 28 at 03:48 and seed 33 at 03:14.
+    The ball was 22 and 29 mm from its goal line and the dummy goalkeeper
+    found no legal flick, so it made the stuck move and lost the ball.
+  - **Last-resort flick, nothing kept the ball, 2:** seed 27 at 02:32
+    (ball 11 mm out, onto its goal line inside the goal-area span) and
+    seed 77 at 00:55 (12 mm out, into an attacker). No flick kept the
+    ball even with perfect aim, and none of the dummy's flicks (32 and 16
+    tried) kept it either.
+  - **Flick error, 2:** seed 14 at 01:36 (a full-strength last-resort
+    flick 25 mm out that would have kept the ball with perfect aim,
+    missed) and seed 35 at 02:31 (a pass 88 mm out that clipped a
+    teammate first, a foul).
+- In none of the 6 did the team have a safer option the AI passed over.
+  Every one was a position with no flick that keeps the ball, or a flick
+  error. Last session's four cases (seeds 53, 54, 79, 116) no longer
+  happen with today's code.
+
+Seeds to watch (harness settings): 14 at 01:36, 27 at 02:32, 77 at
+00:55, 28 at 03:48.
+
+Options:
+
+- **A. Leave it.** Rare, and each case is a fair result of a hopeless
+  position or a flick error.
+- **B. A "safest loss" when nothing keeps the ball near the own goal:**
+  in the last resort, with the ball within 150 mm of the team's own goal
+  line, rank flicks by where the ball ends up away from the team's own
+  goal and away from the opponents' reach, instead of by nearness to the
+  opponent's goal. A clearance rather than a hand-over. Measure on 120
+  seeds; the effect can be at most about 4 goals in 86.
+- **C. A wider dummy play-out:** let the dummy also play a ball up to
+  60 mm from the goal line (the goal-area depth), not only behind the
+  keeper. In the 6 cases the dummy found no keeping flick, so the gain is
+  likely small.
+
+Suggested: **A**. The cases are rare, and none shows the AI choosing badly.
+
+**Your response (given in the session on 2026-12-21):** Leave the tap-ins (A).
+
+> **AI note (2026-12-21):** Recorded: A. No change; closed.
+
+### Q111 — Which stage comes next? (2026-12-21)
+
+The 5-a-side tuning list is finished: the last items (Q95, Q105, Q110)
+were settled on 2026-12-21. Today's equal players score about 5.3 goals
+per 30 minutes, inside your 2 to 8 guide. Three stages are recorded as
+"later":
+
+- **A. 11-a-side** (Q74: the target the tuning should work for). Add
+  formations with 10 field pieces (4-4-2, and the 10-piece line
+  defence), run a first measured trial (goals, how attacks end, decision
+  time, run time), then re-tune where needed. The decision-time options
+  that change play were left for this step (Q100). The 2026-12-08 trial
+  (4 seeds) gave more goals, fewer stuck attacks and decisions about
+  three times as slow.
+- **B. The full dummy goalkeeper swap** from your expert's spec (Q104
+  C): the dummy replaces the rod keeper as a figure, and the goal is
+  open until the rod keeper may return; the walls stay. A large rules
+  change, planned in stages.
+- **C. Player traits** (stage 6): go through the traits log below (G1 to
+  G4, T1 to T13) and decide which to keep. Several named settings are
+  already waiting for traits (chance-based shooting, the one-two
+  lookahead, the support preference).
+
+Suggested: **A**, starting with a report-only trial, since the tuning
+is meant to hold at 11-a-side and its results show what B and C need.
+
+**Your response: TBD**
 
 ## Player traits (later stage)
 

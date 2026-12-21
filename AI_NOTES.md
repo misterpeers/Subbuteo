@@ -15,97 +15,96 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (updated 2026-12-20 after Q109 A + B, the
-slow siege stopped and the shooting-angle preference, both kept; test
-count 459; the suite, all ten scenario runs, the match harness and the
-quick check were run after the last code change; scenario runs 100
-seeds from 0, home team; times on LAPTOP, run alongside other jobs):
+**Commands and baselines** (updated 2026-12-21 after Q95 D, the aimed
+long pass on a last touch, kept; test count 469; the suite, all ten
+scenario runs, the match harness and the quick check were run after the
+last code change; scenario runs 100 seeds from 0, home team; times on
+LAPTOP, run alongside other jobs):
 
 | Command | Expected |
 |---|---|
-| `python -m unittest discover -p "test_*.py"` | 459 tests passing (about 80 to 220 s; 173 s on 2026-12-20 alongside the harness) |
+| `python -m unittest discover -p "test_*.py"` | 469 tests passing (about 80 to 220 s; 118 s on 2026-12-21 alongside the harness) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goals, 5.5 flicks per goal, 553 decisions (507 planned / 46 sampled), 0 `no_plan`, 0 `flick_limit` |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100%, 5.6, 558 (512 / 46) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100%, 5.7, 574 (523 / 51) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100%, 5.6, 556 (519 / 37) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 80%, 9.5, 1042 (738 / 266 / 29 last resort, 9 no move), 7 `opponent_contact`, 9 `stuck`, 1 `possession_transfer`, 3 `flick_limit` (first seeds 3, 4, 8, 16, 20, 22, 24, 36, 39, 43); defender 942 responses: 510 blocks, 233 closing in, 0 illegal, 199 no move |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 2` | 91%, 10.0, 1013 (767 / 214 / 27 last resort, 5 no move), 4 `opponent_contact`, 5 `stuck` (first seeds 16, 24, 28, 31, 39, 43, 44, 77, 93); 913 responses: 519 / 201 / 0 / 193 |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 82%, 10.7, 1110 (785 / 286 / 32 last resort, 7 no move), 6 `opponent_contact`, 7 `stuck`, 2 `possession_transfer`, 3 `flick_limit` (first seeds 0, 6, 7, 21, 31, 36, 38, 39, 43, 50); 1010 responses: 668 / 233 / 0 / 109 |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100%, 5.6, 557 (521 / 36) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 80%, 9.4, 1038 (735 / 264 / 30 last resort, 9 no move), 7 `opponent_contact`, 9 `stuck`, 1 `possession_transfer`, 3 `flick_limit` (first seeds 3, 4, 8, 16, 20, 22, 24, 36, 39, 43); defender 938 responses: 508 blocks, 234 closing in, 0 illegal, 196 no move |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 2` | 91%, 9.9, 1002 (759 / 210 / 28 last resort, 5 no move), 4 `opponent_contact`, 5 `stuck` (first seeds 16, 24, 28, 31, 39, 43, 44, 77, 93); 902 responses: 512 / 199 / 0 / 191 |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 81%, 10.8, 1138 (799 / 298 / 34 last resort, 7 no move), 6 `opponent_contact`, 7 `stuck`, 2 `possession_transfer`, 4 `flick_limit` (first seeds 0, 4, 6, 7, 21, 31, 36, 38, 39, 43); 1038 responses: 687 / 238 / 0 / 113 |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --goalkeeper` | 100%, 5.7, 571 (518 / 53) |
 | `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --goalkeeper` | 100%, 5.8, 579 (529 / 50) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 33%, 11.1, 1440 (870 / 447 / 98 last resort, 25 no move), 17 `save`, 25 `stuck`, 11 `opponent_contact`, 4 `possession_transfer`, 10 `flick_limit` (first seeds 0, 1, 2, 3, 4, 5, 6, 7, 9, 11); 1340 responses: 814 / 315 / 0 / 211 |
-| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 6 goals (home 0, away 6, no own goal), 0 to 2 a match, 4.5 per 30 min; scores 0-1, 0-0, 0-1, 0-0, 0-1, 0-0, 0-2, 0-0, 0-1, 0-0; 106 attacks, 696 flicks; ends: goal 6, save 9, blocked 29, missed 18, illegal contact 8, teammate contact 4, stuck 8, goal-line transfer 4, time up 20; saves home 6 / away 3; 708 decisions (planned 485 / sampled 181 / last resort 30 / goalkeeper 4 / no move 8); play-outs 0 knocks, 4 dummy flicks; 612 responses (355 / 211 / 2 / 44) (2026-12-20 after Q109 A + B) |
+| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 33%, 11.5, 1452 (875 / 454 / 98 last resort, 25 no move), 17 `save`, 25 `stuck`, 11 `opponent_contact`, 4 `possession_transfer`, 10 `flick_limit` (first seeds 0, 1, 2, 3, 4, 5, 6, 7, 9, 11); 1352 responses: 826 / 315 / 0 / 211 |
+| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 7 goals (home 2, away 5, no own goal), 0 to 2 a match, 5.2 per 30 min; scores 1-0, 0-0, 0-1, 0-0, 0-1, 0-0, 0-2, 0-0, 1-1, 0-0; 110 attacks, 694 flicks; ends: goal 7, save 8, blocked 28, missed 20, illegal contact 8, teammate contact 4, stuck 9, goal-line transfer 6, time up 20; saves home 5 / away 3; 707 decisions (planned 490 / sampled 176 / last resort 28 / goalkeeper 4 / no move 9); play-outs 0 knocks, 4 dummy flicks; 609 responses (355 / 211 / 2 / 41) (2026-12-21 after Q95 D) |
 
 Quick headless match check: `python -c "import sim_match as m;
 mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt);
 print(mt.home_score, mt.away_score)"` gives **0-0**. Seeded figures
 (goal rates, flicks per goal, decisions, outcomes, scores, test count)
 must match on any machine; compare timings only on the same machine.
-Over 120 seeds (0 to 119) the current code gives 87 goals (1 own; 5.4
-per 30 minutes), 94 saves, 131 stuck attacks, 15 goals beginning under
-100 mm from the goal line (10 inside the goal area). Run harness
+Over 120 seeds (0 to 119) the current code gives 84 goals (1 own; 5.3
+per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
+hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
 commands with `run_in_background`, never as detached `&` jobs.
 
-**Task: settle Q105 and Q95, then trace the tap-ins after a mistake.**
-Q107 (chance-based shooting) was built and left off on 2026-12-20
-(Q108 C), and the slow siege near goal was stopped (Q109, kept). Plan
-to present at the start of the session (wait for approval before
-building anything):
+**Task: choose the next stage with the user (Q111), then plan it.**
+The 5-a-side tuning list is finished: on 2026-12-21 Q105 (stuck attacks
+after lone runs) was accepted for equal players, Q110 (quick goals after
+a team loses the ball at its own goal) was traced and left, and Q95
+(hard flicks) was settled with the aimed long pass on a last touch
+(`LONG_PASSES_ON_LAST_TOUCH`, kept). Plan to present at the start of the
+session (wait for approval before building anything):
 
-1. **Q105** (stuck attacks after lone runs; answered C, accept for
-   equal players, "to confirm after Q106 and Q107"): both are now done;
-   report the current stuck figures (131 over 120 seeds, about 1 attack
-   in 10) and ask the user to confirm C, so it closes.
-2. **Q95** (hard flicks): suggest closing it. Q106 B covers the case
-   where a gentler flick existed; the rest are lone-run final touches.
-3. **New candidate (from the Q109 trace):** 4 of the 19 close-in goals
-   were quick tap-ins after the defending team's fallback (exploratory
-   or last-resort) flick out of its own goal area hit an attacker or a
-   teammate (seeds 53, 54, 79, 116 with the old code). Trace these with
-   the current code (report only, no project code changed): how often,
-   which flicks, whether a dummy play-out or a safer clearance existed.
-   Then ask the user (next free number Q110). Name seeds to watch.
+1. Ask **Q111** (in `AI_QUERIES.md`): which stage comes next. The
+   candidates, all recorded as "later" items:
+   - **A. 11-a-side** (Q74: the target the tuning should work for):
+     formations with 10 field pieces (4-4-2, the 10-piece line
+     defence), a first measured trial (goals, how attacks end, decision
+     time, run time), then any re-tuning; decision-time options that
+     change play were left for this step (Q100).
+   - **B. The full dummy goalkeeper swap** from the expert's spec
+     (`subbuteo-goalkeeper-rules-spec.md`, Q104 C): the dummy replaces
+     the rod keeper as a figure, the goal is open until it may return;
+     walls stay. A large rules change; plan in stages.
+   - **C. Player traits** (stage 6): go through the traits log (G1 to
+     G4, T1 to T13) with the user; named settings waiting for traits
+     include `CHANCE_BASED_SHOOTING`, `ONE_TWO_LOOKAHEAD`,
+     `PREFER_SUPPORT`.
+   Suggested: **A**, a report-only first trial (no project code
+   changed beyond adding formations), since the tuning is meant to hold
+   at 11-a-side and its results decide what B and C need.
+2. Then plan the chosen stage in steps, each measured and reported
+   before it is kept.
 
-Scratch scripts from 2026-12-20 in
-`C:\Users\peers\AppData\Local\Temp\claude\s\624424543561\scratchpad`
-(may be cleared): `try_chance.py PROJECT SETTINGS FIRST COUNT JOBS TAG`
-(harness with settings switched, logging chance-shot decisions),
-`hm_collect.py PROJECT SETTINGS FIRST COUNT JOBS OUT` (harness report
-plus one JSON line per goal: where the scoring flick began, turned to
-attack +X; stops logging at time up) and `hm_render.py OUT.png TITLE
-SUBTITLE IN.jsonl...` (goal heat map; `HM_TOP=N` fixes the colour
-scale), `trace_close_goals.py PROJECT SEEDS JOBS OUT` (each goal from
-under 100 mm with its whole attack), `trace_shots_pos.py`, `try_set.py`,
-`seed_catalogue.py 0 20` (the `AI_SEEDS.md` listing). Heat maps from
-2026-12-20 there: `heatmap_goals_today.png` (before Q109),
-`heatmap_goals_angle2.png` (the kept code). Older scripts
-(`trace_flicks.py`, `trace_decision.py`, `trace_stuck.py`,
-`trace_c6.py`) are in the 2026-12-18 scratchpad
-`C:\Users\peers\AppData\Local\Temp\claude\s\219264000439\scratchpad`.
+Scratch scripts from 2026-12-21 in
+`C:\Users\peers\AppData\Local\Temp\claude\s\923050356828\scratchpad`
+(may be cleared): `try_long.py PROJECT SETTINGS FIRST COUNT JOBS TAG`
+(harness with settings switched, logging last-touch flicks),
+`trace_tapins.py PROJECT FIRST COUNT JOBS OUT` (goals after a loss near
+the conceding team's goal), `find_long.py FIRST END` (when long passes
+are played), and copies of `seed_catalogue.py 0 20` (the `AI_SEEDS.md`
+listing), `hm_collect.py`, `hm_render.py` (goal heat maps),
+`trace_close_goals.py`, `trace_shots_pos.py`, `try_chance.py`. The
+2026-12-11 `try_eleven.py` (11-a-side formations patched into the
+harness) is gone; the Q74 notes say how it worked (worker initializer
+adding formations `442` and `line10` to `sim_match_harness.FORMATIONS`).
 
 **Standing principles:** realistic but entertaining; do not weaken the
 attacker's decision-making to lower scoring (Q77); report each change's
 effect on goals and on how attacks end before keeping it; changes of a
 fifth or less on 60 short matches can be chance (Q83), so confirm on 60
 more seeds; name seeds to watch in every report (`AI_SEEDS.md`); goal
-heat maps (`hm_collect.py`, `hm_render.py`) show where goals come from,
-and the user finds goals walked in from the goal area dull (Q109).
+heat maps show where goals come from, and the user finds goals walked in
+from the goal area dull (Q109).
 
 At the start of the session:
 
 1. Start the test suite and the match harness in the background and say
    whether they match the table (Q80 A).
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Present the plan above and wait for approval.
-4. Open questions: Q105 (answered C, to confirm), Q95 (suggest
-   closing), Q70 (league, nothing waits on it), the traits log (G1 to
-   G4, T1 to T13). Next free question number: Q110.
-
-Later (not now): the full dummy goalkeeper swap from the expert's spec
-(`subbuteo-goalkeeper-rules-spec.md`, Q104: the dummy replaces the rod
-keeper, open goal until it may return; walls stay); 11-a-side; traits
-(named settings waiting for them include `CHANCE_BASED_SHOOTING`,
-`ONE_TWO_LOOKAHEAD`, `PREFER_SUPPORT`).
+3. Present Q111 and wait for the user's choice.
+4. Open questions: Q111 (next stage), Q70 (league, nothing waits on
+   it), the traits log (G1 to G4, T1 to T13). Next free question
+   number: Q112.
 
 If the user gives a different instruction, follow it.
 
@@ -2278,6 +2277,92 @@ trace the tap-ins after a mistake). All docs (rules, `MODULES.md`,
 this file were rewritten with CRLF this session (they were LF; git
 normalises on commit); `AI_SEEDS.md` is LF.
 
+Session on 2026-12-21 (LAPTOP, versions unchanged: Python 3.13.7,
+pygame 2.6.1; no outside code, HEAD `0dc84f7`): suite and match harness
+started in the background at the start; both matched exactly (459
+tests in 118 s; match harness seeds 0 to 9 identical to the baseline,
+97 s with `--jobs 2`, attacker mean 205 / max 4277 ms, alongside the
+tests). No new answers in `AI_QUERIES.md`; `USER_NOTES.md` unchanged
+since 2026-12-15. "Next task" plan presented (Q105 confirm C, close
+Q95, trace the tap-ins after a mistake). The user asked why a last
+touch would be flicked at full power: it is an unaimed exploratory
+flick, the only one whose ball still leaves a route after the
+defender's reply (Q44). **Answers (session):** Q95 D (aimed long
+passes on a last touch, to stop the ball within easy reach of a
+teammate with touches left, ranked before exploratory flicks; named
+setting, measured on 60 seeds first); Q105 C confirmed and closed.
+**Tap-in trace** (scratch `trace_tapins.py PROJECT FIRST COUNT JOBS OUT`
+in `C:\Users\peers\AppData\Local\Temp\claude\s\923050356828\scratchpad`,
+output `tap_0_119.jsonl`; seeds 0 to 119, no project code changed): 86
+goals, 6 (7%) within 8 s of the conceding team losing the ball within
+150 mm of its own goal line (seeds 14, 27, 28, 33, 35, 77): 2 stuck (no
+legal touch, no dummy flick), 2 last resort with nothing keeping the
+ball, 2 flick error. No safer option passed over. Asked **Q110**
+(suggested A, leave it). Next free question number: Q111.
+**Q95 D built, off** (`sim_ai_brain.long_pass_candidates` with
+`LONG_PASS_STOP_SHORT_MM` (60, 100, 150), `LONG_PASS_SIDE_OFFSET_MM` 50,
+`LONG_PASS_EDGE_MARGIN_MM` 15; `sim_ai_verify.LONG_PASSES_ON_LAST_TOUCH`
+(False), `MAX_LONG_PASS_CANDIDATES` 20; a stage in
+`plan_verified_team_flick` before sampling: a forward or sideways long
+pass is played at once; a step-back one beats an exploratory flick that
+sends the ball over `CONTROLLED_TRAVEL_MM` without scoring). Tests
+`LongPassTests` (4) and `LongPassVerifyTests` (5). Seen: the planner's
+pass strengths overshoot by 35 to 60 mm in simulation. Measuring with
+scratch `try_long.py PROJECT SETTINGS FIRST COUNT JOBS TAG` (logs
+last-touch flicks to `last_TAG_<pid>.txt`).
+**Measured** (seeds 0 to 59, off and on side by side, `--jobs 2` each;
+outputs `long_off_0_59.txt`, `long_on_0_59.txt`, `last_off_all.txt`,
+`last_on_all.txt`): goals 44 / 38, saves 45 / 41, stuck 64 / 66, missed
+81 / 78; 37 long passes in 731 last touches; exploratory last touches
+over 300 mm 43 / 31; last touches at 0.9 or more 83 / 75; decision mean
+166 / 165 ms; 12 of 60 scores changed. Asked under Q95 (suggested
+confirm on seeds 60 to 119). Setting still off.
+**User:** confirm Q95 D on seeds 60 to 119 (running); Q110 A (leave the
+tap-ins; closed).
+**Confirmed on seeds 60 to 119** (`long_off_60_119.txt`,
+`long_on_60_119.txt`): goals 43 / 41, saves 49 / 45, stuck 67 / 71; 41
+long passes; hoofs 52 / 36. Over 120 seeds: goals 87 / 79, saves 94 /
+86, stuck 131 / 137, hoofs 95 / 67, last touches at 0.9 or more 169 /
+149, decision time the same. The off run reproduces the baseline (87
+goals). Asked under Q95 (suggested B: a long pass replaces only an
+exploratory flick over 200 mm, measured once more). Setting still off.
+**User: B.** Narrowed: the early return is gone; `_best_long_pass` (new
+helper) runs only when the chosen flick is exploratory, does not score
+and sends the ball over `CONTROLLED_TRAVEL_MM`, and its pass (level at
+most step back) replaces it. Tests `LongPassVerifyTests` rewritten (6).
+Measuring on seeds 0 to 119 (`long_nb_*`, `last_nb0_*`, `last_nb60_*`)
+against the earlier off runs.
+**Measured** (120 seeds): goals 87 / 84, saves 94 / 89, stuck 131 /
+134, missed 142 / 129, 39 long passes, hoofs 95 / 64, last touches at
+0.9 or more 169 / 150, decision time the same, 15 of 120 scores changed
+(0, 8, 16, 17, 23, 25, 31, 47, 58, 74, 77, 85, 100, 101, 102). Asked
+under Q95 whether to keep it (suggested keep). Setting still off.
+**Kept (user: "switch them on and refresh the baselines and AI_SEEDS;
+update the docs too"):** `LONG_PASSES_ON_LAST_TOUCH = True`; test
+`test_on_for_equal_players`. 469 tests pass (118 s); no test needed a new
+seed. Match harness seeds 0 to 9: 7 goals (seeds 0 and 8 changed); quick
+check 0-0; scenario runs: six unchanged, the 4-piece blocker run and the
+four defender runs changed slightly (new rows above). `AI_SEEDS.md`
+refreshed (scratch `seed_catalogue.py 0 20`, output `catalogue_q95.txt`;
+`find_long.py` lists the long passes): only seeds 0, 8, 16, 17 changed;
+14 goals, 12 saves, 8 dummy flicks, 3 illegal block-flicks, 6 long
+passes. Docs updated at the user's request: rules (new "An aimed pass,
+not a hoof, on a last touch" bullet under "Attacking flicks", a new
+"Aimed long passes on a last touch" implementation item, the scenario
+and match harness figures, "Tuning for realistic play"), `MODULES.md`
+(`long_pass_candidates`, the verifier item, the flick flow, both tests
+rows), `AI_QUERIES.md` (Q95 kept and closed, Q105 and Q110 closed),
+`AI_SEEDS.md`. Not linted. **Files changed on 2026-12-21:**
+`sim_ai_brain.py`, `sim_ai_verify.py`, `test_sim_ai_brain.py`,
+`test_sim_ai_verify.py`; docs `SUBBUTEO_SIM_RULES.md`, `MODULES.md`,
+`AI_SEEDS.md`, `AI_QUERIES.md` (Q95, Q105, Q110, Q111), this file.
+**Session ended with "EXECUTE ORDER 66"**: no code changed after the
+final runs (469 tests, all ten scenario runs, the match harness, quick
+check 0-0), so they are the baselines in "Next task"; `AI_SEEDS.md` is
+for the final code. "Next task" rewritten (choose the next stage, Q111).
+All docs (rules, `MODULES.md`, `AI_SEEDS.md`, `AI_QUERIES.md`) are up to
+date; `CLAUDE.md` and `.github/copilot-instructions.md` unchanged.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -3966,21 +4051,20 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-20 (Q108 and Q109 asked and settled that day) (see
+Open as of 2026-12-21 (Q95, Q105 and Q110 settled that day; Q111 asked) (see
 the status table at the top of `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q105 | Stuck attacks after lone runs (answered C, to confirm now that Q106 and Q107 are done) | Next task |
-| Q95 | Flicks that look too hard (asked 2026-12-15; suggest closing) | Next task |
+| Q111 | Which stage comes next: 11-a-side, the full dummy goalkeeper swap, or traits | Next task |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69, Q71 to Q94, Q96 to Q104 and Q106 to Q109; Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69 and Q71 to Q110; Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q110 at the time of writing; trait ideas go in the traits log as T14
+number, Q112 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

@@ -16,6 +16,7 @@ from sim_ai_brain import (
     Obstacle,
     bank_pass_candidates,
     block_flick_cap,
+    long_pass_candidates,
     opposing_goalkeeper_obstacles,
     opposing_piece_circles,
     plan_team_flick_candidates,
@@ -176,6 +177,13 @@ OPEN_GOAL_MIN_DEPTH_MM = 60.0
 # Q65: the most flicks simulated for a last-resort flick, when no flick keeps
 # the ball but some may still touch it legally.
 MAX_LAST_RESORT_CANDIDATES = 48
+# Q95 D (narrowed, B): when the chosen flick would be an unaimed exploratory
+# flick sending the ball more than ``CONTROLLED_TRAVEL_MM`` (a hoof), a
+# piece on its last touch plays an aimed long pass that stops just short of
+# a teammate instead (``long_pass_candidates``). Measured over 120 seeds on
+# 2026-12-21: hoofs on a last touch 95 to 64, goals 87 to 84 (within chance).
+LONG_PASSES_ON_LAST_TOUCH = True
+MAX_LONG_PASS_CANDIDATES = 20
 # Q65: the last resort also tries near-grazing contacts, 18 mm either side
 # of the ball's center (contact needs less than 20.25 mm), so a ball wedged
 # against the goalkeeper or the goal line can be played from the side.
@@ -1557,6 +1565,14 @@ def plan_verified_team_flick(
     then reach the ball, it counts as a dead end (ranked last, never
     forbidden).
 
+    With ``LONG_PASSES_ON_LAST_TOUCH`` on (Q95 D, narrowed to B), when the
+    chosen flick would be an exploratory one that sends the ball more than
+    ``CONTROLLED_TRAVEL_MM`` without scoring (an unaimed hoof), a piece on
+    its last touch may play an aimed long pass that stops just short of a
+    teammate instead (``_best_long_pass``), if one is usable and is no
+    worse than a step back. Controlled exploratory flicks are never
+    replaced. Not at a kick-off.
+
     With chance-based shooting on (``CHANCE_BASED_SHOOTING``, Q107 A, Q108
     B), the ball inside the shooting area and no planned flick that scores
     with perfect aim, shots are also judged by their chance of scoring with
@@ -1783,7 +1799,81 @@ def plan_verified_team_flick(
         return VerifiedFlick(best[1], best[2], tried)
     if sampled is None:
         return None
+    if (
+        LONG_PASSES_ON_LAST_TOUCH
+        and kick_off_piece_id is None
+        and not sampled[1].goal
+        and sampled[1].ball_travel_mm > CONTROLLED_TRAVEL_MM
+    ):
+        before = checker.simulated
+        long_pass, long_tried = _best_long_pass(
+            world,
+            attackers,
+            touch_counts,
+            planning_obstacles,
+            visited_ball_positions,
+            checker,
+            accept,
+        )
+        tried += long_tried + checker.simulated - before
+        if (
+            long_pass is not None
+            and _planned_level(long_pass[0][0]) <= LEVEL_STEP_BACK
+        ):
+            return VerifiedFlick(long_pass[1], long_pass[2], tried)
     return VerifiedFlick(sampled[0], sampled[1], tried, source="sampled")
+
+
+def _best_long_pass(
+    world: PhysicsWorld,
+    attackers: list[Body],
+    touch_counts: dict[str, int],
+    planning_obstacles: list,
+    visited_ball_positions: Sequence[Vector2],
+    checker: "_ShotChecker",
+    accept: Callable[[FlickOutcome], bool],
+) -> "tuple[_Ranked | None, int]":
+    """Choose the best aimed long pass by a piece on its last touch (Q95 D).
+
+    The passes come from ``long_pass_candidates`` (at most
+    ``MAX_LONG_PASS_CANDIDATES``, weakest first); each is simulated and
+    checked like a planned flick, including the shot and defender
+    lookaheads (``_select``).
+
+    Args:
+        world: The current world; it is not modified.
+        attackers: The attacking team's field pieces.
+        touch_counts: Consecutive touches already used by each piece.
+        planning_obstacles: Areas the planner avoids, opposing pieces
+            included.
+        visited_ball_positions: Where the ball has stopped earlier in this
+            attack (the loop guard).
+        checker: The decision's checker.
+        accept: The decision's test for a usable outcome.
+
+    Returns:
+        tuple: The best usable pass with its rank key and outcome, or
+        ``None``; and how many passes were simulated.
+    """
+    entries: list[_Ranked] = []
+    tried = 0
+    for plan in long_pass_candidates(
+        [
+            (piece.body_id, piece.position, touch_counts.get(piece.body_id, 0))
+            for piece in attackers
+        ],
+        world.ball.position,
+        planning_obstacles,
+        passer_touches_used=MAX_CONSECUTIVE_TOUCHES - 1,
+    )[:MAX_LONG_PASS_CANDIDATES]:
+        outcome = _simulate_candidate(world, plan, touch_counts, checker)
+        tried += 1
+        if not accept(outcome):
+            continue
+        entries.append(
+            (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
+        )
+    return _select(entries, checker, DEAD_END_CATEGORY), tried
 
 
 _Ranked = tuple[_RankKey, FlickPlan, FlickOutcome]

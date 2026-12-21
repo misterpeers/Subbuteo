@@ -425,6 +425,14 @@ match for both teams, with the line defence as the default.
   clear, legal next contact. This is the standard fallback. Riskier styles of
   play that accept a flick likely to lose possession may be added later as a
   per-team setting; they are not the default.
+- **An aimed pass, not a hoof, on a last touch:** When a piece on its
+  last touch has nothing better than an unaimed flick that would send
+  the ball more than 200 mm, it plays an aimed long pass instead: the
+  ball is aimed to stop just short of a teammate (60 to 150 mm short, on
+  the side facing the ball), at the strength that distance needs, so
+  the teammate plays it next. The pass is checked like any other flick
+  (possession kept, a clear next contact, the defender's reply). It may
+  go backward; a controlled flick that keeps the ball is never replaced.
 - **Never off the own goalkeeper:** The attacker never plays a flick that
   sends the ball onto its own goalkeeper, even one that would rebound
   safely with perfect aim: a small flick error turns it into an own goal.
@@ -961,6 +969,21 @@ turn controller.
   scoring and three-touch runs unchanged and made decisions about 60%
   slower, so it is off; kept as a named setting for a later
   intelligence trait.
+- **Aimed long passes on a last touch:** when the chosen flick would be
+  an exploratory one that sends the ball more than 200 mm without
+  scoring, a piece on its last touch plays an aimed long pass instead,
+  if one keeps the ball and is no worse than a step back: up to 20
+  passes are simulated, aimed to stop 60, 100 or 150 mm short of a
+  teammate with touches left (and 50 mm to either side at 100 mm), at
+  the strength the planner gives for that distance
+  (`LONG_PASSES_ON_LAST_TOUCH`, Q95 D, kept 2026-12-21). Over 120 seeded
+  matches unaimed hoofs on a last touch fell by a third (95 to 64) and
+  full-strength last touches from 169 to 150, with scoring about the
+  same (87 to 84 goals). The planner's pass strengths run 35 to 60 mm
+  long in simulation, so the ball usually stops nearer the teammate
+  than aimed. A first version, which also replaced controlled
+  exploratory flicks with a forward long pass, cost about a tenth of the
+  goals and was not kept.
 - **Chance-based shooting (built, switched off):** with the ball in the
   shooting area and no shot that scores with perfect aim, up to three
   shots (planned with and without the keeper as an obstacle) are each
@@ -1139,8 +1162,8 @@ turn controller.
   pieces, 5.6 with four), and bank passes are used in about 2% of
   decisions. It can also add defending pieces on the 2-2 formation spots
   that block-flick (and close in): 80% goals with three attackers
-  against two defenders, 91% with four against two, and 82% with four
-  against four (about 9.5 to 10.7 flicks per goal); failed attacks end
+  against two defenders, 91% with four against two, and 81% with four
+  against four (about 9.4 to 10.8 flicks per goal); failed attacks end
   about equally with the attacker stuck or with the ball hitting a
   defender. (These runs have no goalkeeper, and a field piece does not
   block the shot line inside the goal area, so a ball worked that deep
@@ -1148,7 +1171,7 @@ turn controller.
   adds the opposing goalkeeper (off by default): 100% with three pieces
   and 100% with four (it stays central, as with no defenders there is
   no response window), and 33% with four against four defenders and the
-  goalkeeper (11.1 flicks per goal), with 17 attacks ending in a save
+  goalkeeper (11.5 flicks per goal), with 17 attacks ending in a save
   and 25 stuck.
   With perfect aim the attacker never chooses a shot it expects to be
   saved while a better flick exists. The harness runs with exact flicks
@@ -1201,13 +1224,16 @@ turn controller.
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 6 goals
-  (0 to 2 a match, no own goal), about 4.5 per 30 minutes; 106 attacks,
-  ending blocked by a defender 27% of the time, time up 19%, a missed
-  flick 17%, a foul 11%, a save 8%, stuck 8%, a goal 6% and a goal-line
-  transfer 4%; four goalkeeper play-outs (all dummy flicks); no short
-  kick-off and two illegal block-flicks. Seeds 0 to 19 gave 16 goals,
-  about 6.0 per 30 minutes; ten short matches are only a rough guide.
+  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
+  (0 to 2 a match, no own goal), about 5.2 per 30 minutes; 110 attacks,
+  ending blocked by a defender 25% of the time, time up 18%, a missed
+  flick 18%, a foul 11%, stuck 8%, a save 7%, a goal 6% and a goal-line
+  transfer 5%; four goalkeeper play-outs (all dummy flicks); no short
+  kick-off and two illegal block-flicks. Seeds 0 to 19 gave 14 goals,
+  about 5.2 per 30 minutes; ten short matches are only a rough guide.
+  Over 120 matches (seeds 0 to 119), the aimed long pass on a last
+  touch (Q95 D, 2026-12-21) took unaimed last-touch hoofs from 95 to 64
+  with scoring about the same (87 to 84 goals).
   Over 120 matches (seeds 0 to 119), stopping the slow siege near goal
   (Q109, 2026-12-20) took goals beginning under 100 mm from the goal
   line from 19 to 15 and all goals from 94 to 87, with fewer stuck
@@ -1323,8 +1349,13 @@ turn controller.
   for the 11-a-side step. Shooting at a likely save (chance-based
   shooting) was built and measured on 2026-12-20 and left off, and the
   slow siege near goal was stopped the same day (see "Attacking AI").
-  Tuning continues: stuck attacks after lone runs, and tap-ins after a
-  defending team's fallback flick at its own goal hits an attacker.
+  On 2026-12-21 stuck attacks after lone runs (about 1 attack in 10)
+  were accepted for equal players, to be revisited with formations and
+  traits; quick goals after a team loses the ball at its own goal (about
+  1 match in 20) were traced and left, as each came from a position with
+  no flick that keeps the ball or from flick error; and a last touch
+  now plays an aimed long pass instead of an unaimed hoof (see
+  "Attacking AI").
   Illegal block-flicks (about 1 match in 10, all from
   flick error) are accepted; the ball squeezed behind the goalkeeper
   and the attacks that looped along a goal line were resolved on
