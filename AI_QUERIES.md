@@ -135,10 +135,16 @@ you. The last column says what is waiting on each one.
 | Q109 | Goals from around the 6-yard box (dull to watch) | Answered: A + refined B kept 2026-12-20 | Nothing (tap-ins after a mistake left for later) |
 | Q110 | Quick goals after a team loses the ball at its own goal (tap-ins after a mistake) | Answered: A, leave it | Nothing |
 | Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Open | Next session |
+| Q112 | A defending centre forward inside the centre circle at kick-off (4-3-3, W-M, other lone forwards) | Open | Only those formations; not the 4-4-2 or the line defence |
+| Q113 | Approve the improvement plan (`IMPROVEMENT_PLAN.md`) and its order | Answered (session): take it forward as an offshoot, original kept | Nothing |
+| Q114 | May the goalkeeper move while a shot is in flight? | Open | Offshoot phase 4 |
+| Q115 | A support flick: may an attacker move a piece off the ball? | Open | Offshoot phase 6 |
+| Q116 | Measure how your real ball and pieces slow down | Open | Offshoot phase 3 |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q111 (next stage), Q70 (for later
-league work, nothing waits on it now) and the
+Open: Q114 to Q116 (the offshoot, `IMPROVEMENT_PLAN.md`), Q111 (next
+stage, parked 2026-12-22), Q112 (kick-off spots for a few formations),
+Q70 (for later league work, nothing waits on it now) and the
 traits log (T1 to T13, G1 to G4), which waits for the traits stage,
 after the full match.
 
@@ -5318,6 +5324,121 @@ per 30 minutes, inside your 2 to 8 guide. Three stages are recorded as
 
 Suggested: **A**, starting with a report-only trial, since the tuning
 is meant to hold at 11-a-side and its results show what B and C need.
+
+**Your response: TBD**
+
+### Q112 — A defending centre forward inside the centre circle at kick-off (2026-12-22)
+
+Found while checking whether the 11-a-side formations can be set up with
+today's code. The 4-4-2 and the 10-piece line defence are legal. The
+**4-3-3** and the **W-M** are not: their middle forward stands at
+`X = 0.48`, `Y = 0.50`, 24 mm from the centre spot. When that team is
+**not** kicking off, the piece is inside the centre circle, which the
+rules forbid (only the kicking team's taker may be inside), so the match
+refuses to start. The 6-a-side and 5-a-side formations with a single
+forward (2-2-1, 3-1-1, 1-2-1, 3-0-1) fail the same way (checked).
+
+You settled the same clash for the kicking team in Q56: the piece moves
+straight back toward its own goal until it is 2 mm outside the circle.
+
+- **A.** Do the same for the defending team: the middle forward moves
+  straight back to about `X = 0.39`, keeping its `Y`.
+- **B.** Move it sideways to the edge of the circle instead, so it stays
+  level with the other forwards.
+- **C.** Leave these formations out for now.
+
+Suggested default: **A**, for consistency with Q56. The rules' "Kick-off
+and restarts" would need one sentence. Nothing in the suggested first
+11-a-side trial (Q111 A) waits on this.
+
+**Your response: TBD**
+
+### Q113 — Approve the improvement plan and its order (2026-12-22)
+
+You asked for a review of the code and an improvement plan. It is in
+[IMPROVEMENT_PLAN.md](IMPROVEMENT_PLAN.md). The order is: accurate
+contacts, ball feel, the new physics engine, a goalkeeper that reacts, an
+AI that plays the odds, support for the lone attacker, then the stages in
+Q111.
+
+- **A.** Approve the order and start with phase 1.
+- **B.** Approve phase 1 only, then review.
+- **C.** A different order.
+
+Suggested default: **B**. Phase 1 changes every seeded match, so it is
+worth watching some before going further.
+
+**Your response (given in the session on 2026-12-22):** Take the simulation
+idea forward, but without losing what I currently have: as an offshoot from
+the original simulation.
+
+> **AI note (2026-12-22):** Recorded. The original simulator is frozen as it
+> is. The new version is built in its own folder, `offshoot/`, with its own
+> copy of the code and tests, starting with the copy and the new physics
+> engine, then a stop for your review. The plan was rewritten for this: the
+> small contact fix to the original is dropped, because the new engine
+> covers it. Q114 and Q115 would change the rules in the offshoot only.
+
+### Q114 — May the goalkeeper move while a shot is in flight? (2026-12-22)
+
+Today the goalkeeper moves only between flicks (Q57 A). In the official
+rules it may move before, during and after a shot, inside the goal area
+(FISTF 5.2, rule 8.2.1). Shots here take about 0.18 seconds to reach the
+goal line.
+
+- **A.** Yes: it slides along its rod toward the ball after a 0.10 second
+  reaction time, at today's 300 mm/s (about 25 mm on a typical shot).
+- **B.** As A, and it may also come forward off its line to narrow the
+  angle, up to the goal-area line.
+- **C.** Keep it still during shots.
+
+Suggested default: **A**, with the reaction time and speed tuned in
+testing. Both suit the goalkeeping trait (T11) later.
+
+**Your response: TBD**
+
+### Q115 — A support flick: may an attacker move a piece off the ball? (2026-12-22)
+
+Lone runs are the main cause of stuck attacks (Q94, Q105). Teammates are
+too far away, and a piece may move only by playing the ball (Q17). The
+official rules allow one exception, the tick-flick: up to three times per
+possession the attacker may flick an offside figure back onside. It may
+go anywhere but must touch nothing, and the defender gets a block-flick
+in return (FISTF 5.2, rule 13.3).
+
+- **A.** Allow a **support flick**: up to three per possession, by any
+  piece, touching neither the ball nor any piece. The defender gets a
+  normal block-flick after each. This is wider than the official rule,
+  because we have no offside.
+- **B.** As A, but only one per possession.
+- **C.** Add offside and the tick-flick as written. Much more work.
+- **D.** No change.
+
+Suggested default: **B** first, measured, then A if it helps without
+slowing the game.
+
+**Your response: TBD**
+
+### Q116 — Measure how your real ball and pieces slow down (2026-12-22)
+
+You said the ball seems to move like the pieces. It does here: it slows at
+900 mm/s² and a piece at 1,200. A rolling ball should probably run on much
+further. If you have a set, a phone video is enough:
+
+1. Flick the ball alone along the cloth. Note the distance from release to
+   stop (mm) and the time it took (seconds).
+2. Do the same with a piece on its own.
+3. Repeat each about five times.
+
+I work out the rest: slowing = 2 x distance / time squared. If you have
+kitchen scales that read 0.1 g, the weight of a piece and of the ball
+would help too (the official ball is 1.5 g).
+
+- **A.** You measure, and I use your figures.
+- **B.** No set to hand: I try two or three lower ball figures and you
+  pick the one that looks right.
+
+Suggested default: **A** if you can, otherwise **B**.
 
 **Your response: TBD**
 

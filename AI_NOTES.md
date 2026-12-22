@@ -15,7 +15,8 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (updated 2026-12-21 after Q95 D, the aimed
+**Commands and baselines for the original** (suite and match harness
+rechecked 2026-12-22, unchanged; updated 2026-12-21 after Q95 D, the aimed
 long pass on a last touch, kept; test count 469; the suite, all ten
 scenario runs, the match harness and the quick check were run after the
 last code change; scenario runs 100 seeds from 0, home team; times on
@@ -46,47 +47,47 @@ per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
 hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
 commands with `run_in_background`, never as detached `&` jobs.
 
-**Task: choose the next stage with the user (Q111), then plan it.**
-The 5-a-side tuning list is finished: on 2026-12-21 Q105 (stuck attacks
-after lone runs) was accepted for equal players, Q110 (quick goals after
-a team loses the ball at its own goal) was traced and left, and Q95
-(hard flicks) was settled with the aimed long pass on a last touch
-(`LONG_PASSES_ON_LAST_TOUCH`, kept). Plan to present at the start of the
-session (wait for approval before building anything):
+**Task: start the offshoot (`IMPROVEMENT_PLAN.md`, phases 1 and 2).**
+The user approved it on 2026-12-22 (Q113): take the new simulation idea
+forward "without losing what I currently have", as an offshoot. **The
+original (every file outside `offshoot/`) is frozen: do not change its
+code, tests, settings or `AI_SEEDS.md`** unless the user asks. The table
+above stays its baseline.
 
-1. Ask **Q111** (in `AI_QUERIES.md`): which stage comes next. The
-   candidates, all recorded as "later" items:
-   - **A. 11-a-side** (Q74: the target the tuning should work for):
-     formations with 10 field pieces (4-4-2, the 10-piece line
-     defence), a first measured trial (goals, how attacks end, decision
-     time, run time), then any re-tuning; decision-time options that
-     change play were left for this step (Q100).
-   - **B. The full dummy goalkeeper swap** from the expert's spec
-     (`subbuteo-goalkeeper-rules-spec.md`, Q104 C): the dummy replaces
-     the rod keeper as a figure, the goal is open until it may return;
-     walls stay. A large rules change; plan in stages.
-   - **C. Player traits** (stage 6): go through the traits log (G1 to
-     G4, T1 to T13) with the user; named settings waiting for traits
-     include `CHANCE_BASED_SHOOTING`, `ONE_TWO_LOOKAHEAD`,
-     `PREFER_SUPPORT`.
-   Suggested: **A**, a report-only first trial (no project code
-   changed beyond adding formations), since the tuning is meant to hold
-   at 11-a-side and its results decide what B and C need.
-2. Then plan the chosen stage in steps, each measured and reported
-   before it is kept.
+1. **Phase 1, set up.** Copy `sim_*.py`, `demo_*.py` and `test_*.py` into
+   `offshoot/`. The font paths (`demo_ai_flick.py`, `demo_match.py`,
+   `sim_menu.py`, `sim_scorebug.py`) use `Path(__file__).parent /
+   "assets"`; point them at the shared `../assets`. Do not add an
+   `__init__.py`: without one, test discovery in the main folder does not
+   pick up the offshoot (checked: still 469). Run the copy's tests and
+   harness from inside `offshoot/`; both must match the table above.
+2. **Phase 2, the new engine.** Replace `PhysicsWorld`'s stepping in
+   `offshoot/sim_physics.py` with contact-to-contact simulation, starting
+   from `offshoot/prototype/proto_event_sim.py`. Keep the interface the
+   other modules use: `step(seconds)` (advance exactly that long, handling
+   every contact inside it, so results do not depend on the frame
+   length), `clone`, `snapshot` / `restore`, `contact_log` in time order
+   with the defending-touch tie-break (Q12), `last_ball_contacts`,
+   `last_goal`, one goal per flick. Not in the prototype: net rebounds,
+   the dummy goalkeeper, goal-line possession transfers (Q103 hold), the
+   keeper's own slide. The verifier can run a whole flick at once instead
+   of looping over `step`, which is where the speed comes from.
+   Lessons: treat near-zero closing speeds as resting contacts, and skip
+   separating pairs within 0.001 mm, or it loops at a contact.
+3. **Check** against the old stepping at 1/7680 s on recorded boards
+   (`proto_boards.py`), and contact angles with `proto_contact_check.py`;
+   then 120 seeds against the original's 84 goals, 89 saves, 134 stuck.
+4. **Stop and report** for the user's review, naming seeds to watch in
+   both versions. Phase 3 on waits for that and for Q114 to Q116. Do not
+   correct the planner's pass strength (1.3 and 1.02 in
+   `_ball_contact_plan`) before phase 5: on its own it raised missed
+   flicks and fouls.
 
-Scratch scripts from 2026-12-21 in
-`C:\Users\peers\AppData\Local\Temp\claude\s\923050356828\scratchpad`
-(may be cleared): `try_long.py PROJECT SETTINGS FIRST COUNT JOBS TAG`
-(harness with settings switched, logging last-touch flicks),
-`trace_tapins.py PROJECT FIRST COUNT JOBS OUT` (goals after a loss near
-the conceding team's goal), `find_long.py FIRST END` (when long passes
-are played), and copies of `seed_catalogue.py 0 20` (the `AI_SEEDS.md`
-listing), `hm_collect.py`, `hm_render.py` (goal heat maps),
-`trace_close_goals.py`, `trace_shots_pos.py`, `try_chance.py`. The
-2026-12-11 `try_eleven.py` (11-a-side formations patched into the
-harness) is gone; the Q74 notes say how it worked (worker initializer
-adding formations `442` and `line10` to `sim_match_harness.FORMATIONS`).
+Parked: Q111 (11-a-side, the full goalkeeper swap, traits) follows once
+the user chooses between the versions (phase 7). The 11-a-side trial plan
+is under Q74 and Q111 in `AI_QUERIES.md`; the 4-4-2 and `line_defence(10)`
+already build legal kick-offs. Older scratch scripts are listed in the
+2026-12-20 to 2026-12-22 session entries and may have been cleared.
 
 **Standing principles:** realistic but entertaining; do not weaken the
 attacker's decision-making to lower scoring (Q77); report each change's
@@ -101,10 +102,12 @@ At the start of the session:
 1. Start the test suite and the match harness in the background and say
    whether they match the table (Q80 A).
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Present Q111 and wait for the user's choice.
-4. Open questions: Q111 (next stage), Q70 (league, nothing waits on
-   it), the traits log (G1 to G4, T1 to T13). Next free question
-   number: Q112.
+3. Say briefly how phases 1 and 2 will be done, then start phase 1 (both
+   are approved).
+4. Open questions: Q114 (goalkeeper during shots), Q115 (support flick),
+   Q116 (measure the real ball and pieces), Q111 (next stage, parked),
+   Q112 (kick-off spots for a few formations), Q70 (league), the traits
+   log (G1 to G4, T1 to T13). Next free question number: Q117.
 
 If the user gives a different instruction, follow it.
 
@@ -2363,6 +2366,50 @@ for the final code. "Next task" rewritten (choose the next stage, Q111).
 All docs (rules, `MODULES.md`, `AI_SEEDS.md`, `AI_QUERIES.md`) are up to
 date; `CLAUDE.md` and `.github/copilot-instructions.md` unchanged.
 
+Session on 2026-12-22 (LAPTOP, versions unchanged: Python 3.13.7,
+pygame 2.6.1; no outside code, HEAD `67a0c57`): suite and match harness
+started in the background at the start; both matched exactly (469 tests
+in 95 s; match harness seeds 0 to 9 identical to the baseline, 80 s with
+`--jobs 2`, attacker mean 167 / max 1416 ms, alongside the tests). No
+new answers in `AI_QUERIES.md`; `USER_NOTES.md` unchanged since
+2026-12-15. Q111
+presented with a plan for option A. Checked in memory (no project code
+changed): `Match` builds a legal kick-off for the 4-4-2 and
+`line_defence(10)`; the 4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 and 3-0-1 raise
+"Illegal kick-off" because the defending team's lone or middle forward
+(`X = 0.48`, `Y = 0.50`) is inside the centre circle. Asked **Q112**
+(suggested A: move it straight back, as Q56).
+**Code review and improvement plan (user request; 11-a-side parked).** All
+`sim_*` modules read; no project code changed. Findings, evidence and
+phases are in `IMPROVEMENT_PLAN.md` (new, asked for by the user). Scratch
+work in `C:\Users\peers\AppData\Local\Temp\claude\s\813202740459\scratchpad`
+(may be cleared): `phys_check.py PROJECT` (contact angle and speed),
+`boards.py` / `boards.pkl` (557 decisions, seeds 0 to 7),
+`replay_boards.py`, `plan_ratio.py`, `chances.py`, `caps.py`,
+`patch_toi.py DIR 0|1` (exact contact time in `_resolve_collision` and
+`_resolve_rectangle_collision`; 1 also corrects the planner's 1.3 and
+1.02 to 1.425 and 1.0), `event_sim.py` (event-driven prototype: ball,
+pieces, keepers, walls and goal; no net rebounds or dummy). Match trials,
+seeds 0 to 59 (`h_v0.txt`, `h_v1.txt`, `h_v2.txt`): today / exact contacts /
+exact contacts and strength: goals 40 / 46 / 51, saves 43 / 52 / 34,
+missed 76 / 67 / 110, fouls 68 / 50 / 99, stuck 65 / 77 / 94, attacker
+mean 243 / 245 / 216 ms (other jobs running). Today's run reproduces the
+recorded 40 goals. The rules' and `sim_ai_defence.py`'s "a full flick
+carries the ball about 680 mm" is wrong (over 1,080 mm, to the wall):
+told the user. The user then chose to take the idea forward as an
+**offshoot**, original frozen (Q113): plan rewritten, four prototypes saved
+to `offshoot/prototype/` and run from there (one match, seed 0: 0.43
+against 5.44 ms a flick, about 13 times faster; 17 times on the 557
+decisions with other jobs running). **Session ended with "EXECUTE ORDER
+66"** (the user's request, logging off): no original code changed, so the
+start-of-session suite (469) and match harness are the final runs and the
+other ten commands were not rerun; `AI_SEEDS.md` is current. Out of date,
+not edited: the rules' "about 680 mm" (Defender rule 3) and `MODULES.md`
+(does not mention `offshoot/`). **Files changed on 2026-12-22:** new
+`IMPROVEMENT_PLAN.md` and `offshoot/prototype/` (`proto_boards.py`,
+`proto_event_sim.py`, `proto_contact_check.py`, `proto_chances.py`);
+`AI_QUERIES.md` (Q112 to Q116), this file. Next free question number: Q117.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4051,20 +4098,24 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-21 (Q95, Q105 and Q110 settled that day; Q111 asked) (see
+Open as of 2026-12-22 (Q113 settled that day; Q112 and Q114 to Q116 asked) (see
 the status table at the top of `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q111 | Which stage comes next: 11-a-side, the full dummy goalkeeper swap, or traits | Next task |
+| Q111 | Which stage comes next: 11-a-side, the full dummy goalkeeper swap, or traits (parked 2026-12-22) | After the offshoot |
+| Q114 | May the goalkeeper move during a shot (asked 2026-12-22) | Offshoot phase 4 |
+| Q115 | A support flick off the ball | Offshoot phase 6 |
+| Q116 | Measure how the real ball and pieces slow down | Offshoot phase 3 |
+| Q112 | A defending centre forward inside the centre circle at kick-off (asked 2026-12-22) | 4-3-3, W-M and lone-forward formations only |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69 and Q71 to Q110; Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q110 and Q113; Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q112 at the time of writing; trait ideas go in the traits log as T14
+number, Q117 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.
