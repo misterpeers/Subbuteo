@@ -41,6 +41,8 @@ from sim_physics import (
     PhysicsWorld,
     Vector2,
     goalkeeper_body,
+    PIECE_MASS,
+    BALL_MASS,
 )
 
 
@@ -50,7 +52,7 @@ def _piece(body_id: str, team: str, position: Vector2) -> Body:
         body_id=body_id,
         position=position,
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=team,
     )
 
@@ -61,7 +63,7 @@ def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
         body_id="ball",
         position=ball_position,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
         friction_mm_s2=BALL_FRICTION_MM_S2,
     )
@@ -161,7 +163,7 @@ class SimulateFlickTests(unittest.TestCase):
             world,
             "home-1",
             Vector2(0.54, 0.5),
-            0.5,
+            0.42,
             touch_counts={"home-1": 2},
         )
 
@@ -1676,10 +1678,11 @@ class LastResortTests(unittest.TestCase):
         """A shot on goal is preferred, even past a keeper that may save it."""
         world = _world(
             [
-                _piece("home-1", HOME, Vector2(0.85, 0.5)),
-                goalkeeper_body(AWAY),
+                _piece("home-1", HOME, Vector2(0.85, 0.43)),
+                _piece("away-1", AWAY, Vector2(0.92, 0.48)),
+                goalkeeper_body(AWAY, y=0.472),
             ],
-            Vector2(0.88, 0.5),
+            Vector2(0.88, 0.43),
         )
         world.possession = HOME
         choice = plan_last_resort_flick(world, HOME, {})
@@ -2053,11 +2056,11 @@ class ChanceShotTests(unittest.TestCase):
         """Return a board whose best shot scores about three times in eight."""
         world = _world(
             [
-                _piece("home-1", HOME, Vector2(0.75, 0.681)),
-                _piece("away-1", AWAY, Vector2(0.85, 0.59)),
-                goalkeeper_body(AWAY, y=0.554),
+                _piece("home-1", HOME, Vector2(0.821, 0.558)),
+                _piece("away-1", AWAY, Vector2(0.893, 0.497)),
+                goalkeeper_body(AWAY, y=0.518),
             ],
-            Vector2(0.78, 0.673),
+            Vector2(0.869, 0.535),
         )
         world.possession = HOME
         return world
@@ -2067,11 +2070,11 @@ class ChanceShotTests(unittest.TestCase):
         """Return a board whose best shot scores at least half the time."""
         world = _world(
             [
-                _piece("home-1", HOME, Vector2(0.846, 0.485)),
-                _piece("away-1", AWAY, Vector2(0.938, 0.561)),
-                goalkeeper_body(AWAY, y=0.53),
+                _piece("home-1", HOME, Vector2(0.752, 0.469)),
+                _piece("away-1", AWAY, Vector2(0.868, 0.592)),
+                goalkeeper_body(AWAY, y=0.478),
             ],
-            Vector2(0.882, 0.526),
+            Vector2(0.811, 0.432),
         )
         world.possession = HOME
         return world

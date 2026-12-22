@@ -4,16 +4,17 @@ Written on 2026-12-22 after a review of the whole code base, and updated the
 same day: you chose to take the new simulation idea forward as an **offshoot**,
 keeping the original simulator as it is.
 
-**Progress:** phases 1 and 2 are done, and you have watched the results. Phase 3
-is next.
+**Progress:** phases 1 to 4 are done, and so are the lighter pieces you asked for (4b).
+Phase 5 is next, step by step (Q123).
 
 | Phase | Status |
 |---|---|
 | 1. Set up the offshoot | Done, 2026-12-22 |
 | 2. The new physics engine | Done, 2026-12-22 |
-| 3. Ball feel | Next |
-| 4. A goalkeeper that reacts | Agreed (Q114) |
-| 5. An AI that plays the odds | Planned |
+| 3. Ball feel | Done, 2026-12-22 |
+| 4. A goalkeeper that reacts | Done, 2026-12-22 |
+| 4b. Lighter pieces | Done, 2026-12-22 |
+| 5. An AI that plays the odds | Next, step by step; details in Q123 |
 | 6. Support for the lone attacker | Waiting on Q115 |
 | 7. You choose | Last |
 
@@ -129,7 +130,7 @@ simulated, whatever the frame rate.
   trial above.
 - You watched the seeds on 2026-12-22 and liked them.
 
-### Phase 3: Ball feel (next, about 1 hour)
+### Phase 3: Ball feel (done)
 
 The ball slows almost as quickly as a sliding piece (900 against 1,200 mm/s²),
 so it stops as if it were sliding, not rolling. The ball in your video slowed at
@@ -143,7 +144,16 @@ about 270 mm/s², from one gentle flick on a creased cloth (Q116).
   as far. Full strength may need to come down to suit.
 - Fix the figure before any more tuning. Then settle round goalposts (Q117).
 
-### Phase 4: A goalkeeper that reacts (about 1 hour)
+**Result:** you chose 450 (Q119) and kept the round goalposts (Q120).
+
+- Over 120 seeds goals went from 114 to 118, saves 103 to 68 and missed flicks 167
+  to 297.
+- Full strength was left alone: lowering it would shorten how far a piece slides.
+- The YouTube channel could not be read (a consent page).
+- Round goalposts took goals from 118 to 126, with 27 in off a post. The match
+  view draws them.
+
+### Phase 4: A goalkeeper that reacts (done)
 
 Let the goalkeeper slide along its rod during a shot, after a 0.10 second
 reaction time (agreed, Q114).
@@ -151,7 +161,37 @@ Shots take about 0.18 seconds to reach the goal line, so with a 0.10 second
 reaction it could move about 25 mm: enough for a real save, not enough to shut
 the goal. Hard shots would then beat it more often than soft ones.
 
-### Phase 5: An AI that plays the odds (3 to 4 hours, over several reviews)
+**Result:** you chose 0.15 seconds from the moment the ball is struck (Q122).
+
+- Over 120 seeds, goals went from 126 to 104 and saves from 70 to 86.
+- The 0.10 seconds first agreed halved the scoring (63 goals), mostly because the
+  AI stopped taking long shots.
+
+### Phase 4b: Lighter pieces (done; added from your note)
+
+You noticed that pieces don't seem to move when the ball ricochets off them. They move
+less than 1 mm in 68% of hits, because each weighs 8.1 times as much as the ball. The
+1995 FISTF rules allow at most 1.9 times (Q124 has the source).
+
+- Give pieces a realistic weight. Try two or three figures over 120 seeds each, and pick
+  by watching. Weighing your own pieces would help.
+- Make the AI plan with the real weights. Today it assumes the ball leaves at 1.3 times
+  the piece's speed, whatever they weigh.
+- Expect softer shots, less follow-through by the flicked piece, and perhaps more
+  smashing fouls, since a defender moved 5 mm counts.
+- It comes before phase 5 because it changes how every flick behaves.
+
+**Result:** you chose 2.1 g pieces with a 1.5 g ball, and a goalkeeper that reacts in
+0.25 seconds (Q125).
+
+- A typical hit now moves a resting piece about 8 mm, from 0.5 mm.
+- Over 120 seeds, goals went from 104 to 96, saves 86 to 64 and missed flicks 284 to 164.
+  Smashing fouls went from 1 to 2.
+- Shots are about a third slower. At the old 0.15 seconds the goalkeeper covered every
+  long shot, which is why its reaction changed too.
+- A base weight per team is logged as a trait (T14).
+
+### Phase 5: An AI that plays the odds (next, 3 to 4 hours over several reviews)
 
 - Simulate each promising flick several times with real flick error, and choose
   by how often it works.
@@ -163,6 +203,12 @@ the goal. Hard shots would then beat it more often than soft ones.
 - Correct the pass strength here, not earlier. Added on its own it raised
   missed flicks from 67 to 110 and fouls from 50 to 99, most likely because the
   extra strength had been hiding flicks that would otherwise fall short.
+
+**Measured before starting** (20 matches, seeds 0 to 19, with the lighter pieces): the
+AI's flicks keep the ball 94% of the time, against 97% for the safest flick it tried.
+With the ball in the shooting area, it had no shot at all in 279 of 378 decisions, and it
+took 21 of the 34 shots worth taking. So creating chances matters more than choosing shots, and Q123 plans
+the phase around that.
 
 **Risk:** three related ideas were tried and dropped (Q87, Q98, Q107). They ran
 on the inaccurate contacts and with few simulations, so they are worth another
@@ -191,9 +237,10 @@ attacks end and speed. Then decide which one carries on to the existing plan:
 | Rule | Original | Offshoot | Status |
 |---|---|---|---|
 | A ball drifting sideways inside the goal mouth | Moved out past the post | Rebounds off the inside of the post | Built |
-| How quickly the ball slows | 900 mm/s² | To be chosen; your video suggests about 270 | Phase 3 |
-| Goalposts | Flat edge | Perhaps round | Waiting on Q117 |
-| Goalkeeper during a shot | Stays still | Slides after 0.10 seconds | Agreed (Q114), phase 4 |
+| How quickly the ball slows | 900 mm/s² | 450 mm/s² | Built (Q119) |
+| Goalposts | Flat edge | Round, 4 mm thick | Built (Q120) |
+| Goalkeeper during a shot | Stays still | Slides, 0.25 seconds after the ball is struck | Built (Q122, Q125) |
+| How much a piece weighs | 8.1 times the ball | 1.4 times the ball (2.1 g and 1.5 g), so the ball nudges it | Built (Q125) |
 | Moving a piece off the ball | Not allowed | Perhaps a limited support flick | Waiting on Q115 |
 
 ## Where the scripts are
@@ -221,15 +268,16 @@ The first prototypes and the check scripts are in
 
 ## Decisions needed
 
-They are in [AI_QUERIES.md](AI_QUERIES.md). Q114 and Q116 are answered.
+They are in [AI_QUERIES.md](AI_QUERIES.md). The answered ones are there too.
 
 | Question | Needed for |
 |---|---|
-| Q117: round goalposts? | After phase 3 |
 | Q115: allow a support flick? | Phase 6 |
 
 ## Sources
 
+- [Table soccer FAQ, 1996](https://ftp.lip6.fr/pub/doc/faqs/sports/table-soccer/subbuteo), which quotes the 1995 FISTF
+  rules on weights
 - [FISTF Sports Rules of Table Football, version 5.2](https://fistf.com/wp-content/uploads/2020/02/FISTF-Rules-V.-5.2.pdf)
 - [FISTF Equipment Regulations Handbook 2024](https://fistf.com/wp-content/uploads/2024/01/FISTF-Equipment-Regulations-Handbook-2024-.pdf)
 - Computer pool programs, which plan with shot error in the way phase 5

@@ -57,9 +57,19 @@ class Pocket:
 
     For the ball it is the goal mouth and the net behind it; for a dummy
     goalkeeper it is the strip behind its own goal line.
+
+    With ``post_radius`` set, a round post stands at each side of the opening,
+    just behind the goal line so that its front is level with the line. The
+    body then rebounds along the true line between the two centres, instead of
+    off a square edge. ``post_reach`` is the distance between those centres when
+    they touch, and ``mouth`` how far from the middle the body can be and still
+    meet a post, or pass, rather than the flat goal line.
     """
 
-    __slots__ = ("half_width", "depth", "left", "right", "back_restitution", "is_goal")
+    __slots__ = (
+        "half_width", "depth", "left", "right", "back_restitution", "is_goal",
+        "post_radius", "post_reach", "mouth",
+    )
 
     def __init__(
         self,
@@ -70,6 +80,8 @@ class Pocket:
         right: bool,
         back_restitution: float,
         is_goal: bool,
+        post_radius: float | None = None,
+        body_radius: float = 0.0,
     ) -> None:
         """Describe the opening for one body, measured to the body's centre.
 
@@ -81,6 +93,9 @@ class Pocket:
             right: Whether the goal line at the far end is open to it.
             back_restitution: Rebound speed kept at the back.
             is_goal: Whether crossing the goal line is reported (the ball).
+            post_radius: Radius of the round posts (mm), or ``None`` for the
+                flat, square edge.
+            body_radius: Radius of the body itself (mm); used with posts.
         """
         self.half_width = half_width
         self.depth = depth
@@ -88,6 +103,9 @@ class Pocket:
         self.right = right
         self.back_restitution = back_restitution
         self.is_goal = is_goal
+        self.post_radius = post_radius
+        self.post_reach = 0.0 if post_radius is None else post_radius + body_radius
+        self.mouth = half_width + self.post_reach
 
 
 class Mover:
@@ -547,6 +565,9 @@ class Motion:
         wall_restitution: float,
         net_restitution: float,
         defenders: frozenset[int] = frozenset(),
+        watched: int | None = None,
+        reaction: float = 0.0,
+        first_look: float | None = None,
     ) -> None:
         """Take over a board whose bodies do not overlap.
 
@@ -559,6 +580,13 @@ class Motion:
             net_restitution: Speed kept at the sides of a pocket behind the
                 goal line.
             defenders: Indices of the bodies whose contacts win a tie.
+            watched: A body someone is watching (the ball). A ``"look"`` is
+                reported ``reaction`` seconds after each change in its course,
+                with the course as it was then, even if it has changed since.
+            reaction: That delay (s).
+            first_look: Engine time of the look after it is first set moving,
+                if that differs: the watcher saw the hit coming. Never before
+                the hit itself.
         """
         self.movers = movers
         self.length = length
@@ -573,6 +601,12 @@ class Motion:
         self._jam_since = 0.0
         self._queue: list[tuple] = []
         self._serial = 0
+        self._watched = None if watched is None else movers[watched]
+        self._reaction = reaction
+        self._first_look = first_look
+        if self._watched is not None and self._watched.speed != 0.0:
+            self._first_look = None
+            self._queue_look(0.0)
         for index, mover in enumerate(movers):
             mover.index = index
             self._plan_solo(mover)
@@ -600,6 +634,9 @@ class Motion:
             - ``("goal", index, side)``: it crossed the goal line inward.
               The caller decides what that means and calls ``enter_net``.
             - ``("out", index, side)``: it came back out of the net.
+            - ``("look", x, y, vx, vy)``: the watcher now takes in a course
+              the watched body set off on a moment ago, from this place at
+              this velocity. The caller may answer with ``drive`` or ``halt``.
 
             or ``None`` once nothing more happens before ``until``. ``now``
             stays at the last event, so asking changes nothing.
@@ -614,13 +651,16 @@ class Motion:
             if movers[first].version != first_version or (
                 second >= 0 and movers[second].version != second_version
             ):
-                continue
+                if detail.__class__ is not tuple:
+                    continue  # a look still counts after another change
             if queue and queue[0][0] <= time + TIE_S:
                 entry = self._first_of_tie(entry)
                 time, _, first, second, _, _, detail = entry
             if time > self.now:
                 self.now = time
             self.events_run += 1
+            if detail.__class__ is tuple:
+                return detail
             self._watch_for_jam(first, second)
             if second >= 0:
                 self._meet(movers[first], movers[second])
@@ -641,7 +681,50 @@ class Motion:
         self._change(mover, 0.0, 0.0)
         self._replan(mover)
 
+    def drive(self, index: int, speed: float, stop_y: float) -> None:
+        """Set a rectangle sliding along Y at a steady speed from now.
+
+        Args:
+            index: The body.
+            speed: How fast it slides (mm/s).
+            stop_y: Where its centre stops (mm).
+        """
+        mover = self.movers[index]
+        mover.anchor(self.now)
+        mover.stop_y = stop_y
+        self._change(mover, 0.0, speed if stop_y > mover.y else -speed)
+        self._replan(mover)
+
+    def halt(self, index: int) -> None:
+        """End a rectangle's slide where it is now, if it is sliding.
+
+        Args:
+            index: The body.
+        """
+        mover = self.movers[index]
+        if mover.speed != 0.0:
+            mover.stop_y = None
+            self.stop(index)
+
     # -- Working out events ------------------------------------------------
+
+    def _queue_look(self, now: float) -> None:
+        """Queue the next look at the watched body, whose course just changed.
+
+        Args:
+            now: The engine time.
+        """
+        assert self._watched is not None
+        if self._watched.speed == 0.0 and not any(
+            mover.speed != 0.0 for mover in self.movers if mover.half_x is not None
+        ):
+            return  # nothing to watch, and no slide to end
+        time = now + self._reaction
+        if self._first_look is not None:
+            time, self._first_look = max(now, self._first_look), None
+        ball = self._watched
+        seen = ("look", ball.x, ball.y, ball.ux * ball.speed, ball.uy * ball.speed)
+        self._push(time, ball, None, seen)
 
     def _push(self, time: float, first: Mover, second: Mover | None, detail) -> None:
         """Queue an event for one or two bodies' current slides."""
@@ -695,8 +778,9 @@ class Motion:
         Returns:
             tuple[float, str]: The distance (mm) and one of ``"low_y"``,
             ``"high_y"``, ``"left"``, ``"right"`` (a wall), ``"side"``,
-            ``"back"`` (inside a pocket), ``"zone"`` (moving between the
-            pitch and a pocket: nothing happens, but the walls change),
+            ``"back"`` (inside a pocket), ``"post"`` (a round goalpost),
+            ``"zone"`` (moving between the pitch and a pocket: nothing
+            happens, but the walls change),
             ``"goal"`` or ``"out"`` (crossing the goal line).
         """
         x, y, ux, uy, radius = mover.x, mover.y, mover.ux, mover.uy, mover.radius
@@ -708,13 +792,27 @@ class Motion:
             high = self.length - radius
             near_right = pocket.right and (x > high or (x == high and ux > 0.0))
             offset = y - self.width / 2.0
-            if (near_left or near_right) and abs(offset) <= pocket.half_width + 1e-9:
+            if (near_left or near_right) and abs(offset) <= pocket.mouth + 1e-9:
                 # Depth is measured from the goal line into the pitch.
                 depth = x if near_left else self.length - x
                 rate = ux if near_left else -ux
                 if uy != 0.0:
                     side = pocket.half_width if uy > 0.0 else -pocket.half_width
-                    best, detail = max(0.0, (side - offset) / uy), "side"
+                    distance = max(0.0, (side - offset) / uy)
+                    # Beside a round post there is no straight side to meet.
+                    if (
+                        pocket.post_radius is None
+                        or depth + rate * distance <= 1e-9 - pocket.post_radius
+                    ):
+                        best, detail = distance, "side"
+                if pocket.post_radius is not None:
+                    for post in (pocket.mouth, -pocket.mouth):
+                        distance = distance_to_circle(
+                            depth, offset, rate, uy,
+                            -pocket.post_radius, post, pocket.post_reach,
+                        )
+                        if distance < best:
+                            best, detail = distance, "post"
                 if rate > 0.0:
                     distance = (radius - depth) / rate
                     if distance <= best:
@@ -744,7 +842,7 @@ class Motion:
                 best, detail = distance, LEFT if leftward else RIGHT
                 if pocket is not None and (pocket.left if leftward else pocket.right):
                     offset = y + uy * max(0.0, distance) - self.width / 2.0
-                    if abs(offset) <= pocket.half_width:
+                    if abs(offset) <= pocket.mouth:
                         detail = "zone"
         return max(0.0, best), detail
 
@@ -896,7 +994,8 @@ class Motion:
             if first.version != other[4] or (
                 second >= 0 and self.movers[second].version != other[5]
             ):
-                continue
+                if other[6].__class__ is not tuple:
+                    continue
             tied.append(other)
         chosen = min(tied, key=self._rank)
         for other in tied:
@@ -937,6 +1036,8 @@ class Motion:
         mover.set_velocity(vx, vy)
         mover.version += 1
         mover.changed = True
+        if mover is self._watched:
+            self._queue_look(self.now)
 
     def _replan(self, mover: Mover) -> None:
         """Queue a changed body's next events."""
@@ -1039,6 +1140,14 @@ class Motion:
                 vy = self._rebound(
                     vy, self.net_restitution if behind else self.wall_restitution
                 )
+            elif detail == "post":
+                toward_goal = vx < 0.0 if leftward else vx > 0.0
+                vx, vy = self._off_post(mover, pocket, goal_line, vx, vy)
+                back_out = vx > 0.0 if leftward else vx < 0.0
+                if pocket.is_goal and toward_goal and back_out:
+                    # It met the goal line and came back; one that goes on in
+                    # is ruled on when it crosses the line.
+                    result = ("line", mover.index, side, mover.y)
             elif detail == "back":
                 mover.x = goal_line + (-pocket.depth if leftward else pocket.depth)
                 vx = self._rebound(vx, pocket.back_restitution)
@@ -1070,6 +1179,39 @@ class Motion:
             mover.x += -NET_ENTRY_MM if mover.x < self.length / 2.0 else NET_ENTRY_MM
             self._change(mover, 0.0, 0.0)
         self._replan(mover)
+
+    def _off_post(
+        self, mover: Mover, pocket: Pocket, goal_line: float, vx: float, vy: float
+    ) -> tuple[float, float]:
+        """Rebound a body off the round goalpost it is touching.
+
+        Args:
+            mover: The body, anchored at the moment of contact. It is placed
+                exactly on the post's surface.
+            pocket: The opening whose post it is.
+            goal_line: X of the goal line (mm).
+            vx: Its velocity along X (mm/s).
+            vy: Its velocity along Y.
+
+        Returns:
+            tuple[float, float]: The velocity after the rebound. Only the part
+            along the line between the centres changes, as off a wall.
+        """
+        middle = self.width / 2.0
+        behind = -pocket.post_radius if goal_line == 0.0 else pocket.post_radius
+        post_x = goal_line + behind
+        post_y = middle + (pocket.mouth if mover.y > middle else -pocket.mouth)
+        dx, dy = mover.x - post_x, mover.y - post_y
+        distance = hypot(dx, dy)
+        nx, ny = dx / distance, dy / distance
+        mover.x = post_x + nx * pocket.post_reach
+        mover.y = post_y + ny * pocket.post_reach
+        closing = -(vx * nx + vy * ny)
+        if closing > 0.0:
+            push = closing + max(self.wall_restitution * closing, MIN_PARTING_MM_S)
+            vx += push * nx
+            vy += push * ny
+        return vx, vy
 
     @staticmethod
     def _rebound(speed: float, restitution: float) -> float:

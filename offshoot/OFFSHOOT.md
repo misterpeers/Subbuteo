@@ -6,7 +6,7 @@ covers **only the differences**. Where it says nothing, the main
 [rules](../SUBBUTEO_SIM_RULES.md) and [module guide](../MODULES.md) apply to
 both versions.
 
-Last updated 2026-12-22, after phase 2 of the
+Last updated 2026-12-22, after phase 4b of the
 [improvement plan](../IMPROVEMENT_PLAN.md).
 
 ## Which document to use
@@ -28,6 +28,7 @@ From the main folder:
 | Watch a match | `python offshoot/demo_match.py` | `python demo_match.py` |
 | Replay seed 18 | `python offshoot/demo_match.py --replay 18` | `python demo_match.py --replay 18` |
 | Open the AI tester | `python offshoot/demo_ai_flick.py` | `python demo_ai_flick.py` |
+| Watch with another ball figure | `python offshoot/demo_match.py --ball 270 --replay 18` | Not available |
 | Run all the tests | `bash offshoot/prototype/run_suite.sh offshoot` | `bash offshoot/prototype/run_suite.sh .` |
 
 - The match view and the AI tester say "(offshoot)" in the window title.
@@ -42,24 +43,17 @@ From the main folder:
 | | Original | Offshoot |
 |---|---|---|
 | Contacts | Pieces move in small time steps, and overlaps are noticed afterwards. The ball can leave at the wrong angle, by up to 26 degrees on a hard, thin cut | The exact moment of each contact is worked out, so the ball leaves along the true line |
+| How quickly the ball slows | 900 mm/s² | 450 mm/s², so it rolls twice as far from the same speed (Q119) |
+| Weights | A piece weighs 8.1 times as much as the ball, so it hardly moves when the ball hits it (0.5 mm in a typical hit) | A piece weighs 2.1 g and the ball 1.5 g, from the 1995 FISTF rules. A typical hit moves a resting piece about 8 mm, and a very hard one over 100 mm. The ball leaves a flick at 0.93 times the piece's speed, not 1.43, so the hardest shots are about a third slower. The flicked piece also follows through less (Q124, Q125) |
 | Two things at almost the same moment | Ordered by time step (1/120 second) | Ordered by exact time. A defending touch still wins a true tie |
 | The live match against the AI's plan | The ball can end somewhere else, because the live frame rate differs from the simulated one | With no flick error, every flick ends exactly where the AI simulated it, at any frame rate |
-| A ball already in the goal mouth that drifts sideways | It is moved out past the post | It rebounds off the inside of the post, so shots can go in off it |
+| Goalposts | None: the opening has a square edge, and a ball already in the mouth that drifts sideways is moved out past it | Round posts, 4 mm thick, with their fronts level with the goal line. The ball glances off them, and shots can go in off them. A ball that comes back out counts as touching the goal line. Only the ball can touch them (Q117, Q120) |
+| The goalkeeper during a shot | Stays where it was | Slides along its rod toward where the ball will pass, at 300 mm/s, starting 0.25 seconds after the ball is struck. It never passes a post, and stops short of a piece in its way. If the ball is deflected, it reacts to the new course after another 0.25 seconds. The AI allows for this when it plans (Q114, Q122, Q125) |
 | The AI's planned clearance round the goalkeeper | 16.5 mm along the pitch, 11 mm across | 11 mm both ways |
 
-A shot that reaches the goal line just outside the opening still bounces
-straight back in both versions. Round goalposts are question Q117.
+The match view draws the posts, to scale, at the front corners of each goal.
 
-### Decided but not built yet
-
-These will apply to the offshoot only:
-
-- **Ball feel (phase 3, Q116).** The ball will run further. It slows at
-  900 mm/s² today, and the ball in the user's video slowed at about 270.
-- **A goalkeeper that reacts (phase 4, Q114).** It will slide along its rod
-  during a shot, after 0.10 seconds, at 300 mm/s.
-
-Still open: a support flick (Q115) and round goalposts (Q117).
+Still open: a support flick (Q115).
 
 ## How the new engine works
 
@@ -73,13 +67,14 @@ the frame rate cannot change the result.
 
 | Module | Change |
 |---|---|
-| `sim_motion.py` (new) | The engine. `Motion` keeps the queue of coming events; `Mover` is one sliding body; `Pocket` is the space behind a goal line (the net for the ball, or the strip where a dummy goalkeeper may stand). It works in millimetres and seconds and knows nothing about teams or rules |
-| `sim_physics.py` | Still holds the board, possession and goals, but hands movement to `sim_motion`. `step()` works as before; `run_until_settled()` is new and plays a whole flick at once. Each `ContactEvent` also records where the ball was. The fixed time step, the old collision functions and `GOAL_LINE_HOLDS_BALL` are gone |
+| `sim_motion.py` (new) | The engine. `Motion` keeps the queue of coming events; `Mover` is one sliding body; `Pocket` is the space behind a goal line (the net for the ball, or the strip where a dummy goalkeeper may stand). It can also slide one body on command and tell the board when it is time to look at the ball again, which is how the goalkeeper reacts. It works in millimetres and seconds and knows nothing about teams or rules |
+| `sim_physics.py` | Still holds the board, possession and goals, but hands movement to `sim_motion`. `step()` works as before; `run_until_settled()` is new and plays a whole flick at once. Each `ContactEvent` also records where the ball was. The goalkeeper's reaction is decided here (`GOALKEEPER_REACTS`, `GOALKEEPER_REACTION_S`), so live play and the AI's simulations share it. The weights are here too (`PIECE_MASS`, `BALL_MASS`), and every module uses them. The fixed time step, the old collision functions and `GOAL_LINE_HOLDS_BALL` are gone |
 | `sim_ai_verify.py` | Simulates whole flicks with `run_until_settled()`. `pass_was_received()` is new: it judges a pass by where the ball was at the touch, not by which frame noticed it |
 | `sim_turns.py` | Uses the same `pass_was_received()` test, reading the contact record |
-| `sim_ai_defence.py`, `sim_ai_play_out.py` | Simulate whole flicks with `run_until_settled()` |
-| `sim_ai_brain.py` | Equal clearance round the goalkeeper (`Obstacle.contains`) |
-| `demo_match.py`, `demo_ai_flick.py`, `sim_scorebug.py`, `sim_menu.py` | Font paths; window titles in the two demos |
+| `sim_ai_defence.py`, `sim_ai_play_out.py` | Simulate whole flicks with `run_until_settled()`. The goalkeeper's speed and range moved from `sim_ai_defence.py` to `sim_physics.py` |
+| `sim_ai_brain.py` | Equal clearance round the goalkeeper (`Obstacle.contains`). `same_travel_strength()` is new: the AI's exploratory flicks and the dummy goalkeeper's flicks have fixed strengths, and it adjusts them so the ball runs as far as it did at 900 mm/s² with the original weights. `launch_share()` gives how fast a flick sends the ball against the original weights; planned flicks use it too |
+| `sim_match.py`, `sim_scenarios.py` | Take the weights from `sim_physics.py` |
+| `demo_match.py`, `demo_ai_flick.py`, `sim_scorebug.py`, `sim_menu.py` | Font paths; window titles in the two demos; the trial `--ball` option and the drawn goalposts in `demo_match.py` |
 
 Every other module is identical to the original.
 
@@ -89,7 +84,7 @@ stays at 700 mm.
 
 ### Tests
 
-There are 484 tests (the original has 469). `test_sim_motion.py` is new. Tests
+There are 511 tests (the original has 469). `test_sim_motion.py` is new. Tests
 of the removed time-step code are gone, and a few others use a new seed or
 board because the matches changed.
 
@@ -97,21 +92,27 @@ board because the matches changed.
 
 **Matches** (seeds 0 to 119, 2-minute halves, normal flick error):
 
-| | Original | Offshoot |
-|---|---|---|
-| Goals (own goals) | 84 (1) | 114 (1) |
-| Goals per 30 minutes | 5.3 | 7.1 |
-| Saves | 89 | 103 |
-| Attacks blocked by a defender | 369 | 358 |
-| Missed flicks | 129 | 167 |
-| Fouls | 134 | 120 |
-| Stuck attacks | 134 | 140 |
-| Ball over the goal line beside the goal | 81 | 62 |
-| Attacks | 1,254 | 1,296 |
+| | Original | New engine only (phase 2) | Ball at 450, round posts (phase 3) | Reacting goalkeeper, 0.15 s (phase 4) | Now: lighter pieces, goalkeeper at 0.25 s (phase 4b) |
+|---|---|---|---|---|---|
+| Goals (own goals) | 84 (1) | 114 (1) | 126 (0) | 104 (0) | 96 (1) |
+| Goals per 30 minutes | 5.3 | 7.1 | 7.9 | 6.5 | 6.0 |
+| Saves | 89 | 103 | 70 | 86 | 64 |
+| Attacks blocked by a defender | 369 | 358 | 405 | 403 | 309 |
+| Missed flicks | 129 | 167 | 285 | 284 | 164 |
+| Fouls | 134 | 120 | 102 | 114 | 108 |
+| Stuck attacks | 134 | 140 | 176 | 166 | 154 |
+| Ball over the goal line beside the goal | 81 | 62 | 69 | 62 | 20 |
+| Attacks | 1,254 | 1,296 | 1,465 | 1,454 | 1,148 |
 
-- **Goals:** 18 of the 114 began under 100 mm from the goal line, 41 from 100
-  to 200 mm and 55 from 200 to 280 mm. Seven went in off the inside of a post.
-- **Missed flicks:** on the same 557 boards, the flicks each version chooses
+- **Goals now:** 17 began under 100 mm from the goal line, 35 from 100 to 200 mm
+  and 43 from 200 to 280 mm. 20 went in off a post. 50 of the 120 matches had no goal.
+- **The goalkeeper:** its reaction time goes with the speed of the shots. With the
+  lighter pieces and the old 0.15 seconds it covered every long shot, and there were
+  67 goals (Q125).
+- **Missed flicks:** they rose in phase 3 because a ball that rolls further needs a
+  softer touch, and soft flicks can stop short of it. The lighter pieces brought them
+  down again: the ball leaves more slowly, so the AI flicks harder to send it as far.
+- **Missed flicks with the new engine alone:** on the same 557 boards, the flicks each version chooses
   miss about equally often (3.4% and 3.7%). So most of the rise probably comes
   from the matches going differently, not from riskier choices.
 
@@ -139,6 +140,10 @@ In [prototype/](prototype/), each with its usage at the top:
 | `seed_catalogue.py` | Lists what happens in each seed |
 | `check_reference.py`, `check_engine.py` | Compare the engine with a very fine reference |
 | `check_live_vs_plan.py` | Checks that live flicks end where the AI simulated them |
+| `check_posts.py` | Compares the round goalposts with a separate simulation |
+| `compare_ball.py` | Plays many matches at several ball figures, or with a setting changed, and shows the totals side by side |
+| `odds.py` | Replays the AI's own choices with real flick error, to show how often they work and which shots it passes up |
+| `ball_pushes.py` | Measures how far the ball pushes the resting pieces it hits, and estimates it at other weights |
 | `goals_from.py` | Shows where goals begin, and which go in off a post |
 | `try_set.py`, `sum_runs.py` | Try a setting over many matches, and total the results |
 | `video_track.py`, `video_roll.py` | Measure the ball in a video (these need OpenCV) |

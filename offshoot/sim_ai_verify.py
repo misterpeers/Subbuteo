@@ -21,6 +21,7 @@ from sim_ai_brain import (
     opposing_piece_circles,
     plan_team_flick_candidates,
     progress_steps,
+    same_travel_strength,
     sample_flick_candidates,
 )
 from sim_ai_defence import (
@@ -1989,7 +1990,10 @@ def plan_last_resort_flick(
             weakest = sampled[0].strength
             explored.extend(
                 replace(plan, strength=strength)
-                for strength in LONG_SAMPLE_STRENGTHS
+                for strength in (
+                    same_travel_strength(value, piece.position, world.ball.position)
+                    for value in LONG_SAMPLE_STRENGTHS
+                )
                 if strength > weakest
                 for plan in sampled
                 if plan.strength == weakest
@@ -2471,7 +2475,8 @@ def _best_sampled_flick(
         visited_ball_positions: Earlier ball stop positions in this attack.
         checker: The decision's shot checker; a new one is made if omitted.
         strengths: When given, the sampled contact points are flicked at
-            these strengths instead of the usual ones. Used for the long
+            these strengths instead of the usual ones, adjusted for the
+            ball's friction (``same_travel_strength``). Used for the long
             reach pass that runs only when nothing better than a dead end
             exists.
         accept: Decides whether a simulated flick may be used. By default
@@ -2505,7 +2510,10 @@ def _best_sampled_flick(
         contacts = [plan for plan in sampled if plan.strength == weakest]
         candidates.extend(
             replace(plan, strength=strength)
-            for strength in strengths
+            for strength in (
+                same_travel_strength(value, piece.position, world.ball.position)
+                for value in strengths
+            )
             if strength > weakest
             for plan in contacts
         )

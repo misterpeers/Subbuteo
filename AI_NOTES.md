@@ -47,44 +47,65 @@ per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
 hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
 commands with `run_in_background`, never as detached `&` jobs.
 
-**Baselines for the offshoot** (2026-12-22, after phase 2; run from inside
-`offshoot/`; same commands as above). 484 tests, about 20 s with
-`bash offshoot/prototype/run_suite.sh offshoot` (four parallel parts) or 33 s
-in one go. Scenario runs, 100 seeds, in the order of the table above:
-100% / 5.3 / 535 decisions; 100% / 5.3 / 530; 99% / 5.8 / 578 (seed 46);
-99% / 5.9 / 585 (seed 46); 85% / 10.1 / 975, 9 stuck; 85% / 9.8 / 995, 8
-stuck; 80% / 10.3 / 1064, 10 stuck; 100% / 5.4 / 538; 99% / 5.4 / 535
-(seed 2); 42% / 9.6 / 1271, 23 saves, 19 stuck. Match harness seeds 0 to 9:
-**13 goals** (home 5, away 8), scores 0-0, 1-0, 0-3, 1-0, 1-1, 0-1, 1-0,
-0-1, 1-1, 0-1; 106 attacks, 690 flicks; goal 13, save 7, blocked 36, missed
-10, illegal contact 4, teammate contact 4, stuck 9, goal-line transfer 3,
-time up 20; 704 decisions (466 / 184 / 40 / 5 / 9); 18 to 22 s with
-`--jobs 2` or 3. Quick check 0-0. Seeds 0 to 119: 114 goals (1 own; 7.1 per 30 minutes),
-103 saves, 140 stuck, 167 missed, 120 fouls, 62 goal-line transfers.
+**Baselines for the offshoot** (2026-12-22, after phase 4b: ball at 450 mm/s², round
+goalposts, 2.1 g pieces with a 1.5 g ball, a goalkeeper that reacts after 0.25 s; run
+from inside `offshoot/`; same commands as above):
 
-**Task: phase 3 of the offshoot, ball feel.** Phases 1 and 2 of
-`IMPROVEMENT_PLAN.md` are done; the user watched the seeds on 2026-12-22 and
-said they looked good, especially the 3-0 (seed 18). **The original (its code,
-tests, settings and `AI_SEEDS.md`, all outside `offshoot/`) stays frozen**
-unless the user asks. The user has not yet said to start phase 3: present the
-plan below, name the values to try, and **wait for the go-ahead**.
+| Run | Expected |
+|---|---|
+| Test suite, from the main folder: `bash offshoot/prototype/run_suite.sh offshoot` | 511 tests passing (about 20 s, four parallel parts) |
+| 3 pieces | 100%, 6.4 flicks per goal, 642 decisions (566 planned / 76 sampled) |
+| 4 pieces | 100%, 6.1, 612 (564 / 48) |
+| 3 pieces, 2 blockers | 100%, 6.7, 670 (586 / 84) |
+| 4 pieces, 2 blockers | 100%, 6.6, 659 (597 / 62) |
+| 3 v 2 defenders | 74%, 11.0, 1078 (773 / 250 / 38 last resort, 17 no move), 17 `stuck` |
+| 4 v 2 | 81%, 11.4, 1163 (872 / 252 / 32, 7 no move), 7 `stuck`, 2 `flick_limit` |
+| 4 v 4 | 80%, 10.9, 1074 (762 / 265 / 34, 13 no move), 13 `stuck`, 1 `flick_limit` |
+| 3 pieces, goalkeeper | 100%, 6.6, 663 (577 / 86) |
+| 4 pieces, goalkeeper | 99%, 6.4, 647 (586 / 60, 1 no move), seed 69 `no_plan` |
+| 4 v 4, goalkeeper | 35%, 11.3, 1540 (893 / 539 / 83, 25 no move), 20 `save`, 25 `stuck`, 9 `flick_limit` |
+| Match harness, seeds 0 to 9 | **8 goals** (home 5, away 3); scores 2-0, 0-0, 1-0, 0-1, 0-0, 0-0, 0-1, 1-0, 1-1, 0-0; 82 attacks, 680 flicks; goal 8, save 8, blocked 20, missed 11, illegal contact 5, teammate contact 1, stuck 10, time up 19; 691 decisions (456 / 192 / 32 / 1 goalkeeper / 10 no move) |
+| Quick check | 0-0 |
 
-1. Read [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) (what differs from the
-   original) and any new comments (`USER_NOTES.md`, Q117).
-2. **Phase 3, ball feel** (Q116 answered A and B): the real ball slows at
-   about 270 mm/s² (video, one gentle flick on a creased cloth; the simulator
-   uses 900). Try about 270, 450 and 600 in the offshoot
-   (`BALL_FRICTION_MM_S2`; the planner reads the same constant), report 120
-   seeds for each and let the user pick by watching. Look at the YouTube
-   channel in Q116 for a match pitch. Expect big changes: the ball runs more
-   than three times as far at 270, so hits may need less strength
-   (`MAX_FLICK_SPEED_MM_S`) and the walls matter more.
-3. Phase 4 next (Q114 A: the keeper slides during a shot after 0.10 s). The
-   engine already supports it: a keeper with a velocity and `slide_stop_y`
-   is a driven rectangle and meets a moving ball exactly.
-4. Do not correct the planner's pass strength (1.3 and 1.02 in
-   `_ball_contact_plan`) before phase 5: on its own it raised missed flicks
-   and fouls.
+Seeds 0 to 119: 96 goals (1 own; 6.0 per 30 minutes), 64 saves, 309 blocked, 164
+missed, 108 fouls, 154 stuck, 20 goal-line transfers, 1,148 attacks, 50 goalless
+matches; 43 goals from 200 to 280 mm out. (Phase 4, before the lighter pieces: 104
+goals, 86 saves, 284 missed.) All thirteen commands together, four at a time, take
+about 3 minutes.
+
+**Task: step 1 of phase 5 of the offshoot, "play the odds" (Q123 A, approved).** Phases
+1 to 4b of `IMPROVEMENT_PLAN.md` are done: the new engine, a ball that slows at 450
+mm/s² (Q119), round goalposts (Q120), a goalkeeper that reacts (Q122, Q125) and lighter
+pieces (Q124, Q125). **The original (its code, tests, settings and `AI_SEEDS.md`, all
+outside `offshoot/`) stays frozen** unless the user asks.
+
+1. **What it is:** try the most promising flicks about a dozen times with real flick
+   error, and prefer those that work more often, while still valuing progress. "Works"
+   means it scores, or keeps the ball with a next contact, as in `prototype/odds.py`.
+   That script already has the sampling; `_plan_chance_shot` in `sim_ai_verify` shows
+   how to seed a generator from the board, so that matches still repeat exactly.
+2. **Where:** the ranking in `sim_ai_verify` (`_select`, `_rank_key`,
+   `_sampled_rank_key`). Behind a named setting, off until measured. Do not simply play
+   the safest flick: ranking risky flicks below all safe ones was tried before and cost
+   a quarter of the goals (Q87, old engine).
+3. **Measure** over 120 seeds with `prototype/compare_ball.py play OUT 450 0 120 4
+   module.NAME=VALUE` (about 3 minutes with nothing else running) and the odds with
+   `prototype/odds.py`. Do not weaken the attack (Q77). Watch goalless matches, long
+   shots and decision time.
+   **Starting point** (after the lighter pieces, seeds 0 to 19): chosen flicks work 94% of
+   the time and the safest tried 97%, about four failures a match. No shot in 279 of 378
+   shooting-area decisions; 21 of the 34 good shots taken. So step 1 can gain less than
+   when the user approved it: say so at the start, and offer to do step 2 first.
+4. **Then stop and show the user the results** before step 2 (flicks that create a
+   chance after the defender's reply) and step 3 (the pass strength:
+   `PLANNED_LAUNCH_RATIO` 1.3 against a true 1.43, and the 1.02 margin in
+   `_ball_contact_plan`; then perhaps the 270 ball again with `demo_match.py --ball`).
+5. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess)
+   or the sliding goalkeeper look in a window. Ask. If hard hits throw a piece too far
+   (seed 4 at 01:06), a heavier piece is the lever, and the goalkeeper's reaction goes
+   with it. The user may weigh their own pieces (Q124).
+6. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
+   weights change: the AI's fixed strengths were chosen at those weights.
 
 Parked: Q111 (11-a-side, the full goalkeeper swap, traits) follows once
 the user chooses between the versions (phase 7). The 11-a-side trial plan
@@ -109,9 +130,9 @@ At the start of the session:
    the offshoot's harness from inside `offshoot/`, the original's from the
    main folder. Run the two versions one after the other, not at once.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: Q117 (round goalposts), Q115 (support flick, the user
-   will come back to it), Q70 (league), the traits log (G1 to G4, T1 to
-   T13). Next free question number: Q118.
+3. Open questions: Q115 (support flick, the user will come back to it; raise it before
+   phase 6), Q70 (league), the traits log (G1 to G4, T1 to
+   T14). Next free question number: Q126.
 
 If the user gives a different instruction, follow it.
 
@@ -2510,6 +2531,155 @@ the same as the last commit. All documents are up to date; `CLAUDE.md` and
 `SUBBUTEO_SIM_RULES.md`, `MODULES.md`, `AI_QUERIES.md`, this file. No original
 code changed. Untracked: the user's `videos/`.
 
+Third session on 2026-12-22 (LAPTOP, versions unchanged; no outside code,
+HEAD `4f9ffbe`): no new answers in `AI_QUERIES.md` at the start; `USER_NOTES.md`
+unchanged since 2026-12-15. Phases 3, 4 and 4b of the offshoot built; the original's
+code unchanged.
+Start-of-session runs matched both baselines exactly: original 469 tests and 7
+goals (55 s, `--jobs 3`, attacker mean 162 ms); offshoot 484 tests and 13
+goals (19 s, 60 ms).
+Checked first with scratch `ball_run.py` (one piece, one ball, the planner's own
+strengths, the real engine; it reproduces the 1.425 speed ratio):
+- Planned flicks scale with `BALL_FRICTION_MM_S2`, but
+  `sample_flick_candidates` uses fixed multiples of the strength needed to
+  reach the ball. From 100 mm the four send the ball 57 / 338 / 1,039 / 1,353 mm
+  at 900 and 190 / 1,128 / 3,465 / 4,513 mm at 270. Proposed: choose strengths
+  by today's ball distances (unchanged at 900).
+- Planned flicks from far off overshoot more as the ball slows less (300 mm
+  gap, 100 mm wanted: 155 mm at 900, 225 at 270), because of the 1.02 margin.
+  Strength error also grows in effect: from 300 mm, a typical 2.25% error on a
+  100 mm roll gives 59 to 142 mm at 900 and 0 to 229 at 270 (calculated).
+  Expect more missed and overhit flicks at 270 whatever the AI does.
+- Lowering `MAX_FLICK_SPEED_MM_S` would cut a piece's reach (600 mm to 417 mm at
+  1,000 mm/s), so leave it.
+- `BALL_FRICTION_MM_S2` is imported by name into `sim_ai_brain`, `sim_match`,
+  `sim_scenarios` and `demo_ai_flick`; `try_set.py` must patch each one. The
+  replay viewer needs a way to choose the figure (proposed: `--ball 450`).
+- The YouTube channel (Q116) could not be read: it redirects to a consent page.
+  A hobby source says astro pitches run faster than cloth, so 270 may be the
+  slow end.
+Asked **Q118**; the user answered **Q118 A** (go ahead with both suggestions) and
+**Q117 A** (round posts, after the ball figure is chosen).
+**Phase 3 built** in `offshoot/` (still 900 by default, matches unchanged: 13
+goals on seeds 0 to 9, 114 over 120 seeds):
+- `sim_ai_brain.same_travel_strength` (`EXPLORE_BY_BALL_TRAVEL` on,
+  `REFERENCE_BALL_FRICTION_MM_S2` 900): the sampled strengths,
+  `LONG_SAMPLE_STRENGTHS` and the dummy goalkeeper's `DUMMY_STRENGTHS` are scaled
+  so the ball runs as far as it did at 900. Exact no-op at 900.
+- `demo_match.py --ball 450` (trial): `use_ball_friction` sets the figure in
+  `sim_physics`, `sim_ai_brain` and `sim_match`; the title names it. Replays
+  match the measured matches (checked at 450 seed 2 and 270 seed 1).
+- New `prototype/compare_ball.py` (`play` / `show`): any figures over any seeds in
+  one pool, one JSON line a match, low priority workers. 120 matches took about
+  2.5 minutes a figure.
+- 489 offshoot tests pass (5 new); pyflakes clean.
+- **Results, 900 / 600 / 450 / 270 over 120 seeds:** goals 114 / 130 / 118 / 99,
+  saves 103 / 101 / 68 / 77, missed 167 / 258 / 297 / 433, stuck 140 / 151 / 169 /
+  199. At 270, 331 of the 508 flicks that never moved the ball had under 5%
+  strength to spare. Full table and seeds to watch in **Q119** (suggested 450).
+**Q119 answered: 450.** `BALL_FRICTION_MM_S2 = 450.0`. Tests: seeds moved (match
+goals 25 to 19, replay 2 to 45, 4 v 4 stuck 5 to 2), the wait for a goal in
+`test_sim_match` is now bounded (it hung), and four tests that assumed 900
+updated. On the own-keeper board the AI now clears the ball 293 mm to the wing
+instead of nudging it 11 mm. All baselines rerun, `offshoot/AI_SEEDS.md`
+refreshed (`seed_catalogue.py` gained `table`).
+**Round goalposts built, off** (Q117 A): `sim_physics.ROUND_GOALPOSTS`,
+`GOALPOST_RADIUS_MM` = 2 (a guess), `Pocket.post_radius` / `post_reach` / `mouth`,
+`Motion._off_post`. The post's front is level with the goal line, so pieces never
+meet it. Touching a post counts as the goal line only if the ball comes back out
+(otherwise the AI would reject its own shots that go in off it). `prototype/
+check_posts.py`: within 0.0001 mm of an independent simulation on 2,480 shots. 7
+tests. Trial `demo_match.py --posts` (replays checked on seeds 8, 21, 63, 67). 120
+seeds, flat / round: goals 118 / 126 (60 and 58 / 62 and 64), saves 68 / 70,
+missed 297 / 285, stuck 169 / 176; 27 of the 126 go in off a post. **Q120 answered A:
+kept and drawn.** `ROUND_GOALPOSTS = True`; `demo_match.goalpost_circles` and
+`_draw_goalposts` (to scale, at least 2 pixels in radius, the opening always at its
+true width; the empty pitch preview is unchanged); `--posts` removed. Rendered at
+1280 x 900, 1920 x 1017 and 640 x 480; not yet seen in a window by the user. Two
+goal mouth tests updated, two drawing tests added (498). All baselines rerun and
+`offshoot/AI_SEEDS.md`, `OFFSHOOT.md` and `IMPROVEMENT_PLAN.md` refreshed.
+**Phase 4 planned** (Q121): planned shots are at full strength at the median, so
+with the reaction counted from the strike the keeper would slide only 1 to 14 mm on
+them. Suggested measuring it from the flick as well.
+**Q121 answered C; phase 4 built, off by default.** In `sim_physics` (offshoot):
+`GOALKEEPER_REACTS`, `GOALKEEPER_SEES_THE_FLICK`, `GOALKEEPER_REACTION_S` (0.10),
+`GOALKEEPER_SLIDE_GAP_MM` (0.5), `_reacting_goalkeeper`, `_goalkeeper_looks`,
+`_clear_slide`; the goalkeeper's speed and range moved there from `sim_ai_defence`.
+In `sim_motion`: `Motion(watched=, reaction=, first_look=)`, `drive`, `halt` and
+"look" events, which carry the ball's course as it was one reaction time earlier, so
+a deflection inside that time does not make the goalkeeper forget the shot. Trial
+options `demo_match.py --keeper still|strike|flick` and `--reaction SECONDS`. 509
+tests pass (11 new); pyflakes clean; with it off, seeds 0 to 9 are unchanged; with it
+on (0.10 s, both versions), live play equalled the plan in 21 of 21 flicks at three
+frame rates. 120 seeds, still / strike 0.15 / 0.125 / 0.10 / flick 0.10: goals 126 /
+104 / 82 / 63 / 34, saves 70 / 86 / 96 / 100 / 85, planned shots 263 / 231 / 216 / 187
+/ 151, goalless matches 39 / 44 / 56 / 66 / 88. The two slower settings were added
+because both agreed versions cut scoring so far. Asked **Q122** (suggested 0.15 s from
+the strike). Replays checked against the measured matches at every setting.
+**Q122 answered A: 0.15 s from the strike, on.** `GOALKEEPER_REACTS = True`,
+`GOALKEEPER_REACTION_S = 0.15`; the flick version stays in the code, off (T11). The
+trial options `--keeper` and `--reaction` removed. Tests: the reaction tests are fixed
+at 0.10 s, a defaults test added, two chance-shot boards replaced (509 pass; pyflakes
+clean). Live play equals the plan at three frame rates (21 of 21). The slide shows in
+the replay frames. All thirteen baselines rerun; `offshoot/AI_SEEDS.md`,
+`OFFSHOOT.md` and `IMPROVEMENT_PLAN.md` refreshed. Sliding saves to watch: seeds 13
+(01:19), 16 (00:58), 19 (03:37).
+**Phase 5 planned (Q123)** after measuring with the new `prototype/odds.py` (seeds 0 to
+19, 16 tries a flick, the defender's reply left out; matches unchanged; output
+`odds.jsonl` in the session scratchpad). 1,195 chosen flicks (planned or exploratory, not
+shots) work 89% of the time, the safest tried 94% (135 expected failures against 70);
+198 work under 75%, and in 73 of those another tried flick works 90% or more. Planned
+shots score 54%. Last resorts work 31%. Ball in the shooting area: 300 decisions, no shot
+reachable in 190, a best shot under 25% in 69, 25% or more in 41, of which 32 were shot.
+So shot selection is already good and chance creation is the gap.
+**User's note: pieces do not move when the ball ricochets off them.** Both versions do
+move them, but invisibly: a piece weighs 22 against the ball's 2.7. New
+`prototype/ball_pushes.py` (seeds 0 to 19): 227 hits on a resting piece, median push
+0.48 mm, 68% under 1 mm, 5% over 5 mm. The 1995 FISTF rules (quoted in the
+rec.sport.table-soccer FAQ) give figures 1.4 to 2.8 g and the ball 1.5 g. Added to the
+plan as phase 4b, asked as **Q124**.
+**Q123 and Q124 answered A** (lighter pieces first, "something between the 2 weights from
+the 1995 rules", so 2.1 g; then step 1). The user's idea of a base weight per team is
+logged as **T14**. Built, old weights still the default: `PIECE_MASS` and `BALL_MASS` in
+`sim_physics`, used everywhere; `sim_ai_brain.launch_share`, `PLANNED_LAUNCH_RATIO` (1.3)
+and the reference weights, so planned and exploratory flicks send the ball as far at any
+weight. The planner's habit of overshooting is kept, so phase 5 step 3 is still needed. Trial options `demo_match.py --weight GRAMS` and `--reaction
+SECONDS`. 511 tests; pyflakes clean; 12 of 12 matches identical at the old weights. 120
+seeds, now / 6.5 g / 2.8 g / 2.1 g (all 0.15 s) / 2.1 g at 0.20 s / 2.1 g at 0.25 s: goals
+104 / 95 / 56 / 67 / 84 / 96, goals from 200 to 280 mm 52 / 38 / 5 / 0 / 21 / 43, saves 86
+/ 83 / 97 / 62 / 60 / 64, missed 284 / 262 / 187 / 170 / 165 / 164, goalless matches 44 /
+48 / 72 / 66 / 57 / 50. Median push of a resting piece 7.6 mm at 2.1 g, 5.7 at 2.8 g, 0.5
+now. Asked **Q125** (suggested 2.1 g and 0.25 s). A stronger full flick would also bring
+shots back, but it lengthens every slide (600 mm at most now), so it was not tried.
+**Q125 answered A: 2.1 g, a 1.5 g ball and 0.25 s, on.** The trial options `--weight` and
+`--reaction` removed (`--ball` stays). Tests: they now use `PIECE_MASS` and `BALL_MASS`
+instead of typed-in numbers; the goalkeeper tests describe shots by the ball's speed; new
+seeds (match goals 19 to 6, replays 45 to 6, 4 v 4 stuck 2 to 5) and boards (last resort,
+both chance shots); the own-keeper board is back to a short sideways nudge (12 mm); new
+`test_ball_nudges_a_resting_piece`. 511 pass; pyflakes clean apart from the old
+`demo_physics.py` import. Live play equals the plan (18 of 18 flicks at three frame
+rates). The harness repeats the trial's matches exactly. Largest nudge in seeds 0 to 19:
+169 mm (seed 4, 01:06). All thirteen baselines rerun; `offshoot/AI_SEEDS.md`,
+`OFFSHOOT.md` and `IMPROVEMENT_PLAN.md` refreshed.
+**Odds measured again with the lighter pieces** (`prototype/odds.py`, seeds 0 to 19, 16
+tries; the phase 4 figures in brackets): chosen flicks work 94% of the time (89%), the
+safest tried 97% (94%), so 82 expected failures against 36 (135 against 70). Ball in the
+shooting area: 378 decisions (300), no shot in 279 (190), a best shot under 25% in 65
+(69), 25% or more in 34 (41), of which 21 were shot (32). So step 1 of phase 5 has less
+left to gain, and creating chances (step 2) matters more.
+**Session ended with "EXECUTE ORDER 66"** (the user's request): every offshoot baseline
+was rerun after its last code change. The original's code is the same as the last commit
+and its suite (469) and match harness (7 goals) matched at the start of the session, so
+its scenario runs were not rerun; its `AI_SEEDS.md` is current. The rules and
+`MODULES.md` describe the original and need no change; `CLAUDE.md` and
+`.github/copilot-instructions.md` unchanged.
+**Files changed:** in `offshoot/`: `sim_physics.py`, `sim_motion.py`, `sim_ai_brain.py`,
+`sim_ai_defence.py`, `sim_ai_play_out.py`, `sim_ai_verify.py`, `sim_match.py`,
+`sim_scenarios.py`, `sim_turns.py`, `demo_match.py`, `demo_ai_flick.py`, twelve test
+files, `prototype/seed_catalogue.py`, new `prototype/compare_ball.py`, `check_posts.py`,
+`odds.py` and `ball_pushes.py`, `AI_SEEDS.md`, `OFFSHOOT.md`; outside it
+`IMPROVEMENT_PLAN.md`, `AI_QUERIES.md` (Q117 to Q125, T14) and this file.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4198,21 +4368,20 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-22, second session (see the status table at the top of
+Open as of 2026-12-22, third session (see the status table at the top of
 `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q117 | Round goalposts in the offshoot (asked 2026-12-22) | Offshoot, after phase 3 |
 | Q115 | A support flick off the ball (the user will come back to it) | Offshoot phase 6 |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
-| G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
+| G1 to G4, T1 to T14 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69, Q71 to Q114 and Q116; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q114 and Q116 to Q125; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q118 at the time of writing; trait ideas go in the traits log as T14
+number, Q126 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

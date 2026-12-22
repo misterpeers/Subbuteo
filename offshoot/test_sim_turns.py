@@ -14,6 +14,8 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    PIECE_MASS,
+    BALL_MASS,
 )
 from sim_scenarios import build_world, random_setup
 from sim_turns import TurnController
@@ -28,7 +30,7 @@ def _piece(body_id: str, team: str, position: Vector2) -> Body:
         body_id=body_id,
         position=position,
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=team,
     )
 
@@ -39,7 +41,7 @@ def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
         body_id="ball",
         position=ball_position,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
     )
     return PhysicsWorld(pieces, ball)

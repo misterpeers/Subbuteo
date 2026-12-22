@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from math import cos, hypot, radians, sin
 from typing import Literal
 
+from sim_ai_brain import same_travel_strength
 from sim_ai_defence import GOALKEEPER_RANGE_MM, goalkeeper_of
 from sim_ai_flick import flick_toward_target
 from sim_ai_verify import has_next_contact
@@ -407,7 +408,8 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
     For each aim in ``DUMMY_AIM_ANGLES_DEG`` (from straight out of the
     goal), the dummy stands behind its goal line directly behind the ball
     on that line, ``DUMMY_GAP_MM`` from it, and flicks at each of
-    ``DUMMY_STRENGTHS``. Aims whose spot is not allowed
+    ``DUMMY_STRENGTHS``, adjusted for the ball's friction
+    (``same_travel_strength``). Aims whose spot is not allowed
     (``_dummy_spot_clear``) are left out.
 
     Args:
@@ -442,7 +444,7 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
                 dummy_goalkeeper_id(team),
                 spot,
                 target,
-                strength=strength,
+                strength=same_travel_strength(strength, spot, world.ball.position),
             )
             for strength in DUMMY_STRENGTHS
         )

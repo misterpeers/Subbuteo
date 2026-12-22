@@ -22,8 +22,10 @@ from sim_ai_brain import (
 from sim_physics import (
     AWAY,
     BALL_FRICTION_MM_S2,
+    BALL_MASS,
     BALL_RADIUS_MM,
     HOME,
+    PIECE_MASS,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -260,7 +262,7 @@ def _create_world(include_teammate: bool = False) -> PhysicsWorld:
         body_id="ai-piece",
         position=DEFAULT_PIECE_POSITION,
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=HOME,
     )
     pieces = [piece]
@@ -274,7 +276,7 @@ def _create_world(include_teammate: bool = False) -> PhysicsWorld:
                     body_id=piece_id,
                     position=position,
                     radius_mm=PIECE_RADIUS_MM,
-                    mass=22.0,
+                    mass=PIECE_MASS,
                     team=HOME,
                 )
             )
@@ -282,7 +284,7 @@ def _create_world(include_teammate: bool = False) -> PhysicsWorld:
         body_id="ball",
         position=DEFAULT_BALL_POSITION,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
         friction_mm_s2=BALL_FRICTION_MM_S2,
     )
@@ -319,7 +321,7 @@ def _create_defence_world() -> PhysicsWorld:
                 body_id=piece_id,
                 position=position,
                 radius_mm=PIECE_RADIUS_MM,
-                mass=22.0,
+                mass=PIECE_MASS,
                 team=AWAY,
             )
         )
@@ -448,7 +450,7 @@ def _add_dummy_body(world: PhysicsWorld, dummy: DummyPiece, index: int) -> None:
             body_id=f"dummy-{index}",
             position=dummy.center,
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             movable=False,
             kind="dummy",
         )

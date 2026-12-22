@@ -63,7 +63,6 @@ from sim_ai_brain import (
     plan_team_flick,
 )
 from sim_ai_defence import (
-    GOALKEEPER_SPEED_MM_S,
     BlockPlan,
     GoalkeeperMove,
     apply_block_flick,
@@ -86,6 +85,7 @@ from sim_ai_verify import (
 )
 from sim_fouls import FoulTracker
 from sim_physics import (
+    GOALKEEPER_SPEED_MM_S,
     DUMMY_GOALKEEPER_KIND,
     HOME,
     Body,

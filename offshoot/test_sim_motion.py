@@ -1,9 +1,11 @@
 """Tests for the contact-to-contact engine and how the board uses it."""
 
 import unittest
-from math import atan2, cos, degrees, hypot, inf, pi, radians, sin
+from math import atan2, cos, degrees, hypot, inf, pi, radians, sin, sqrt
 from random import Random
+from unittest.mock import patch
 
+import sim_physics
 from sim_ai_flick import flick_toward_target
 from sim_motion import (
     MIN_PARTING_MM_S,
@@ -17,7 +19,9 @@ from sim_physics import (
     AWAY,
     BALL_FRICTION_MM_S2,
     BALL_RADIUS_MM,
+    GOALPOST_RADIUS_MM,
     HOME,
+    WALL_RESTITUTION,
     PIECE_FRICTION_MM_S2,
     PIECE_RADIUS_MM,
     PIECE_RESTITUTION,
@@ -28,10 +32,10 @@ from sim_physics import (
     Vector2,
     bodies_overlap,
     goalkeeper_body,
+    PIECE_MASS,
+    BALL_MASS,
 )
 
-PIECE_MASS = 22.0
-BALL_MASS = 2.7
 
 
 def mm(x: float, y: float) -> Vector2:
@@ -272,7 +276,7 @@ class ContactTests(unittest.TestCase):
 
     def test_bodies_part_after_the_gentlest_touch(self) -> None:
         """The smallest parting speed leaves a gap too small to see."""
-        self.assertLess(MIN_PARTING_MM_S**2 / (2.0 * BALL_FRICTION_MM_S2), 0.01)
+        self.assertLess(MIN_PARTING_MM_S**2 / (2.0 * BALL_FRICTION_MM_S2), 0.02)
 
 
 class GoalMouthTests(unittest.TestCase):
@@ -288,16 +292,16 @@ class GoalMouthTests(unittest.TestCase):
 
     def test_ball_in_the_mouth_rebounds_off_the_inside_of_the_post(self) -> None:
         """It cannot slide out sideways through the post."""
-        world = self._shot(1193.0, 440.0, 0.0, 400.0)
+        world = self._shot(1199.0, 440.0, 0.0, 400.0)
         world.step(0.03)
         self.assertLess(world.ball.velocity.y, 0.0)
         self.assertEqual(world.possession, HOME)
         world.run_until_settled()
-        self.assertLessEqual(world.ball.position.y * PITCH_WIDTH_MM, 449.0 + 1e-6)
+        self.assertLess(world.ball.position.y * PITCH_WIDTH_MM, 449.0)
 
     def test_ball_wide_of_the_mouth_meets_the_line(self) -> None:
-        """Just outside the opening it rebounds, and possession changes."""
-        world = self._shot(1150.0, 449.5, 600.0, 0.0)
+        """Outside the post it rebounds, and possession changes."""
+        world = self._shot(1150.0, 462.5, 600.0, 0.0)
         world.run_until_settled()
         self.assertIsNone(world.last_goal)
         self.assertEqual(world.possession, AWAY)
@@ -312,6 +316,137 @@ class GoalMouthTests(unittest.TestCase):
         self.assertTrue(world.run_until_settled())
         self.assertEqual(world.home_score, 1)
         self.assertIsNone(world.ball_in_net)
+
+
+class RoundGoalpostTests(unittest.TestCase):
+    """Round posts, front level with the goal line (Q117)."""
+
+    def setUp(self) -> None:
+        """Switch the posts on, whatever the setting."""
+        switch = patch.object(sim_physics, "ROUND_GOALPOSTS", True)
+        switch.start()
+        self.addCleanup(switch.stop)
+
+    def _shot(self, offset: float, speed: float = 900.0) -> PhysicsWorld:
+        """Return a ball shot straight at the right-hand goal line by home."""
+        world = PhysicsWorld([], ball_at(1100.0, 400.0 + offset))
+        world.ball.velocity = Vector2(speed, 0.0)
+        world.last_flick_team = world.possession = HOME
+        world._shot_start_x = 0.9
+        return world
+
+    def test_a_shot_inside_the_post_is_untouched(self) -> None:
+        """A ball that clears the post goes straight in, as before."""
+        world = self._shot(48.0)
+        world.run_until_settled()
+        self.assertEqual(world.home_score, 1)
+        self.assertAlmostEqual(world.ball.position.y * PITCH_WIDTH_MM, 448.0)
+
+    def test_in_off_the_post_is_a_goal_on_either_side(self) -> None:
+        """Just wide of the opening it glances off the post and in."""
+        for offset in (52.0, -52.0):
+            with self.subTest(offset=offset):
+                world = self._shot(offset)
+                self.assertFalse(world.run_until_settled())
+                self.assertEqual(world.home_score, 1)
+                self.assertEqual(world.possession, HOME)
+
+    def test_out_off_the_post_leaves_along_the_true_line(self) -> None:
+        """It rebounds about the line between the centres; possession changes."""
+        offset = 57.0
+        world = self._shot(offset)
+        reach = BALL_RADIUS_MM + GOALPOST_RADIUS_MM
+        across = (60.0 + GOALPOST_RADIUS_MM - offset) / reach
+        back = sqrt(1.0 - across * across)
+        travel = 100.0 + GOALPOST_RADIUS_MM - reach * back
+        speed = sqrt(900.0**2 - 2.0 * BALL_FRICTION_MM_S2 * travel)
+        kick = (1.0 + WALL_RESTITUTION) * speed * back
+        contact = (900.0 - speed) / BALL_FRICTION_MM_S2
+        world.step(contact + 1e-9)
+        self.assertAlmostEqual(world.ball.velocity.x, speed - kick * back, places=3)
+        self.assertAlmostEqual(world.ball.velocity.y, -kick * across, places=3)
+        self.assertEqual(world.possession, AWAY)
+        self.assertEqual(world.home_score, 0)
+
+    def test_flat_goal_line_beside_the_post_is_unchanged(self) -> None:
+        """Past the post the ball meets the line exactly as before."""
+        ends = []
+        for posts in (True, False):
+            with patch.object(sim_physics, "ROUND_GOALPOSTS", posts):
+                world = self._shot(62.5)
+                world.run_until_settled()
+                ends.append(exact_state(world))
+        self.assertEqual(*ends)
+
+    def test_a_ball_placed_on_a_post_is_moved_clear(self) -> None:
+        """A board handed over with an overlap is tidied before play."""
+        world = PhysicsWorld([piece("home-1", 900.0, 100.0)], ball_at(1196.0, 455.0))
+        world.flick("home-1", Vector2(-100.0, 0.0))
+        world.run_until_settled()
+        self.assertAlmostEqual(
+            _post_gap_mm(world.ball), 0.0, places=6
+        )
+
+    def test_a_ball_squeezed_against_a_post_comes_to_rest(self) -> None:
+        """A piece driving the ball into the post settles in a few contacts."""
+        world = PhysicsWorld([piece("home-1", 1130.0, 456.0)], ball_at(1180.0, 456.0))
+        world.flick("home-1", Vector2(-300.0, 0.0))
+        settle(world)
+        self.assertLess(len(world.contact_log), 40)
+        self.assertGreater(_post_gap_mm(world.ball), -1e-6)
+
+    def test_crowded_boards_keep_every_promise(self) -> None:
+        """Never inside a post, and the same result at any frame length."""
+        for seed in range(30):
+            whole = crowded_world(seed)
+            settle(whole)
+            world = crowded_world(seed)
+            for _ in range(2000):
+                world.step(1.0 / 60.0)
+                self.assertGreater(_post_gap_mm(world.ball), -1e-6, seed)
+                if not any(b.velocity.length for b in (*world.pieces, world.ball)):
+                    break
+            with self.subTest(seed=seed):
+                self.assertEqual(exact_state(world), exact_state(whole))
+
+
+def _post_gap_mm(ball: Body) -> float:
+    """Return the gap between the ball and the nearest of the four posts (mm)."""
+    x, y = ball.position.x * PITCH_LENGTH_MM, ball.position.y * PITCH_WIDTH_MM
+    return min(
+        hypot(x - post_x, y - post_y) - BALL_RADIUS_MM - GOALPOST_RADIUS_MM
+        for post_x in (-GOALPOST_RADIUS_MM, PITCH_LENGTH_MM + GOALPOST_RADIUS_MM)
+        for post_y in (338.0, 462.0)
+    )
+
+
+class ReactingGoalkeeperBoardTests(unittest.TestCase):
+    """Busy boards with a goalkeeper that slides while everything moves."""
+
+    def test_same_result_at_any_frame_length_and_no_overlaps(self) -> None:
+        """Both ways of counting the reaction, on 5-a-side sized boards."""
+        for sees in (False, True):
+            with patch.object(sim_physics, "GOALKEEPER_REACTS", True), patch.object(
+                sim_physics, "GOALKEEPER_SEES_THE_FLICK", sees
+            ):
+                slid = 0
+                for seed in range(30):
+                    whole = crowded_world(seed)
+                    start = whole.pieces[-1].position
+                    settle(whole)
+                    slid += whole.pieces[-1].position != start
+                    world = crowded_world(seed)
+                    for _ in range(2000):
+                        world.step(1.0 / 60.0)
+                        keeper = world.pieces[-1]
+                        self.assertGreater(_gap_mm(world.ball, keeper), -1e-6, seed)
+                        for body in world.pieces[:-2]:
+                            self.assertGreater(_gap_mm(body, keeper), -1e-6, seed)
+                        if not any(b.velocity.length for b in (*world.pieces, world.ball)):
+                            break
+                    with self.subTest(seed=seed, sees=sees):
+                        self.assertEqual(exact_state(world), exact_state(whole))
+                self.assertGreater(slid, 5)
 
 
 class CrowdedBoardTests(unittest.TestCase):

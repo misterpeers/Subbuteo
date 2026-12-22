@@ -6,7 +6,7 @@ to the next, is worked out by ``sim_motion``.
 """
 
 from dataclasses import dataclass, replace
-from math import hypot
+from math import hypot, sqrt
 from typing import Literal
 
 from sim_motion import LEFT, TOUCH_MM, Motion, Mover, Pocket, box_gap
@@ -24,7 +24,31 @@ SHOOTING_AREA_DEPTH_MM = 280.0
 GOALKEEPER_WIDTH_MM = 21.0
 GOALKEEPER_DEPTH_MM = 8.0
 GOALKEEPER_LINE_OFFSET_MM = 22.0
+GOALKEEPER_SPEED_MM_S = 300.0
+# How far its centre may be from the middle of the goal: its outer edge stops
+# at the post (Q66).
+GOALKEEPER_RANGE_MM = GOAL_WIDTH_MM / 2.0 - GOALKEEPER_WIDTH_MM / 2.0
+# Q114, Q121, Q122 and Q125: during a shot the defending goalkeeper slides along its
+# rod toward where the ball will pass, a reaction time after the ball is struck
+# or its course changes. With ``GOALKEEPER_SEES_THE_FLICK`` the time counts from
+# the flick itself, though it never moves before the ball does (measured with
+# 0.10 s and not kept: it nearly shut the goal). The reaction time suits the
+# speed of the shots, so it goes with the weights below: 0.15 s with the old,
+# heavier pieces, whose shots were half as fast again.
+GOALKEEPER_REACTS = True
+GOALKEEPER_SEES_THE_FLICK = False
+GOALKEEPER_REACTION_S = 0.25
+# It stops this far short of a piece in its way, and does not bother with a
+# slide shorter than this (mm).
+GOALKEEPER_SLIDE_GAP_MM = 0.5
+# Never used in a collision: nothing can push the goalkeeper off its rod.
 GOALKEEPER_MASS = 30.0
+# Q124 and Q125: what a field piece and the ball weigh, in grams. The 1995 FISTF
+# rules give a figure 1.4 to 2.8 g and the ball 1.5 g. Only the ratio matters: it
+# sets how far the ball pushes a piece it hits, and how fast a flicked piece sends
+# it. The original uses 22 and 2.7, so its pieces hardly move when the ball hits.
+PIECE_MASS = 2.1
+BALL_MASS = 1.5
 DUMMY_GOALKEEPER_KIND = "dummy_goalkeeper"
 WALL_RESTITUTION = 0.65
 PIECE_RESTITUTION = 0.6
@@ -37,7 +61,9 @@ MAX_FLICK_SPEED_MM_S = 1200.0
 MAX_DRAG_MM = 300.0
 MIN_FLICK_DRAG_MM = 4.0
 PIECE_FRICTION_MM_S2 = 1200.0
-BALL_FRICTION_MM_S2 = 900.0
+# Q119: chosen by watching 600, 450 and 270. The original uses 900; the ball in
+# the user's video slowed at about 270.
+BALL_FRICTION_MM_S2 = 450.0
 # The longest a board is run when asked to run until everything stops (s).
 MAX_SETTLE_SECONDS = 10.0
 # How many times overlapping bodies on a newly placed board are moved apart
@@ -45,13 +71,24 @@ MAX_SETTLE_SECONDS = 10.0
 MAX_SEPARATION_PASSES = 200
 # What lies beyond the goal lines for the ball: the goal mouth, narrowed by
 # the ball's radius either side, and the net behind it.
-BALL_POCKET = Pocket(
-    GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM,
-    GOAL_DEPTH_MM - BALL_RADIUS_MM,
-    left=True,
-    right=True,
-    back_restitution=NET_RESTITUTION,
-    is_goal=True,
+# Q117, kept in Q120: round goalposts, standing just outside the opening with
+# their fronts level with the goal line, so nothing sticks out into the pitch
+# and only the ball can meet them. Off, the opening has a flat, square edge.
+# Measured over 120 matches: goals 118 to 126, 27 of them in off a post.
+ROUND_GOALPOSTS = True
+GOALPOST_RADIUS_MM = 2.0
+FLAT_BALL_POCKET, POSTS_BALL_POCKET = (
+    Pocket(
+        GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM,
+        GOAL_DEPTH_MM - BALL_RADIUS_MM,
+        left=True,
+        right=True,
+        back_restitution=NET_RESTITUTION,
+        is_goal=True,
+        post_radius=post_radius,
+        body_radius=BALL_RADIUS_MM,
+    )
+    for post_radius in (None, GOALPOST_RADIUS_MM)
 )
 # And for a dummy goalkeeper: the strip behind its own goal line (Q75, Q99).
 HOME_DUMMY_POCKET, AWAY_DUMMY_POCKET = (
@@ -371,11 +408,40 @@ def _gap_between(first: Mover, second: Mover) -> tuple[float, float, float]:
     return distance - reach, dx / distance, dy / distance
 
 
+def _clear_slide(motion: Motion, keeper: Mover, here: float, target: float) -> float:
+    """Return how far along its rod a goalkeeper can slide without a collision.
+
+    Args:
+        motion: The motion under way.
+        keeper: The goalkeeper's rectangle.
+        here: Y of its centre now (mm).
+        target: Y it would like to reach.
+
+    Returns:
+        float: The target, or the last Y before ``GOALKEEPER_SLIDE_GAP_MM`` from
+        a piece in the way as the pieces stand now. The ball is not in the way.
+    """
+    assert keeper.half_x is not None and keeper.half_y is not None
+    onward = 1.0 if target > here else -1.0
+    free = abs(target - here)
+    for other in motion.movers[:-1]:
+        if other is keeper or other.half_x is not None:
+            continue
+        x, y = other.position_at(motion.now)
+        beside = max(0.0, abs(x - keeper.x) - keeper.half_x)
+        ahead = (y - here) * onward
+        if beside >= other.radius or ahead <= 0.0:
+            continue
+        reach = keeper.half_y + sqrt(other.radius**2 - beside**2)
+        free = min(free, max(0.0, ahead - reach - GOALKEEPER_SLIDE_GAP_MM))
+    return here + onward * free
+
+
 def _hold_inside(mover: Mover) -> bool:
     """Put an engine body back inside the area it may occupy.
 
     A body with a goal pocket may also be behind the goal line, within the
-    pocket's width and depth. Q103: anywhere else the goal line holds the
+    pocket's width and depth, and clear of any round goalposts. Q103: anywhere else the goal line holds the
     ball, as the touchlines do.
 
     Args:
@@ -392,11 +458,23 @@ def _hold_inside(mover: Mover) -> bool:
         depth = x if leftward else PITCH_LENGTH_MM - x
         offset = y - PITCH_WIDTH_MM / 2.0
         pocket = mover.pocket
-        if (
+        if pocket is not None and not (pocket.left if leftward else pocket.right):
+            pocket = None
+        beside_post = (
             pocket is not None
-            and (pocket.left if leftward else pocket.right)
-            and (depth < 0.0 or abs(offset) <= pocket.half_width)
-        ):
+            and pocket.post_radius is not None
+            and depth > -pocket.post_radius
+            and pocket.half_width < abs(offset) < pocket.mouth
+        )
+        if pocket is not None and beside_post:
+            # Between the opening and the flat goal line: clear of the post.
+            post = pocket.mouth if offset > 0.0 else -pocket.mouth
+            dx, dy = depth + pocket.post_radius, offset - post
+            distance = hypot(dx, dy)
+            if distance < pocket.post_reach:
+                depth = dx / distance * pocket.post_reach - pocket.post_radius
+                y = PITCH_WIDTH_MM / 2.0 + post + dy / distance * pocket.post_reach
+        elif pocket is not None and (depth < 0.0 or abs(offset) <= pocket.half_width):
             offset = max(-pocket.half_width, min(pocket.half_width, offset))
             y = PITCH_WIDTH_MM / 2.0 + offset
             depth = max(-pocket.depth, depth)
@@ -521,6 +599,8 @@ class PhysicsWorld:
         # Whether the current flick has already scored, so a ball that
         # rebounds out of the net and back in is not counted twice.
         self._goal_this_flick = False
+        # When the current flick was made, for the goalkeeper's reaction.
+        self._flicked_at_s = 0.0
         # The motion under way (``None`` when everything is at rest), its
         # clock, and the board as it was last left, to notice changes.
         self._motion: Motion | None = None
@@ -541,7 +621,7 @@ class PhysicsWorld:
                     body_id=f"home-{index}",
                     position=Vector2(0.25, y),
                     radius_mm=PIECE_RADIUS_MM,
-                    mass=22.0,
+                    mass=PIECE_MASS,
                     team=HOME,
                     friction_mm_s2=PIECE_FRICTION_MM_S2,
                 )
@@ -551,7 +631,7 @@ class PhysicsWorld:
                     body_id=f"away-{index}",
                     position=Vector2(0.75, y),
                     radius_mm=PIECE_RADIUS_MM,
-                    mass=22.0,
+                    mass=PIECE_MASS,
                     team=AWAY,
                     friction_mm_s2=PIECE_FRICTION_MM_S2,
                 )
@@ -562,7 +642,7 @@ class PhysicsWorld:
             body_id="ball",
             position=Vector2(0.5, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=BALL_FRICTION_MM_S2,
         )
@@ -594,6 +674,7 @@ class PhysicsWorld:
         clone.time_s = self.time_s
         clone._shot_start_x = self._shot_start_x
         clone._goal_this_flick = self._goal_this_flick
+        clone._flicked_at_s = self._flicked_at_s
         clone._motion = None
         clone._motion_clock = 0.0
         clone._motion_origin_s = 0.0
@@ -689,6 +770,7 @@ class PhysicsWorld:
         self.last_flick_team = piece.team
         self._shot_start_x = self.ball.position.x
         self._goal_this_flick = False
+        self._flicked_at_s = self.time_s
         self.possession = piece.team
         self.ball_in_net = None
         piece.velocity = piece.velocity - (
@@ -751,7 +833,7 @@ class PhysicsWorld:
             body_id=dummy_goalkeeper_id(team),
             position=position,
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=team,
             kind=DUMMY_GOALKEEPER_KIND,
         )
@@ -896,6 +978,7 @@ class PhysicsWorld:
         self._motion_clock = 0.0
         self._motion = None
         if any(mover.speed != 0.0 for mover in movers):
+            watching = GOALKEEPER_REACTS and self._reacting_goalkeeper() is not None
             self._motion = Motion(
                 movers,
                 length=PITCH_LENGTH_MM,
@@ -904,6 +987,13 @@ class PhysicsWorld:
                 wall_restitution=WALL_RESTITUTION,
                 net_restitution=NET_RESTITUTION,
                 defenders=defenders,
+                watched=len(movers) - 1 if watching else None,
+                reaction=GOALKEEPER_REACTION_S,
+                first_look=(
+                    self._flicked_at_s - self.time_s + GOALKEEPER_REACTION_S
+                    if GOALKEEPER_SEES_THE_FLICK
+                    else None
+                ),
             )
         self._store(bodies, movers, 0.0)
         self._clean = tuple(body.position for body in bodies)
@@ -920,7 +1010,7 @@ class PhysicsWorld:
         """
         pocket: Pocket | None = None
         if body is self.ball:
-            pocket = BALL_POCKET
+            pocket = POSTS_BALL_POCKET if ROUND_GOALPOSTS else FLAT_BALL_POCKET
         elif body.kind == DUMMY_GOALKEEPER_KIND:
             pocket = HOME_DUMMY_POCKET if body.team == HOME else AWAY_DUMMY_POCKET
         stop = body.slide_stop_y
@@ -969,6 +1059,8 @@ class PhysicsWorld:
                 body.velocity = Vector2(*mover.velocity_at(clock))
                 if mover.stop_y is None:
                     body.slide_stop_y = None
+                elif body.slide_stop_y is None:
+                    body.slide_stop_y = mover.stop_y / PITCH_WIDTH_MM
                 mover.changed = False
         self._seen = [(body, body.position, body.velocity) for body in bodies]
         self._seen_net = self.ball_in_net
@@ -995,6 +1087,70 @@ class PhysicsWorld:
             motion.enter_net(event[1], stop=not runs_on)
         elif kind == "out":
             self.ball_in_net = None
+        elif kind == "look":
+            self._goalkeeper_looks(motion, *event[1:])
+
+    def _reacting_goalkeeper(self) -> int | None:
+        """Return the index of the goalkeeper facing the current flick, if any."""
+        if self.last_flick_team is None:
+            return None
+        for index, body in enumerate(self.pieces):
+            if (
+                body.kind == "goalkeeper"
+                and body.team != self.last_flick_team
+                and body.is_rectangle
+            ):
+                return index
+        return None
+
+    def _goalkeeper_looks(
+        self, motion: Motion, x: float, y: float, vx: float, vy: float
+    ) -> None:
+        """Set the defending goalkeeper sliding toward a shot, or stop it.
+
+        It goes by the course it saw a reaction time ago, so a deflection sends
+        it the wrong way for a moment. A ball is a shot if that course starts in
+        front of the goalkeeper and reaches the goal mouth or a post. The
+        goalkeeper slides to where the ball would pass it, no further than the
+        post, and stops short of any piece now in its way. For any other ball it
+        stops where it is.
+
+        Args:
+            motion: The motion under way.
+            x: Where the ball was when it set off on that course (mm).
+            y: The same along Y.
+            vx: Its velocity then, along X (mm/s).
+            vy: The same along Y.
+        """
+        index = self._reacting_goalkeeper()
+        assert index is not None
+        keeper, ball = motion.movers[index], motion.movers[-1]
+        middle = PITCH_WIDTH_MM / 2.0
+        if self.pieces[index].team == HOME:
+            depth, keeper_depth, toward = x, keeper.x, -vx
+        else:
+            depth, keeper_depth = PITCH_LENGTH_MM - x, PITCH_LENGTH_MM - keeper.x
+            toward = vx
+        speed = hypot(vx, vy)
+        if (
+            toward <= 0.0
+            or depth <= keeper_depth
+            or speed * speed <= 2.0 * ball.slowing * depth * speed / toward
+            or abs(y + vy / toward * depth - middle)
+            > GOAL_WIDTH_MM / 2.0 + GOALPOST_RADIUS_MM
+        ):
+            motion.halt(index)
+            return
+        _, here = keeper.position_at(motion.now)
+        target = y + vy / toward * (depth - keeper_depth)
+        target = max(
+            middle - GOALKEEPER_RANGE_MM, min(middle + GOALKEEPER_RANGE_MM, target)
+        )
+        stop = _clear_slide(motion, keeper, here, target)
+        if abs(stop - here) < GOALKEEPER_SLIDE_GAP_MM:
+            motion.halt(index)
+        else:
+            motion.drive(index, GOALKEEPER_SPEED_MM_S, stop)
 
     def _record_contact(
         self, time_s: float, first: int, second: int, movers: list[Mover]

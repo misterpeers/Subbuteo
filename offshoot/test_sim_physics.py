@@ -17,6 +17,9 @@ from sim_physics import (
     PhysicsWorld,
     Vector2,
     _circles_overlap,
+    PIECE_MASS,
+    BALL_MASS,
+    PIECE_FRICTION_MM_S2,
 )
 
 
@@ -35,7 +38,7 @@ def _piece(body_id: str, position: Vector2, team: str = HOME) -> Body:
         body_id=body_id,
         position=position,
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=team,
     )
 
@@ -46,7 +49,7 @@ def _empty_world(ball_position: Vector2) -> PhysicsWorld:
         body_id="ball",
         position=ball_position,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
         friction_mm_s2=0.0,
     )
@@ -243,7 +246,7 @@ class PhysicsWorldTests(unittest.TestCase):
             body_id="home-0",
             position=Vector2(0.5, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
             velocity=Vector2(200.0, 0.0),
             friction_mm_s2=0.0,
@@ -252,7 +255,7 @@ class PhysicsWorldTests(unittest.TestCase):
             body_id="ball",
             position=Vector2(0.5 + 20.0 / PITCH_LENGTH_MM, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=0.0,
         )
@@ -269,14 +272,14 @@ class PhysicsWorldTests(unittest.TestCase):
             body_id="home-0",
             position=Vector2(0.25, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
         )
         ball = Body(
             body_id="ball",
             position=Vector2(0.95, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=0.0,
         )
@@ -329,20 +332,44 @@ class PhysicsWorldTests(unittest.TestCase):
         self.assertIsNone(world.ball_in_net)
         self.assertIsNone(world.last_flick_team)
 
-    def test_firm_flick_sends_ball_about_three_quarters_pitch_length(self) -> None:
-        """A full-strength hit should stop the ball near 75% of pitch length."""
+    def test_ball_nudges_a_resting_piece(self) -> None:
+        """Q125: a piece hit by the ball slides a little, as its weight allows."""
+        self.assertEqual((PIECE_MASS, BALL_MASS), (2.1, 1.5))
+        piece = Body("away-1", Vector2(0.5, 0.5), 9.25, PIECE_MASS, team=AWAY)
+        ball = Body(
+            "ball",
+            Vector2(0.5 - 40.0 / 1200.0, 0.5),
+            BALL_RADIUS_MM,
+            BALL_MASS,
+            kind="ball",
+            friction_mm_s2=BALL_FRICTION_MM_S2,
+            velocity=Vector2(240.0, 0.0),
+        )
+        world = PhysicsWorld([piece], ball)
+        world.run_until_settled()
+        arrives_at = (240.0**2 - 2.0 * BALL_FRICTION_MM_S2 * (40.0 - 20.25)) ** 0.5
+        pushed_at = arrives_at * 1.6 * BALL_MASS / (PIECE_MASS + BALL_MASS)
+        self.assertAlmostEqual(
+            piece.position.x * 1200.0 - 600.0,
+            pushed_at**2 / (2.0 * PIECE_FRICTION_MM_S2),
+            places=6,
+        )
+        self.assertGreater(piece.position.x * 1200.0 - 600.0, 5.0)
+
+    def test_firm_flick_sends_ball_over_half_the_pitch(self) -> None:
+        """In open space a full-strength hit from 280 mm rolls about 740 mm (Q125)."""
         piece = Body(
             body_id="home-0",
             position=Vector2(0.25, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
         )
         ball = Body(
             body_id="ball",
             position=Vector2(0.5, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=BALL_FRICTION_MM_S2,
         )
@@ -357,8 +384,8 @@ class PhysicsWorldTests(unittest.TestCase):
         estimated_stop_distance = (
             ball.velocity.length ** 2 / (2 * BALL_FRICTION_MM_S2)
         )
-        self.assertGreaterEqual(estimated_stop_distance, 750.0)
-        self.assertLessEqual(estimated_stop_distance, 1050.0)
+        self.assertGreaterEqual(estimated_stop_distance, 650.0)
+        self.assertLessEqual(estimated_stop_distance, 850.0)
 
     def test_piece_to_piece_contact_is_recorded_for_the_step(self) -> None:
         """Pieces that collide are listed, and the record clears next step."""
@@ -366,21 +393,21 @@ class PhysicsWorldTests(unittest.TestCase):
             body_id="home-0",
             position=Vector2(0.40, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
         )
         second = Body(
             body_id="away-0",
             position=Vector2(0.40 + 15.0 / PITCH_LENGTH_MM, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=AWAY,
         )
         ball = Body(
             body_id="ball",
             position=Vector2(0.8, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
         )
         world = PhysicsWorld([first, second], ball)
@@ -397,14 +424,14 @@ class PhysicsWorldTests(unittest.TestCase):
             body_id="home-0",
             position=Vector2(0.45, 0.5),
             radius_mm=9.25,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
         )
         ball = Body(
             body_id="ball",
             position=Vector2(0.5, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=BALL_FRICTION_MM_S2,
         )
@@ -479,7 +506,7 @@ class OverlapTests(unittest.TestCase):
             Vector2(0.4 + 14.0 / PITCH_LENGTH_MM, 0.5 + 14.0 / PITCH_WIDTH_MM),
             AWAY,
         )
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([first, second], ball)
 
         world.step(1.0 / 60.0)
@@ -491,7 +518,7 @@ class OverlapTests(unittest.TestCase):
         """Pieces at rest that overlap are separated and reported as touching."""
         first = _piece("home-0", Vector2(0.4, 0.5))
         second = _piece("home-1", Vector2(0.4 + 10.0 / PITCH_LENGTH_MM, 0.5))
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([first, second], ball)
 
         world.step(1.0 / 60.0)
@@ -508,7 +535,7 @@ class OverlapTests(unittest.TestCase):
     def test_resting_body_is_left_unchanged(self) -> None:
         """A step leaves the position and velocity of a resting body alone."""
         piece = _piece("home-0", Vector2(0.3, 0.3))
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([piece], ball)
 
         world.step(1.0)
@@ -528,7 +555,7 @@ class SnapshotTests(unittest.TestCase):
                 _piece("home-0", Vector2(0.4, 0.5)),
                 _piece("away-0", Vector2(0.6, 0.5), AWAY),
             ],
-            Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, 2.7, kind="ball"),
+            Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball"),
         )
 
     def test_restore_puts_every_body_and_state_back(self) -> None:
@@ -579,7 +606,7 @@ class ContactLogTests(unittest.TestCase):
             "ball",
             Vector2(0.40 + 60.0 / PITCH_LENGTH_MM, 0.5),
             BALL_RADIUS_MM,
-            2.7,
+            BALL_MASS,
             kind="ball",
         )
         world = PhysicsWorld([flicker, teammate], ball)
@@ -609,7 +636,7 @@ class ContactLogTests(unittest.TestCase):
         defender = _piece(
             "away-0", Vector2(0.5 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY
         )
-        ball = Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.5, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([attacker, defender], ball)
         world.last_flick_team = HOME
 
@@ -626,7 +653,7 @@ class ContactLogTests(unittest.TestCase):
         """Each step starts a new log, and world time keeps counting."""
         first = _piece("home-0", Vector2(0.4, 0.5))
         second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([first, second], ball)
 
         world.step(1.0 / 60.0)
@@ -641,7 +668,7 @@ class ContactLogTests(unittest.TestCase):
         """A clone starts with the same log and time, and steps on its own."""
         first = _piece("home-0", Vector2(0.4, 0.5))
         second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([first, second], ball)
         world.step(1.0 / 60.0)
 
@@ -656,7 +683,7 @@ class ContactLogTests(unittest.TestCase):
         """Asking for the partner of a body not in the contact is an error."""
         first = _piece("home-0", Vector2(0.4, 0.5))
         second = _piece("away-0", Vector2(0.4 + 15.0 / PITCH_LENGTH_MM, 0.5), AWAY)
-        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, 2.7, kind="ball")
+        ball = Body("ball", Vector2(0.8, 0.5), BALL_RADIUS_MM, BALL_MASS, kind="ball")
         world = PhysicsWorld([first, second], ball)
         world.step(1.0 / 60.0)
 

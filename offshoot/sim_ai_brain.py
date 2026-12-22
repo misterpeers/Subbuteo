@@ -11,12 +11,14 @@ from sim_physics import (
     ATTACK_TOWARD_DECREASING_X,
     ATTACK_TOWARD_INCREASING_X,
     BALL_FRICTION_MM_S2,
+    BALL_MASS,
     BALL_RADIUS_MM,
     GOAL_AREA_WIDTH_MM,
     MAX_DRAG_MM,
     MAX_FLICK_SPEED_MM_S,
     MIN_FLICK_DRAG_MM,
     PIECE_FRICTION_MM_S2,
+    PIECE_MASS,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -48,6 +50,18 @@ SETUP_DIRECTIONS = 12
 SAMPLE_CONTACT_OFFSETS_MM = (-14.0, -7.0, 0.0, 7.0, 14.0)
 SAMPLE_STRENGTH_MULTIPLIERS = (1.1, 1.5, 2.2, 3.5)
 SAMPLE_MIN_STRENGTH = 0.1
+# Q118: exploratory flicks and the dummy goalkeeper's flicks use fixed
+# strengths, chosen when the ball slowed at the reference figure below. With
+# this on, each is weakened or strengthened so that the ball still runs as far
+# as it did then, whatever ``BALL_FRICTION_MM_S2`` and the weights are.
+EXPLORE_BY_BALL_TRAVEL = True
+REFERENCE_BALL_FRICTION_MM_S2 = 900.0
+# How many times the piece's speed the planner expects the ball to leave a square
+# hit at, with the original weights below. The physics gives 1.43, so planned
+# passes run long (Q123, step 3). ``launch_share`` adjusts it to other weights.
+PLANNED_LAUNCH_RATIO = 1.3
+REFERENCE_PIECE_MASS = 22.0
+REFERENCE_BALL_MASS = 2.7
 
 
 @dataclass(frozen=True)
@@ -532,6 +546,21 @@ def waypoint_flick_strength(
     return min(1.0, desired_speed_mm_s / MAX_FLICK_SPEED_MM_S)
 
 
+def launch_share() -> float:
+    """Return how fast a flick sends the ball, against the original weights.
+
+    The ball leaves a square hit at ``(1 + restitution) * m / (m + b)`` times the
+    piece's speed, for a piece of mass ``m`` and a ball of mass ``b``, so a lighter
+    piece sends it more slowly.
+
+    Returns:
+        float: 1.0 with the original weights, less for a lighter piece.
+    """
+    now = PIECE_MASS / (PIECE_MASS + BALL_MASS)
+    reference = REFERENCE_PIECE_MASS / (REFERENCE_PIECE_MASS + REFERENCE_BALL_MASS)
+    return now / reference
+
+
 def _ball_contact_plan(
     piece_position: Vector2,
     ball_position: Vector2,
@@ -601,7 +630,7 @@ def _ball_contact_plan(
         else sqrt(2.0 * BALL_FRICTION_MM_S2 * ball_travel_mm)
     )
     desired_piece_impact_speed_mm_s = (
-        desired_ball_speed_mm_s / 1.3 / alignment
+        desired_ball_speed_mm_s / (PLANNED_LAUNCH_RATIO * launch_share()) / alignment
     )
     required_piece_speed_mm_s = sqrt(
         desired_piece_impact_speed_mm_s**2
@@ -1766,6 +1795,46 @@ def plan_team_flick(
     )
     return _mirror_plan(plan, mirror)
 
+def same_travel_strength(
+    strength: float,
+    piece_position: Vector2,
+    ball_position: Vector2,
+) -> float:
+    """Adjust a fixed flick strength so the ball runs as far as it used to.
+
+    A piece spends part of its speed reaching the ball; what is left sets how
+    fast the ball leaves. The ball's travel is that speed squared over twice
+    its friction, so the squared speed left over is scaled by today's friction
+    over ``REFERENCE_BALL_FRICTION_MM_S2``, and up again if today's weights send
+    the ball more slowly (``launch_share``). With everything at its reference
+    value, or with ``EXPLORE_BY_BALL_TRAVEL`` off, the strength is returned
+    unchanged.
+
+    Args:
+        strength: The strength chosen at the reference values, 0.0 to 1.0.
+        piece_position: Normalized position of the flicking piece.
+        ball_position: Normalized ball position.
+
+    Returns:
+        float: The adjusted strength, at most 1.0. A strength too weak to
+            reach the ball is returned unchanged.
+    """
+    scale = BALL_FRICTION_MM_S2 / REFERENCE_BALL_FRICTION_MM_S2 / launch_share() ** 2
+    if not EXPLORE_BY_BALL_TRAVEL or scale == 1.0:
+        return strength
+    gap_mm = max(
+        0.0,
+        distance_between_mm(piece_position, ball_position)
+        - PIECE_RADIUS_MM
+        - BALL_RADIUS_MM,
+    )
+    spent = 2.0 * PIECE_FRICTION_MM_S2 * gap_mm
+    left_over = (strength * MAX_FLICK_SPEED_MM_S) ** 2 - spent
+    if left_over <= 0.0:
+        return strength
+    return min(1.0, sqrt(spent + left_over * scale) / MAX_FLICK_SPEED_MM_S)
+
+
 def sample_flick_candidates(
     piece_id: str,
     piece_position: Vector2,
@@ -1777,8 +1846,9 @@ def sample_flick_candidates(
 
     Each candidate aims the piece at a point beside the ball's center, so the
     ball leaves at an angle to the piece-to-ball line, at a few strengths from
-    just enough to reach the ball upward. The candidates have no direction of
-    their own: whether they advance, move sideways or move backward depends on
+    just enough to reach the ball upward (``same_travel_strength`` keeps the
+    ball's travel the same at any ball friction or weights). The candidates
+    have no direction of their own: whether they advance, move sideways or move backward depends on
     where the piece stands, and callers judge that from simulation.
 
     Args:
@@ -1823,7 +1893,14 @@ def sample_flick_candidates(
     base_strength = max(SAMPLE_MIN_STRENGTH, needed_strength)
     strengths = sorted(
         {
-            round(min(1.0, base_strength * multiplier), 4)
+            round(
+                same_travel_strength(
+                    min(1.0, base_strength * multiplier),
+                    piece_position,
+                    ball_position,
+                ),
+                4,
+            )
             for multiplier in SAMPLE_STRENGTH_MULTIPLIERS
         }
     )

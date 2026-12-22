@@ -1,12 +1,16 @@
 """Focused tests for headless AI player distance and contact estimates."""
 
 import unittest
+from unittest.mock import patch
 from heapq import heappop, heappush
 from itertools import count
 from math import hypot, sqrt
 from random import Random
 
 from sim_ai_brain import (
+    REFERENCE_BALL_FRICTION_MM_S2,
+    REFERENCE_BALL_MASS,
+    REFERENCE_PIECE_MASS,
     MAX_ADVANCE_MM,
     CircleObstacle,
     Obstacle,
@@ -27,6 +31,9 @@ from sim_ai_brain import (
     plan_team_flick,
     plan_team_flick_candidates,
     progress_steps,
+    _ball_contact_plan,
+    launch_share,
+    same_travel_strength,
     sample_flick_candidates,
     waypoint_flick_strength,
 )
@@ -47,6 +54,8 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    PIECE_MASS,
+    BALL_MASS,
 )
 
 
@@ -56,7 +65,7 @@ def _world(ball_x: float) -> PhysicsWorld:
         body_id="ai-piece",
         position=Vector2(0.25, 0.5),
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=HOME,
         friction_mm_s2=PIECE_FRICTION_MM_S2,
     )
@@ -64,7 +73,7 @@ def _world(ball_x: float) -> PhysicsWorld:
         body_id="ball",
         position=Vector2(ball_x, 0.5),
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
     )
     return PhysicsWorld([piece], ball)
@@ -203,7 +212,7 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ai-piece",
             position=Vector2(0.45, 0.5),
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -211,7 +220,7 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ball",
             position=Vector2(0.5, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
         )
         world = PhysicsWorld([piece], ball)
@@ -428,7 +437,7 @@ class BrainPlanningTests(unittest.TestCase):
                 body_id=piece_id,
                 position=position,
                 radius_mm=PIECE_RADIUS_MM,
-                mass=22.0,
+                mass=PIECE_MASS,
                 team=HOME,
                 friction_mm_s2=PIECE_FRICTION_MM_S2,
             )
@@ -438,7 +447,7 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ball",
             position=Vector2(0.59, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
             friction_mm_s2=BALL_FRICTION_MM_S2,
         )
@@ -495,7 +504,7 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ai-piece",
             position=Vector2(0.55, 0.5),
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -503,7 +512,7 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ai-piece-2",
             position=Vector2(0.72, 0.5),
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=HOME,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -511,8 +520,9 @@ class BrainPlanningTests(unittest.TestCase):
             body_id="ball",
             position=Vector2(0.62, 0.5),
             radius_mm=BALL_RADIUS_MM,
-            mass=2.7,
+            mass=BALL_MASS,
             kind="ball",
+            friction_mm_s2=BALL_FRICTION_MM_S2,
         )
         world = PhysicsWorld([piece, teammate], ball)
         plan = plan_piece_flick(
@@ -567,7 +577,7 @@ class BrainPlanningTests(unittest.TestCase):
                     body_id="ai-piece",
                     position=Vector2(280 / PITCH_LENGTH_MM, 0.5),
                     radius_mm=PIECE_RADIUS_MM,
-                    mass=22.0,
+                    mass=PIECE_MASS,
                     team=HOME,
                     friction_mm_s2=PIECE_FRICTION_MM_S2,
                 )
@@ -575,7 +585,7 @@ class BrainPlanningTests(unittest.TestCase):
                     body_id="ball",
                     position=Vector2(-1.0, -1.0),
                     radius_mm=BALL_RADIUS_MM,
-                    mass=2.7,
+                    mass=BALL_MASS,
                     movable=False,
                     kind="ball",
                 )
@@ -772,6 +782,107 @@ class BrainPlanningTests(unittest.TestCase):
             ),
             [],
         )
+
+
+class SameTravelStrengthTests(unittest.TestCase):
+    """Fixed strengths send the ball equally far at any ball friction (Q118)."""
+
+    BALL = Vector2(0.3, 0.5)
+    ORIGINAL = (REFERENCE_PIECE_MASS, REFERENCE_BALL_MASS)
+
+    def setUp(self) -> None:
+        """Plan with the original weights, so that each test changes one thing."""
+        for name, value in zip(("PIECE_MASS", "BALL_MASS"), self.ORIGINAL):
+            weight = patch(f"sim_ai_brain.{name}", value)
+            weight.start()
+            self.addCleanup(weight.stop)
+
+    def _launch_speed(
+        self,
+        piece: Vector2,
+        strength: float,
+        weights: tuple[float, float] = ORIGINAL,
+    ) -> float:
+        """Flick a piece straight at the ball and return the ball's top speed."""
+        world = PhysicsWorld(
+            [Body("p1", piece, PIECE_RADIUS_MM, weights[0], HOME)],
+            Body("ball", self.BALL, BALL_RADIUS_MM, weights[1], None, kind="ball"),
+        )
+        world.ball.friction_mm_s2 = 0.0
+        flick_toward_target(world, "p1", self.BALL, strength)
+        for _ in range(120):
+            world.step(1.0 / 120.0)
+            if world.ball.velocity.length > 0.0:
+                return world.ball.velocity.length
+        return 0.0
+
+    def test_unchanged_at_the_reference_friction(self) -> None:
+        """At the reference figure every strength is exactly as it was."""
+        with patch("sim_ai_brain.BALL_FRICTION_MM_S2", REFERENCE_BALL_FRICTION_MM_S2):
+            for strength in (0.1, 0.37, 0.7, 1.0):
+                self.assertEqual(
+                    same_travel_strength(strength, Vector2(0.2, 0.5), self.BALL), strength
+                )
+
+    def test_ball_travel_stays_the_same_when_the_ball_slows_less(self) -> None:
+        """In the real physics the ball's stopping distance does not change."""
+        for gap_mm in (2.0, 20.0, 100.0, 250.0):
+            piece = Vector2(0.3 - (gap_mm + 20.25) / PITCH_LENGTH_MM, 0.5)
+            for friction in (600.0, 450.0, 270.0):
+                with patch("sim_ai_brain.BALL_FRICTION_MM_S2", friction):
+                    weaker = same_travel_strength(0.8, piece, self.BALL)
+                self.assertLess(weaker, 0.8)
+                before = self._launch_speed(piece, 0.8) ** 2 / (
+                    2.0 * REFERENCE_BALL_FRICTION_MM_S2
+                )
+                after = self._launch_speed(piece, weaker) ** 2 / (2.0 * friction)
+                self.assertAlmostEqual(after, before, delta=0.01 * before)
+
+    def test_lighter_pieces_send_the_ball_as_far(self) -> None:
+        """Exploratory and planned flicks both allow for the weights (Q124)."""
+        piece = Vector2(0.3 - 80.25 / PITCH_LENGTH_MM, 0.5)
+        target = Vector2(0.4, 0.5)
+        results = []
+        for weights in (self.ORIGINAL, (2.8, 1.5), (2.1, 1.5)):
+            with patch("sim_ai_brain.PIECE_MASS", weights[0]), patch(
+                "sim_ai_brain.BALL_MASS", weights[1]
+            ):
+                share = launch_share()
+                explored = same_travel_strength(0.6, piece, self.BALL)
+                planned = _ball_contact_plan(piece, self.BALL, target, [])
+            assert planned is not None
+            results.append(
+                (
+                    share,
+                    self._launch_speed(piece, explored, weights),
+                    # The 2% margin on top counts for a little less.
+                    self._launch_speed(piece, planned.strength / 1.02, weights),
+                )
+            )
+        self.assertEqual(results[0][0], 1.0)
+        for lighter in results[1:]:
+            self.assertLess(lighter[0], 1.0)
+            self.assertAlmostEqual(lighter[1], results[0][1], delta=0.01 * lighter[1])
+            # The planner aims 1 mm short of the contact, which costs a slower
+            # piece a little more of its speed.
+            self.assertAlmostEqual(lighter[2], results[0][2], delta=0.02 * lighter[2])
+
+    def test_strength_that_cannot_reach_the_ball_is_left_alone(self) -> None:
+        """Too weak to reach the ball stays too weak, not stronger."""
+        with patch("sim_ai_brain.BALL_FRICTION_MM_S2", 270.0):
+            self.assertEqual(
+                same_travel_strength(0.3, Vector2(0.05, 0.5), self.BALL), 0.3
+            )
+
+    def test_switched_off_or_capped(self) -> None:
+        """The setting off changes nothing; a faster-stopping ball caps at 1."""
+        piece = Vector2(0.2, 0.5)
+        with patch("sim_ai_brain.BALL_FRICTION_MM_S2", 270.0), patch(
+            "sim_ai_brain.EXPLORE_BY_BALL_TRAVEL", False
+        ):
+            self.assertEqual(same_travel_strength(0.8, piece, self.BALL), 0.8)
+        with patch("sim_ai_brain.BALL_FRICTION_MM_S2", 2000.0):
+            self.assertEqual(same_travel_strength(1.0, piece, self.BALL), 1.0)
 
 
 class AdvanceDistanceTests(unittest.TestCase):
@@ -1022,13 +1133,13 @@ class CircleObstacleTests(unittest.TestCase):
     def test_only_opposing_field_pieces_become_circles(self) -> None:
         """Teammates, goalkeepers and dummies are left out."""
         pieces = [
-            Body("home-1", Vector2(0.4, 0.5), PIECE_RADIUS_MM, 22.0, team=HOME),
-            Body("away-1", Vector2(0.6, 0.5), PIECE_RADIUS_MM, 22.0, team="away"),
+            Body("home-1", Vector2(0.4, 0.5), PIECE_RADIUS_MM, PIECE_MASS, team=HOME),
+            Body("away-1", Vector2(0.6, 0.5), PIECE_RADIUS_MM, PIECE_MASS, team="away"),
             Body(
                 "away-gk", Vector2(0.98, 0.5), 10.5, 30.0, team="away",
                 movable=False, kind="goalkeeper",
             ),
-            Body("dummy-0", Vector2(0.5, 0.2), PIECE_RADIUS_MM, 22.0,
+            Body("dummy-0", Vector2(0.5, 0.2), PIECE_RADIUS_MM, PIECE_MASS,
                  movable=False, kind="dummy"),
         ]
 
