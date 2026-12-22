@@ -4,6 +4,10 @@ This is the project's self-contained, canonical rules reference. It states
 decided rules and the current implementation status. Open questions are kept
 in [AI_QUERIES.md](AI_QUERIES.md), not here.
 
+It describes the original simulator. A second version with a new physics
+engine is being developed in `offshoot/`. It follows these rules except where
+[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) says otherwise.
+
 # Subbuteo game
 
 Subbuteo is a tabletop game that recreates association football with miniature
@@ -627,6 +631,12 @@ The figures are provisional, to tune in testing.
   keeping its `Y` (in the 2-2 the remaining forward ends at about
   `X = 0.39`, directly behind the taker). The defending team keeps its
   full formation.
+- **A defending figure inside the circle:** if a formation puts one of the
+  defending team's figures inside the center circle, that figure is moved
+  straight back toward its own goal in the same way, until it is 2 mm
+  outside the circle, keeping its `Y`. (Decided in Q112 and not built yet.
+  It affects only formations with a middle or lone forward: 4-3-3, W-M,
+  2-2-1, 3-1-1, 1-2-1 and 3-0-1.)
 - **Completely over the halfway line:** once the kick-off flick has come
   to rest, the whole ball must be in the opponent's half: its center at
   least one ball radius (11 mm) past the halfway line.
@@ -822,9 +832,10 @@ continues.
    the nearest uncontrolled attacking figure. Every attacking field piece
    except the one that last touched the ball counts as uncontrolled; they
    are taken in order of distance from the ball. Only figures within
-   700 mm of the ball count: a full-strength flick carries the ball about
-   680 mm at most, so a lane to a figure farther away cannot be a pass,
-   and no defending figure is held back to guard it.
+   700 mm of the ball count, so no defending figure is held back to guard
+   a longer lane. This is a choice of which passes are worth guarding, not
+   a limit on the flick: at full strength the ball can travel more than
+   1,080 mm.
 
 In each case, move the piece closest to the ball that can legally reach the
 blocking position within its strength cap. If a piece already blocks that
@@ -1060,8 +1071,8 @@ turn controller.
 - **Defending:** After every attacking flick that keeps possession, the
   defending player makes one block-flick: the shot line first when the ball
   is within 380 mm of its goal line, otherwise the pass lanes to the
-  uncontrolled attackers within 700 mm of the ball (beyond that a pass
-  cannot reach them), nearest first, then the shot line. A route already
+  uncontrolled attackers within 700 mm of the ball (longer lanes are not
+  guarded), nearest first, then the shot line. A route already
   blocked keeps its piece in place and the next route is blocked with a
   different piece; near goal, if no free piece can block the open shot
   line, a piece guarding a pass lane may leave it to block the shot line.
@@ -1329,7 +1340,11 @@ turn controller.
 ### Not yet implemented
 
 - **Spin and curl, and exact time-of-contact ordering within a physics
-  sub-step.**
+  sub-step.** (The offshoot already orders contacts by exact time.)
+- **Kick-offs in formations with a middle or lone forward:** a defending
+  figure inside the center circle is not moved back yet (see
+  [Kick-off and restarts](#kick-off-and-restarts)), so a match in the
+  4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 or 3-0-1 cannot start.
 - **Player traits:** Both AI players are equal. Per-player traits (for
   example intelligence and risk, rated 0 to 100) are a later stage, after a
   full match works; candidate traits are logged in

@@ -134,19 +134,19 @@ you. The last column says what is waiting on each one.
 | Q108 | Chance-based shooting (Q107 A): where a likely-save shot ranks, and the figures to measure | Answered: B built and measured; not kept (C), code stays off | Traits (T1, T2, T8) |
 | Q109 | Goals from around the 6-yard box (dull to watch) | Answered: A + refined B kept 2026-12-20 | Nothing (tap-ins after a mistake left for later) |
 | Q110 | Quick goals after a team loses the ball at its own goal (tap-ins after a mistake) | Answered: A, leave it | Nothing |
-| Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Open | Next session |
-| Q112 | A defending centre forward inside the centre circle at kick-off (4-3-3, W-M, other lone forwards) | Open | Only those formations; not the 4-4-2 or the line defence |
+| Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Answered: parked while the offshoot is built | After the offshoot |
+| Q112 | A defending centre forward inside the centre circle at kick-off (4-3-3, W-M, other lone forwards) | Answered: A, moved straight back as in Q56; not built yet | First use of those formations |
 | Q113 | Approve the improvement plan (`IMPROVEMENT_PLAN.md`) and its order | Answered (session): take it forward as an offshoot, original kept | Nothing |
-| Q114 | May the goalkeeper move while a shot is in flight? | Open | Offshoot phase 4 |
-| Q115 | A support flick: may an attacker move a piece off the ball? | Open | Offshoot phase 6 |
-| Q116 | Measure how your real ball and pieces slow down | Open | Offshoot phase 3 |
+| Q114 | May the goalkeeper move while a shot is in flight? | Answered: A, along its rod after a 0.10 s reaction | Offshoot phase 4 |
+| Q115 | A support flick: may an attacker move a piece off the ball? | Open: you will come back to it once the prototype is built | Offshoot phase 6 |
+| Q116 | Measure how your real ball and pieces slow down | Answered: A and B; ball measured from your video, about 270 mm/s² | Offshoot phase 3 |
+| Q117 | Round goalposts in the offshoot | Open | Offshoot, after phase 3 |
 | T1 to T13, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q114 to Q116 (the offshoot, `IMPROVEMENT_PLAN.md`), Q111 (next
-stage, parked 2026-12-22), Q112 (kick-off spots for a few formations),
-Q70 (for later league work, nothing waits on it now) and the
-traits log (T1 to T13, G1 to G4), which waits for the traits stage,
-after the full match.
+Open: Q117 (goalposts in the offshoot), Q115 (support flick, to come back
+to once the prototype is built), Q70 (for later league work, nothing waits
+on it now) and the traits log (T1 to T13, G1 to G4), which waits for the
+traits stage, after the full match.
 
 ## Questions
 
@@ -5325,7 +5325,10 @@ per 30 minutes, inside your 2 to 8 guide. Three stages are recorded as
 Suggested: **A**, starting with a report-only trial, since the tuning
 is meant to hold at 11-a-side and its results show what B and C need.
 
-**Your response: TBD**
+**Your response: Parked whilst we work on the new prototype.**
+
+> **AI note (2026-12-22):** Recorded: parked until you choose between the
+> two versions (phase 7 of the plan).
 
 ### Q112 — A defending centre forward inside the centre circle at kick-off (2026-12-22)
 
@@ -5351,7 +5354,14 @@ Suggested default: **A**, for consistency with Q56. The rules' "Kick-off
 and restarts" would need one sentence. Nothing in the suggested first
 11-a-side trial (Q111 A) waits on this.
 
-**Your response: TBD**
+**Your response: A**
+
+> **AI note (2026-12-22):** Recorded: a defending middle forward inside the
+> centre circle at kick-off moves straight back toward its own goal until it
+> is 2 mm outside, as in Q56. Only the 4-3-3, W-M and lone-forward formations
+> need it, so it is built when one of them is first used. The rules' "Kick-off
+> and restarts" now says this, marked as not built yet (updated at your
+> request the same day).
 
 ### Q113 — Approve the improvement plan and its order (2026-12-22)
 
@@ -5395,7 +5405,12 @@ goal line.
 Suggested default: **A**, with the reaction time and speed tuned in
 testing. Both suit the goalkeeping trait (T11) later.
 
-**Your response: TBD**
+**Your response: A**
+
+> **AI note (2026-12-22):** Recorded: in the offshoot only, the goalkeeper
+> slides along its rod toward the ball during a shot, after 0.10 seconds, at
+> 300 mm/s; both figures to tune. Built in phase 4. The new engine already
+> handles a goalkeeper that moves while the ball does.
 
 ### Q115 — A support flick: may an attacker move a piece off the ball? (2026-12-22)
 
@@ -5417,7 +5432,10 @@ in return (FISTF 5.2, rule 13.3).
 Suggested default: **B** first, measured, then A if it helps without
 slowing the game.
 
-**Your response: TBD**
+**Your response: Lets circle back to this once the new prototype is built.**
+
+> **AI note (2026-12-22):** Recorded: left open. I will raise it again before
+> phase 6.
 
 ### Q116 — Measure how your real ball and pieces slow down (2026-12-22)
 
@@ -5439,6 +5457,45 @@ would help too (the official ball is 1.5 g).
   pick the one that looks right.
 
 Suggested default: **A** if you can, otherwise **B**.
+
+**Your response: A and B. I've provided a video of a flick but I'm not very good at flicking. Also I use a cloth surface which is different to the astro surface they use in FISTF. Use what you can from the video, try elements of B but also try visiting Youtube https://www.youtube.com/@SubbuteowithSam/videos**
+
+> **AI note (2026-12-22, your video measured):** The video was good enough.
+> The ball is in clear view in every frame, and its 22 mm width gives the
+> scale. With the camera shake removed, it rolled about **95 mm in 0.84
+> seconds** and slowed steadily all the way, at about **270 mm/s²**. A steady
+> slowing fits your ball to within 0.5 mm, so the simulator uses the right
+> kind of rule with the wrong number: its ball slows at 900, over three times
+> too quickly.
+>
+> - This is one gentle flick (the ball left at about 230 mm/s) on a creased
+>   cloth. An astro pitch may be different.
+> - The piece toppled and spun, so its sliding could not be measured.
+> - At 270, the same hit sends the ball more than three times as far. That
+>   changes how the whole game plays, so in phase 3 I will try a few figures
+>   (for example 270, 450 and 600) and you can pick by watching.
+> - The YouTube channel is not looked at yet. That is also for phase 3, to
+>   compare your cloth with a match pitch.
+>
+> If you film again: a harder flick of the **ball alone** and one of a
+> **piece alone**, with the camera held still, would fill the gaps.
+
+### Q117 — Round goalposts in the offshoot? (2026-12-22)
+
+Neither version has real goalposts. A ball that reaches the goal line just
+outside the opening (its centre 49 to 60 mm from the middle of the goal)
+bounces straight back as if off a flat wall, and possession changes. On a
+table it would strike a round post and glance off, sometimes into the net.
+
+The new engine can work this out exactly. By geometry it would let in shots
+up to a few millimetres wider on each side, so expect somewhat more goals.
+
+- **A.** Add round posts to the offshoot, measured on 120 seeds before
+  keeping. Shots can then go in off the post.
+- **B.** Keep the flat edge, as in the original.
+
+Suggested default: **A**, after the ball figures are settled (phase 3), so the
+two effects are not mixed up. The rules' "Goal mouth" would need a line.
 
 **Your response: TBD**
 

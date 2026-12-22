@@ -4,6 +4,22 @@ Written on 2026-12-22 after a review of the whole code base, and updated the
 same day: you chose to take the new simulation idea forward as an **offshoot**,
 keeping the original simulator as it is.
 
+**Progress:** phases 1 and 2 are done, and you have watched the results. Phase 3
+is next.
+
+| Phase | Status |
+|---|---|
+| 1. Set up the offshoot | Done, 2026-12-22 |
+| 2. The new physics engine | Done, 2026-12-22 |
+| 3. Ball feel | Next |
+| 4. A goalkeeper that reacts | Agreed (Q114) |
+| 5. An AI that plays the odds | Planned |
+| 6. Support for the lone attacker | Waiting on Q115 |
+| 7. You choose | Last |
+
+What differs in the offshoot so far, with its results, is in
+[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md).
+
 It builds on the plan in [AI_NOTES.md](AI_NOTES.md). 11-a-side, the full
 goalkeeper swap and player traits (Q111) still follow, on whichever version you
 choose at the end.
@@ -19,11 +35,9 @@ choose at the end.
   watch both.
 - **You decide at the end** whether the offshoot takes over, stays separate or
   is dropped. Deleting `offshoot/` would leave the original untouched.
-- **Rule changes apply to the offshoot only.** They are listed below until you
-  ask for the rules file to change.
-
-Suggestion: commit today's files before the next session, so you have a clean
-point to return to.
+- **Rule changes apply to the offshoot only.** They are listed in
+  [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md), and join the rules file only if
+  you choose the offshoot.
 
 ## The short version
 
@@ -41,7 +55,8 @@ accurate. That speed then pays for a smarter AI and for 11-a-side.
 
 ## What the review found
 
-Measured on LAPTOP with scratch copies. "Decisions" are 557 real attacking
+This describes the original. Phase 2 has since fixed the wrong angles and the
+difference between live and simulated play in the offshoot. Measured on LAPTOP with scratch copies. "Decisions" are 557 real attacking
 decisions from seeds 0 to 7. Match runs are 60 matches each (seeds 0 to 59,
 2-minute halves).
 
@@ -76,14 +91,15 @@ All of this happens in `offshoot/`. Each phase is measured against the original
 before it is kept. Times are rough estimates of my own working time, mostly
 spent running matches. They leave out your reviews.
 
-### Phase 1: Set up the offshoot (under half an hour)
+### Phase 1: Set up the offshoot (done)
 
 - Copy the simulator's code and tests into `offshoot/`. It shares the fonts in
   `assets/`, so its font paths need to point there.
 - **Done when** the copy passes the same 469 tests and plays the same matches
   as the original (seeds 0 to 9: 7 goals, same scores).
+- **Result:** it did both.
 
-### Phase 2: The new physics engine (2 to 3 hours)
+### Phase 2: The new physics engine (done)
 
 Replace small time steps with a jump from one contact to the next. This also
 cures the wrong ball angles, and the live match then plays exactly what the AI
@@ -103,17 +119,34 @@ simulated, whatever the frame rate.
   goals from 40 to 46, saves 43 to 52, fouls 68 to 50 and missed flicks 76 to
   67. Changes this size can be chance, so confirm on 120 seeds.
 
-**Stop here for your review:** watch the same seeds in both versions.
+**Result:** all of the above is built.
 
-### Phase 3: Ball feel (about 1 hour, plus your measurements)
+- It is about 24 times faster a flick, and within 2.4 mm of the fine reference
+  in 95% of 557 flicks.
+- Live flicks end exactly where the AI simulated them.
+- Over 120 seeds, goals went from 84 to 114, saves 89 to 103, fouls 134 to 120
+  and missed flicks 129 to 167. The rise in missed flicks did not match the
+  trial above.
+- You watched the seeds on 2026-12-22 and liked them.
+
+### Phase 3: Ball feel (next, about 1 hour)
 
 The ball slows almost as quickly as a sliding piece (900 against 1,200 mm/s²),
-so it stops as if it were sliding, not rolling. Set the real figures from your
-own table (Q116), then fix them before any more tuning.
+so it stops as if it were sliding, not rolling. The ball in your video slowed at
+about 270 mm/s², from one gentle flick on a creased cloth (Q116).
+
+- Try about 270, 450 and 600 mm/s² and report 120 seeds for each. You pick by
+  watching.
+- Look at the YouTube channel you suggested, to compare your cloth with a match
+  pitch.
+- Expect big changes: at 270 the same hit sends the ball more than three times
+  as far. Full strength may need to come down to suit.
+- Fix the figure before any more tuning. Then settle round goalposts (Q117).
 
 ### Phase 4: A goalkeeper that reacts (about 1 hour)
 
-Let the goalkeeper slide during a shot, after a short reaction time (Q114).
+Let the goalkeeper slide along its rod during a shot, after a 0.10 second
+reaction time (agreed, Q114).
 Shots take about 0.18 seconds to reach the goal line, so with a 0.10 second
 reaction it could move about 25 mm: enough for a real save, not enough to shut
 the goal. Hard shots would then beat it more often than soft ones.
@@ -139,7 +172,8 @@ try, but success is not certain. Your rule stands: do not weaken the attack.
 
 Your "lone wolf" note is still the main reason attacks end stuck. Five
 AI-only fixes failed because teammates are too far away and may not move.
-Allow a limited **support flick**, based on the official tick-flick (Q115).
+Allow a limited **support flick**, based on the official tick-flick (Q115, which
+you will come back to).
 
 ### Phase 7: You choose
 
@@ -156,24 +190,22 @@ attacks end and speed. Then decide which one carries on to the existing plan:
 
 | Rule | Original | Offshoot | Status |
 |---|---|---|---|
-| Goalkeeper during a shot | Stays still | May slide after a reaction time | Waiting on Q114 |
-| Moving a piece off the ball | Not allowed | Limited support flick | Waiting on Q115 |
-| How quickly the ball slows | 900 mm/s² | From your measurements | Waiting on Q116 |
+| A ball drifting sideways inside the goal mouth | Moved out past the post | Rebounds off the inside of the post | Built |
+| How quickly the ball slows | 900 mm/s² | To be chosen; your video suggests about 270 | Phase 3 |
+| Goalposts | Flat edge | Perhaps round | Waiting on Q117 |
+| Goalkeeper during a shot | Stays still | Slides after 0.10 seconds | Agreed (Q114), phase 4 |
+| Moving a piece off the ball | Not allowed | Perhaps a limited support flick | Waiting on Q115 |
 
-## Where the prototypes are
+## Where the scripts are
 
-In [offshoot/prototype/](offshoot/prototype/), each with instructions at the
-top. They are rough test scripts, not finished code:
-
-- `proto_boards.py` records real decisions for the others to use.
-- `proto_event_sim.py` is the new engine idea.
-- `proto_contact_check.py` measures contact accuracy.
-- `proto_chances.py` finds scoring chances the AI missed.
+The first prototypes and the check scripts are in
+[offshoot/prototype/](offshoot/prototype/), each with its usage at the top.
+[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) lists them.
 
 ## Housekeeping
 
 - **Shorten the notes.** The three files loaded at the start of every session
-  come to about 660 KB, mostly history. Moving finished sessions and answered
+  come to about 680 KB, mostly history. Moving finished sessions and answered
   questions into archive files would leave more room for the work itself.
 - **Tidy the offshoot's code once phase 5 is kept.** Remove the switched-off experiments it
   replaces, one duplicated distance function in `sim_ai_verify.py`, and split
@@ -189,13 +221,11 @@ top. They are rough test scripts, not finished code:
 
 ## Decisions needed
 
-They are in [AI_QUERIES.md](AI_QUERIES.md). Phases 1 and 2 need nothing more
-from you.
+They are in [AI_QUERIES.md](AI_QUERIES.md). Q114 and Q116 are answered.
 
 | Question | Needed for |
 |---|---|
-| Q116: measure your real ball and pieces | Phase 3 |
-| Q114: may the goalkeeper move during a shot? | Phase 4 |
+| Q117: round goalposts? | After phase 3 |
 | Q115: allow a support flick? | Phase 6 |
 
 ## Sources

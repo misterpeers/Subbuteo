@@ -47,41 +47,44 @@ per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
 hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
 commands with `run_in_background`, never as detached `&` jobs.
 
-**Task: start the offshoot (`IMPROVEMENT_PLAN.md`, phases 1 and 2).**
-The user approved it on 2026-12-22 (Q113): take the new simulation idea
-forward "without losing what I currently have", as an offshoot. **The
-original (every file outside `offshoot/`) is frozen: do not change its
-code, tests, settings or `AI_SEEDS.md`** unless the user asks. The table
-above stays its baseline.
+**Baselines for the offshoot** (2026-12-22, after phase 2; run from inside
+`offshoot/`; same commands as above). 484 tests, about 20 s with
+`bash offshoot/prototype/run_suite.sh offshoot` (four parallel parts) or 33 s
+in one go. Scenario runs, 100 seeds, in the order of the table above:
+100% / 5.3 / 535 decisions; 100% / 5.3 / 530; 99% / 5.8 / 578 (seed 46);
+99% / 5.9 / 585 (seed 46); 85% / 10.1 / 975, 9 stuck; 85% / 9.8 / 995, 8
+stuck; 80% / 10.3 / 1064, 10 stuck; 100% / 5.4 / 538; 99% / 5.4 / 535
+(seed 2); 42% / 9.6 / 1271, 23 saves, 19 stuck. Match harness seeds 0 to 9:
+**13 goals** (home 5, away 8), scores 0-0, 1-0, 0-3, 1-0, 1-1, 0-1, 1-0,
+0-1, 1-1, 0-1; 106 attacks, 690 flicks; goal 13, save 7, blocked 36, missed
+10, illegal contact 4, teammate contact 4, stuck 9, goal-line transfer 3,
+time up 20; 704 decisions (466 / 184 / 40 / 5 / 9); 18 to 22 s with
+`--jobs 2` or 3. Quick check 0-0. Seeds 0 to 119: 114 goals (1 own; 7.1 per 30 minutes),
+103 saves, 140 stuck, 167 missed, 120 fouls, 62 goal-line transfers.
 
-1. **Phase 1, set up.** Copy `sim_*.py`, `demo_*.py` and `test_*.py` into
-   `offshoot/`. The font paths (`demo_ai_flick.py`, `demo_match.py`,
-   `sim_menu.py`, `sim_scorebug.py`) use `Path(__file__).parent /
-   "assets"`; point them at the shared `../assets`. Do not add an
-   `__init__.py`: without one, test discovery in the main folder does not
-   pick up the offshoot (checked: still 469). Run the copy's tests and
-   harness from inside `offshoot/`; both must match the table above.
-2. **Phase 2, the new engine.** Replace `PhysicsWorld`'s stepping in
-   `offshoot/sim_physics.py` with contact-to-contact simulation, starting
-   from `offshoot/prototype/proto_event_sim.py`. Keep the interface the
-   other modules use: `step(seconds)` (advance exactly that long, handling
-   every contact inside it, so results do not depend on the frame
-   length), `clone`, `snapshot` / `restore`, `contact_log` in time order
-   with the defending-touch tie-break (Q12), `last_ball_contacts`,
-   `last_goal`, one goal per flick. Not in the prototype: net rebounds,
-   the dummy goalkeeper, goal-line possession transfers (Q103 hold), the
-   keeper's own slide. The verifier can run a whole flick at once instead
-   of looping over `step`, which is where the speed comes from.
-   Lessons: treat near-zero closing speeds as resting contacts, and skip
-   separating pairs within 0.001 mm, or it loops at a contact.
-3. **Check** against the old stepping at 1/7680 s on recorded boards
-   (`proto_boards.py`), and contact angles with `proto_contact_check.py`;
-   then 120 seeds against the original's 84 goals, 89 saves, 134 stuck.
-4. **Stop and report** for the user's review, naming seeds to watch in
-   both versions. Phase 3 on waits for that and for Q114 to Q116. Do not
-   correct the planner's pass strength (1.3 and 1.02 in
-   `_ball_contact_plan`) before phase 5: on its own it raised missed
-   flicks and fouls.
+**Task: phase 3 of the offshoot, ball feel.** Phases 1 and 2 of
+`IMPROVEMENT_PLAN.md` are done; the user watched the seeds on 2026-12-22 and
+said they looked good, especially the 3-0 (seed 18). **The original (its code,
+tests, settings and `AI_SEEDS.md`, all outside `offshoot/`) stays frozen**
+unless the user asks. The user has not yet said to start phase 3: present the
+plan below, name the values to try, and **wait for the go-ahead**.
+
+1. Read [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) (what differs from the
+   original) and any new comments (`USER_NOTES.md`, Q117).
+2. **Phase 3, ball feel** (Q116 answered A and B): the real ball slows at
+   about 270 mm/s² (video, one gentle flick on a creased cloth; the simulator
+   uses 900). Try about 270, 450 and 600 in the offshoot
+   (`BALL_FRICTION_MM_S2`; the planner reads the same constant), report 120
+   seeds for each and let the user pick by watching. Look at the YouTube
+   channel in Q116 for a match pitch. Expect big changes: the ball runs more
+   than three times as far at 270, so hits may need less strength
+   (`MAX_FLICK_SPEED_MM_S`) and the walls matter more.
+3. Phase 4 next (Q114 A: the keeper slides during a shot after 0.10 s). The
+   engine already supports it: a keeper with a velocity and `slide_stop_y`
+   is a driven rectangle and meets a moving ball exactly.
+4. Do not correct the planner's pass strength (1.3 and 1.02 in
+   `_ball_contact_plan`) before phase 5: on its own it raised missed flicks
+   and fouls.
 
 Parked: Q111 (11-a-side, the full goalkeeper swap, traits) follows once
 the user chooses between the versions (phase 7). The 11-a-side trial plan
@@ -99,15 +102,16 @@ from the goal area dull (Q109).
 
 At the start of the session:
 
-1. Start the test suite and the match harness in the background and say
-   whether they match the table (Q80 A).
+1. Start both test suites and both match harnesses in the background and say
+   whether they match (Q80 A). From the main folder:
+   `bash offshoot/prototype/run_suite.sh offshoot` and
+   `bash offshoot/prototype/run_suite.sh .` (four parallel parts each). Run
+   the offshoot's harness from inside `offshoot/`, the original's from the
+   main folder. Run the two versions one after the other, not at once.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Say briefly how phases 1 and 2 will be done, then start phase 1 (both
-   are approved).
-4. Open questions: Q114 (goalkeeper during shots), Q115 (support flick),
-   Q116 (measure the real ball and pieces), Q111 (next stage, parked),
-   Q112 (kick-off spots for a few formations), Q70 (league), the traits
-   log (G1 to G4, T1 to T13). Next free question number: Q117.
+3. Open questions: Q117 (round goalposts), Q115 (support flick, the user
+   will come back to it), Q70 (league), the traits log (G1 to G4, T1 to
+   T13). Next free question number: Q118.
 
 If the user gives a different instruction, follow it.
 
@@ -127,6 +131,15 @@ If the user gives a different instruction, follow it.
   `CLAUDE.md` now lists `AI_SEEDS.md` as an AI-maintained file, with a
   "Seeds to watch" section and an end-of-session check;
   `.github/copilot-instructions.md` updated to match.
+- **Offshoot documents (user, 2026-12-22):** the offshoot has its own small
+  set until the user chooses a version (phase 7), then the two are combined.
+  `offshoot/OFFSHOOT.md` records only what differs (play, code, tests,
+  results), never a copy of the rules or module guide;
+  `offshoot/AI_SEEDS.md` lists its seeds. Update both at the end of each
+  phase, and the seed list after any change that alters the offshoot's
+  matches. `IMPROVEMENT_PLAN.md` holds the phases and their status. The
+  main rules, `MODULES.md` and `AI_SEEDS.md` describe the original. This file
+  and `AI_QUERIES.md` serve both.
 - Documentation, session start and session end rules are in `CLAUDE.md`. In
   short: edit only this file and `AI_QUERIES.md`, and say so if other
   documentation is out of date. The user may ask for the rules file to be
@@ -2410,6 +2423,93 @@ not edited: the rules' "about 680 mm" (Defender rule 3) and `MODULES.md`
 `proto_event_sim.py`, `proto_contact_check.py`, `proto_chances.py`);
 `AI_QUERIES.md` (Q112 to Q116), this file. Next free question number: Q117.
 
+Second session on 2026-12-22 (LAPTOP, versions unchanged; no outside code,
+HEAD `1859272`): the original's suite (469) and match harness matched the
+baseline exactly. The user had answered Q111 (parked), Q112 A, Q114 A, Q115
+(later) and Q116 (A and B, with a video in `videos/`). **Phase 1 done:**
+code and tests copied to `offshoot/`, font paths point at the shared
+`assets/`; the copy gave the same 469 tests and identical matches.
+**Phase 2 done; the user watched the seeds and said they looked good,
+especially the 3-0 (seed 18):**
+- New `offshoot/sim_motion.py` (`Motion`, `Mover`, `Pocket`,
+  `meeting_time`, `distance_to_box`, ...): event queue; every body keeps the
+  start of its current slide (its anchor), and a frame only reads the
+  formula, so the frame length cannot change anything. `sim_physics`
+  (offshoot) keeps the board and rules: `step`, new `run_until_settled`,
+  `_current_motion` (starts afresh when a body was moved, noticed by object
+  identity), `_separate` (tidies overlapping boards), `ContactEvent.ball_position`.
+  Gone: `FIXED_STEP_S`, `_step_once`, `_resolve_collision`,
+  `GOAL_LINE_HOLDS_BALL` (now part of the board's shape).
+- Verifier, defence, play-out run whole flicks at once. Whether a teammate
+  received a pass is judged by the ball's position at the touch
+  (`pass_was_received`, shared by verifier and controller), not per frame.
+- Planner clearance round the goalkeeper is 11 mm both ways
+  (`Obstacle.contains`). `PASS_LANE_REACH_MM` measured again: 700 mm 114
+  goals, no limit 128, saves 103 / 105; kept at 700, its reason corrected
+  (offshoot only; the rules' "about 680 mm" is still wrong).
+- Tests 484: new `test_sim_motion.py` (17), tests of removed internals
+  deleted, new seeds or boards for the ones that need a particular match.
+  Windows are titled "(offshoot)". Pyflakes clean apart from the old
+  `demo_physics.py` import.
+- **Accuracy** (557 recorded decisions, seeds 0 to 7): against the original
+  at 1/7680 s the ball ends 0.07 mm away at the median and within 2.4 mm in
+  95%; 13 of the 16 largest differences shrank against a 1/61440 s
+  reference. The check found two bugs in the new engine (a ball beside the
+  keeper's centre, a graze between two moving bodies), both fixed and
+  tested. One real difference is left: a ball already in the goal mouth
+  rebounds off the inside of the post; the original moves it out past the
+  post.
+- **Speed:** 0.31 ms a flick against 7.6 (24 times faster); attacker
+  decision mean about 55 ms against 165 to 250; ten harness matches about
+  20 s against 124.
+- **Live play equals the plan:** with no flick error every flick ends exactly
+  where simulated, at 60, 25 or uneven frames a second (22 of 22, 0 mm); the
+  original is up to 258 mm off.
+- **120 seeds, original / offshoot:** goals 84 / 114 (5.3 / 7.1 per 30
+  minutes, both halves of the seeds up), saves 89 / 103, blocked 369 / 358,
+  missed 129 / 167, fouls 134 / 120, stuck 134 / 140, goal-line transfers 81
+  / 62, dummy flicks 51 / 64. Goals from under 100 mm 18 of 114 (original 15
+  of 87 on 2026-12-20), 100 to 200 mm 41, 200 to 280 mm 55; 7 off the inside
+  of a post. On the same 557 boards the chosen flicks miss 3.4% / 3.7% of
+  the time with real error, so most of the rise in misses is not the
+  planner; with perfect aim 94% / 99% keep the ball.
+- **Video (Q116):** ball rolled 93 to 100 mm in 0.84 s, slowing 264 to 277
+  mm/s² (range is the assumed lens), fit error 0.5 mm. The piece toppled.
+- Seeds to watch in the offshoot: 18 (3-0: 01:21, 02:11, 02:58), 2 (0-3:
+  01:33, 02:11, 03:32), 8 (saves 01:13 and 03:25, dummy 01:16), 4 (saves
+  01:00, 03:16), 16 (01:19 off the post), 60 (03:49 off the post).
+  `offshoot/AI_SEEDS.md` lists seeds 0 to 19.
+- Asked **Q117** (round goalposts), still open.
+- **Documents, at the user's request:** new `offshoot/OFFSHOOT.md` and
+  `offshoot/AI_SEEDS.md` (see "Working agreements"); `IMPROVEMENT_PLAN.md`
+  (status, results, Q114 to Q116); the rules (a pointer to the offshoot, the
+  700 mm pass lanes as a choice instead of the wrong "about 680 mm", Q112 as
+  decided and not built, the formations that cannot start a match);
+  `MODULES.md` (the pointer, the 700 mm reason, two test rows that named seed
+  7 where the tests use seed 4). Measured again for the rules: at full
+  strength the ball travels 1,149 mm to the far wall. The comment on
+  `PASS_LANE_REACH_MM` in the original's `sim_ai_defence.py` still says 680 mm
+  (its code is frozen).
+- Check scripts kept in `offshoot/prototype/`: `check_reference.py` and
+  `check_engine.py` (accuracy), `check_live_vs_plan.py`, `try_set.py`,
+  `sum_runs.py`, `goals_from.py`, `seed_catalogue.py`, `run_suite.sh`,
+  `video_track.py`, `video_roll.py` (need opencv).
+- Tooling: Git Bash `grep`, `cat -A` and `sed -i` hide or strip CRLF; count
+  endings in Python. `AI_NOTES.md` and `AI_QUERIES.md` are CRLF.
+- `seed_catalogue.py` had a path fixed to LAPTOP; it now finds the folder
+  itself, so it also works on DESKTOP. The full accuracy check was run again
+  on the final engine (median 0.07 mm, 95% within 2.3 mm).
+**Session ended with "EXECUTE ORDER 66"**: after the last code change the
+offshoot's suite (484), all ten scenario runs, the match harness (seeds 0 to
+9: 13 goals), the quick check (0-0) and the seed listing were run and match
+the baselines in "Next task". The original's suite (469) and match harness (7
+goals) match theirs; its scenario runs were not rerun because its code is
+the same as the last commit. All documents are up to date; `CLAUDE.md` and
+`.github/copilot-instructions.md` unchanged.
+**Files changed:** everything new under `offshoot/`; `IMPROVEMENT_PLAN.md`,
+`SUBBUTEO_SIM_RULES.md`, `MODULES.md`, `AI_QUERIES.md`, this file. No original
+code changed. Untracked: the user's `videos/`.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4098,24 +4198,21 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-22 (Q113 settled that day; Q112 and Q114 to Q116 asked) (see
-the status table at the top of `AI_QUERIES.md`):
+Open as of 2026-12-22, second session (see the status table at the top of
+`AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q111 | Which stage comes next: 11-a-side, the full dummy goalkeeper swap, or traits (parked 2026-12-22) | After the offshoot |
-| Q114 | May the goalkeeper move during a shot (asked 2026-12-22) | Offshoot phase 4 |
-| Q115 | A support flick off the ball | Offshoot phase 6 |
-| Q116 | Measure how the real ball and pieces slow down | Offshoot phase 3 |
-| Q112 | A defending centre forward inside the centre circle at kick-off (asked 2026-12-22) | 4-3-3, W-M and lone-forward formations only |
+| Q117 | Round goalposts in the offshoot (asked 2026-12-22) | Offshoot, after phase 3 |
+| Q115 | A support flick off the ball (the user will come back to it) | Offshoot phase 6 |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T13 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69, Q71 to Q110 and Q113; Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q114 and Q116; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q117 at the time of writing; trait ideas go in the traits log as T14
+number, Q118 at the time of writing; trait ideas go in the traits log as T14
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

@@ -1,0 +1,159 @@
+# The offshoot: what is different
+
+This folder holds a second version of the simulator with a new physics engine.
+The original, in the main folder, is unchanged and still works. This guide
+covers **only the differences**. Where it says nothing, the main
+[rules](../SUBBUTEO_SIM_RULES.md) and [module guide](../MODULES.md) apply to
+both versions.
+
+Last updated 2026-12-22, after phase 2 of the
+[improvement plan](../IMPROVEMENT_PLAN.md).
+
+## Which document to use
+
+| Document | Covers |
+|---|---|
+| This guide | How the offshoot differs: play, code, tests and results |
+| [AI_SEEDS.md](AI_SEEDS.md) (this folder) | What happens in the offshoot's matches, seeds 0 to 19 |
+| [IMPROVEMENT_PLAN.md](../IMPROVEMENT_PLAN.md) | The phases, and what comes next |
+| [AI_NOTES.md](../AI_NOTES.md), [AI_QUERIES.md](../AI_QUERIES.md) | Shared by both versions: handover notes, baselines, questions |
+| [Rules](../SUBBUTEO_SIM_RULES.md), [module guide](../MODULES.md), [original seeds](../AI_SEEDS.md) | The original version |
+
+## Running it
+
+From the main folder:
+
+| To do this | Offshoot | Original |
+|---|---|---|
+| Watch a match | `python offshoot/demo_match.py` | `python demo_match.py` |
+| Replay seed 18 | `python offshoot/demo_match.py --replay 18` | `python demo_match.py --replay 18` |
+| Open the AI tester | `python offshoot/demo_ai_flick.py` | `python demo_ai_flick.py` |
+| Run all the tests | `bash offshoot/prototype/run_suite.sh offshoot` | `bash offshoot/prototype/run_suite.sh .` |
+
+- The match view and the AI tester say "(offshoot)" in the window title.
+- The same seed plays a **different match** in each version.
+- Run the harness commands (`sim_scenarios.py`, `sim_match_harness.py`) from
+  inside this folder. They take the same options as the original's.
+- The two versions share only the fonts in `assets/`. Neither imports the
+  other's code.
+
+## What differs in play
+
+| | Original | Offshoot |
+|---|---|---|
+| Contacts | Pieces move in small time steps, and overlaps are noticed afterwards. The ball can leave at the wrong angle, by up to 26 degrees on a hard, thin cut | The exact moment of each contact is worked out, so the ball leaves along the true line |
+| Two things at almost the same moment | Ordered by time step (1/120 second) | Ordered by exact time. A defending touch still wins a true tie |
+| The live match against the AI's plan | The ball can end somewhere else, because the live frame rate differs from the simulated one | With no flick error, every flick ends exactly where the AI simulated it, at any frame rate |
+| A ball already in the goal mouth that drifts sideways | It is moved out past the post | It rebounds off the inside of the post, so shots can go in off it |
+| The AI's planned clearance round the goalkeeper | 16.5 mm along the pitch, 11 mm across | 11 mm both ways |
+
+A shot that reaches the goal line just outside the opening still bounces
+straight back in both versions. Round goalposts are question Q117.
+
+### Decided but not built yet
+
+These will apply to the offshoot only:
+
+- **Ball feel (phase 3, Q116).** The ball will run further. It slows at
+  900 mm/s² today, and the ball in the user's video slowed at about 270.
+- **A goalkeeper that reacts (phase 4, Q114).** It will slide along its rod
+  during a shot, after 0.10 seconds, at 300 mm/s.
+
+Still open: a support flick (Q115) and round goalposts (Q117).
+
+## How the new engine works
+
+Between contacts, a body slides in a straight line and slows at a steady rate,
+so its position at any moment is a formula. The engine works out when the next
+contact, rebound or stop will happen, jumps straight there, applies it, and
+looks for the next one. Drawing a frame only reads the formula, which is why
+the frame rate cannot change the result.
+
+## What differs in the code
+
+| Module | Change |
+|---|---|
+| `sim_motion.py` (new) | The engine. `Motion` keeps the queue of coming events; `Mover` is one sliding body; `Pocket` is the space behind a goal line (the net for the ball, or the strip where a dummy goalkeeper may stand). It works in millimetres and seconds and knows nothing about teams or rules |
+| `sim_physics.py` | Still holds the board, possession and goals, but hands movement to `sim_motion`. `step()` works as before; `run_until_settled()` is new and plays a whole flick at once. Each `ContactEvent` also records where the ball was. The fixed time step, the old collision functions and `GOAL_LINE_HOLDS_BALL` are gone |
+| `sim_ai_verify.py` | Simulates whole flicks with `run_until_settled()`. `pass_was_received()` is new: it judges a pass by where the ball was at the touch, not by which frame noticed it |
+| `sim_turns.py` | Uses the same `pass_was_received()` test, reading the contact record |
+| `sim_ai_defence.py`, `sim_ai_play_out.py` | Simulate whole flicks with `run_until_settled()` |
+| `sim_ai_brain.py` | Equal clearance round the goalkeeper (`Obstacle.contains`) |
+| `demo_match.py`, `demo_ai_flick.py`, `sim_scorebug.py`, `sim_menu.py` | Font paths; window titles in the two demos |
+
+Every other module is identical to the original.
+
+The 700 mm limit on which pass lanes a defender guards was measured again over
+120 matches: 114 goals with it and 128 without, with 103 and 105 saves. It
+stays at 700 mm.
+
+### Tests
+
+There are 484 tests (the original has 469). `test_sim_motion.py` is new. Tests
+of the removed time-step code are gone, and a few others use a new seed or
+board because the matches changed.
+
+## Results so far
+
+**Matches** (seeds 0 to 119, 2-minute halves, normal flick error):
+
+| | Original | Offshoot |
+|---|---|---|
+| Goals (own goals) | 84 (1) | 114 (1) |
+| Goals per 30 minutes | 5.3 | 7.1 |
+| Saves | 89 | 103 |
+| Attacks blocked by a defender | 369 | 358 |
+| Missed flicks | 129 | 167 |
+| Fouls | 134 | 120 |
+| Stuck attacks | 134 | 140 |
+| Ball over the goal line beside the goal | 81 | 62 |
+| Attacks | 1,254 | 1,296 |
+
+- **Goals:** 18 of the 114 began under 100 mm from the goal line, 41 from 100
+  to 200 mm and 55 from 200 to 280 mm. Seven went in off the inside of a post.
+- **Missed flicks:** on the same 557 boards, the flicks each version chooses
+  miss about equally often (3.4% and 3.7%). So most of the rise probably comes
+  from the matches going differently, not from riskier choices.
+
+**Accuracy** (557 flicks recorded from real matches, against the original
+engine run at 7,680 steps a second):
+
+- The ball ends 0.07 mm from the reference at the median, and within 2.4 mm in
+  95% of flicks.
+- Of the 16 largest differences, two were bugs in the new engine, since fixed.
+  Thirteen shrank as the reference got finer. The last is the goalpost rebound
+  described above.
+
+**Speed:** 0.31 ms a flick against 7.6 ms, about 24 times faster. Ten harness
+matches take about 20 seconds, against about two minutes.
+
+The current baselines are in "Next task" in [AI_NOTES.md](../AI_NOTES.md).
+
+## Check scripts
+
+In [prototype/](prototype/), each with its usage at the top:
+
+| Script | What it does |
+|---|---|
+| `run_suite.sh` | Runs a whole test suite in four parallel parts |
+| `seed_catalogue.py` | Lists what happens in each seed |
+| `check_reference.py`, `check_engine.py` | Compare the engine with a very fine reference |
+| `check_live_vs_plan.py` | Checks that live flicks end where the AI simulated them |
+| `goals_from.py` | Shows where goals begin, and which go in off a post |
+| `try_set.py`, `sum_runs.py` | Try a setting over many matches, and total the results |
+| `video_track.py`, `video_roll.py` | Measure the ball in a video (these need OpenCV) |
+| `proto_*.py` | The first prototypes, kept for the record |
+
+## When one version is chosen (phase 7)
+
+**If the offshoot is chosen:**
+
+1. Move its code and tests to the main folder, and point the font paths back at
+   `assets/`.
+2. Merge "What differs in play" into the rules, and "What differs in the code"
+   into the module guide.
+3. Replace the main `AI_SEEDS.md` with the one here.
+4. Delete this guide.
+
+**If the original is chosen:** delete this folder, and the lines in the main
+documents that point to it.
