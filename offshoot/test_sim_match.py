@@ -39,6 +39,11 @@ from sim_turns import TurnEvent
 STEP = 1.0 / 60.0
 
 
+# A match (no coin toss, 120-second halves) with an early goal, not an own goal: Home at
+# about 16 s. Any change to play can move it, so then pick another seed.
+EARLY_GOAL_SEED = 57
+
+
 def _run_until(match: Match, kind: str, limit_seconds: float = 120.0) -> list:
     """Update a match until an event of a kind appears; return all events.
 
@@ -369,11 +374,11 @@ class GoalResetTests(unittest.TestCase):
     def test_goal_banner_fades_in_and_out(self) -> None:
         """The view's GOAL! banner shows from the goal to the kick-off (Q93 B).
 
-        Seed 6 (no coin toss, 120-second halves) scores at about 19 s. The
+        The match scores within 60 s (``EARLY_GOAL_SEED``). The
         banner is off before the goal, fades in, stays full until the last
         second of the goal pause, fades out, and is off at the kick-off.
         """
-        match = Match(seed=6, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=EARLY_GOAL_SEED, use_coin_toss=False, half_seconds=120.0)
         alphas = []
         while not match.goals:
             self.assertLess(match.clock_seconds, 60.0, "this seed no longer scores")
@@ -406,7 +411,7 @@ class GoalResetTests(unittest.TestCase):
         by the conceding team with every body on its kick-off spot.
         """
         match = Match(
-            seed=6,
+            seed=EARLY_GOAL_SEED,
             use_coin_toss=False,
             half_seconds=120.0,
             goal_reset_slide=True,
@@ -449,7 +454,7 @@ class GoalResetTests(unittest.TestCase):
         The pause lasts ``GOAL_RESTART_SECONDS`` of match time from the
         moment everything has stopped, and nothing moves during it.
         """
-        match = Match(seed=6, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=EARLY_GOAL_SEED, use_coin_toss=False, half_seconds=120.0)
         self.assertFalse(match.goal_reset_slide)
         _run_until(match, "goal")
         while not match.resetting:
@@ -471,7 +476,7 @@ class GoalResetTests(unittest.TestCase):
 
     def test_time_up_during_the_slide_stops_it(self) -> None:
         """Time up during the slide ends the half where the board stands."""
-        match = Match(seed=6, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=EARLY_GOAL_SEED, use_coin_toss=False, half_seconds=120.0)
         _run_until(match, "goal")
         while not match.resetting:
             match.update(STEP)
@@ -494,15 +499,8 @@ class MatchFlowTests(unittest.TestCase):
 
     def test_goal_then_conceding_team_kicks_off(self) -> None:
         """After a goal, the board is reset and the other team kicks off.
-
-        Seed 6 scores first (about 19 s, not an own goal) since the lighter
-        pieces (Q125); seed 19 with the slower ball (Q119); seed 8 since the
-        smaller close-range aim error (Q88 C); seed 19 with the
-        2-second flick delay (Q84); seed 5 was used after the near-goal
-        shot-line order (Q81), seed 0 with the Q77 flick error limits,
-        and seed 5 before them.
         """
-        match = Match(seed=6, use_coin_toss=False, half_seconds=120.0)
+        match = Match(seed=EARLY_GOAL_SEED, use_coin_toss=False, half_seconds=120.0)
         events = _run_until(match, "goal")
         goal = next(event for event in events if event.kind == "goal")
         conceding = AWAY if goal.team == HOME else HOME

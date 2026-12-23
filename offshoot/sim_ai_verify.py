@@ -7,7 +7,7 @@ happened. Nothing here changes the world it is given.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import atan2, degrees, sqrt
 from random import Random
 
@@ -205,7 +205,11 @@ class VerifiedFlick:
         source: ``"planned"`` for a geometric candidate or ``"sampled"`` for
             an exploratory one.
         chance: For a shot chosen by chance-based shooting (Q107, Q108),
-            its estimated chance of scoring; ``None`` otherwise.
+            its estimated chance of scoring; for a flick chosen by
+            ``sim_ai_chances``, the chance that it scores or its next shot
+            does; ``None`` otherwise.
+        planned: Every flick the planner offered for this decision, so that
+            ``sim_ai_chances`` need not plan them again.
     """
 
     plan: FlickPlan
@@ -213,6 +217,7 @@ class VerifiedFlick:
     candidates_tried: int
     source: str = "planned"
     chance: float | None = None
+    planned: tuple[FlickPlan, ...] = field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -286,6 +291,7 @@ class FlickOutcome:
         open_goal_deg: With ``PREFER_SHOOTING_ANGLE`` on (Q109 B), the
             angle of open goal from where the ball stopped inside the
             shooting area (``open_goal_deg``); 0.0 otherwise.
+        goal_speed_mm_s: For a goal, how fast the ball crossed the line.
     """
 
     flick_applied: bool
@@ -313,6 +319,7 @@ class FlickOutcome:
     next_routes: int = 0
     own_keeper_contact: bool = False
     open_goal_deg: float = 0.0
+    goal_speed_mm_s: float = 0.0
 
     @property
     def off_own_keeper(self) -> bool:
@@ -1034,6 +1041,7 @@ def _run_flick(
         and counts.get(piece_id, 0) + 1 >= MAX_CONSECUTIVE_TOUCHES,
         single_route=routes == 1,
         own_goal=own_goal,
+        goal_speed_mm_s=trial.last_goal.speed_mm_s if goal else 0.0,
         next_routes=routes,
         own_keeper_contact=own_keeper_contact,
         open_goal_deg=(
@@ -1139,6 +1147,35 @@ def simulate_plan(
         touch_counts,
         is_shot=plan.action == "shot",
     )
+
+
+def goal_speed(
+    world: PhysicsWorld,
+    piece_id: str,
+    piece_target: Vector2,
+    strength: float,
+) -> float:
+    """Return how fast a flick would send the ball into the opponent's goal.
+
+    Agrees with ``simulate_flick`` on whether the flick scores, but works out nothing
+    else, so it suits checks that only need goals.
+
+    Args:
+        world: The board; it is not modified.
+        piece_id: The flicking piece.
+        piece_target: Normalized point the piece is flicked toward.
+        strength: Flick strength from 0.0 to 1.0.
+
+    Returns:
+        float: The ball's speed over the goal line in mm/s, or 0.0 for no goal.
+    """
+    trial = world.clone()
+    team = next(body.team for body in trial.pieces if body.body_id == piece_id)
+    if not flick_toward_target(trial, piece_id, piece_target, strength):
+        return 0.0
+    trial.run_until_settled()
+    goal = trial.last_goal
+    return goal.speed_mm_s if goal is not None and goal.scoring_team == team else 0.0
 
 
 def _simulate_candidate(
@@ -1662,19 +1699,22 @@ def plan_verified_team_flick(
         *opposing_piece_circles(world.pieces, team),
         *opposing_goalkeeper_obstacles(world.pieces, team),
     ]
-    candidates = plan_team_flick_candidates(
-        [
-            (
-                piece.body_id,
-                piece.position,
-                touch_counts.get(piece.body_id, 0),
-            )
-            for piece in attackers
-        ],
-        world.ball.position,
-        planning_obstacles,
-        attack_direction=attack_direction(team),
-    )[:max_candidates]
+    offered = tuple(
+        plan_team_flick_candidates(
+            [
+                (
+                    piece.body_id,
+                    piece.position,
+                    touch_counts.get(piece.body_id, 0),
+                )
+                for piece in attackers
+            ],
+            world.ball.position,
+            planning_obstacles,
+            attack_direction=attack_direction(team),
+        )
+    )
+    candidates = list(offered[:max_candidates])
     if PREFER_STRONG_SHOTS:
         candidates = _with_strong_shots(candidates)
 
@@ -1756,6 +1796,7 @@ def plan_verified_team_flick(
                 chance_shot.outcome,
                 tried + checker.simulated,
                 chance=chance_shot.chance,
+                planned=offered,
             )
 
     best = _select(planned, checker, DEAD_END_CATEGORY)
@@ -1769,18 +1810,23 @@ def plan_verified_team_flick(
                 < MAX_CONSECUTIVE_TOUCHES - 1
             )
         ):
-            return VerifiedFlick(best[1], best[2], tried + checker.simulated)
+            return VerifiedFlick(
+                best[1], best[2], tried + checker.simulated, planned=offered
+            )
         return VerifiedFlick(
             chance_shot.plan,
             chance_shot.outcome,
             tried + checker.simulated,
             chance=chance_shot.chance,
+            planned=offered,
         )
     planned_level = LEVEL_DEAD_END + 1
     if best is not None:
         planned_level = _planned_level(best[0][0])
         if not allow_sampling or planned_level <= LEVEL_ADVANCE:
-            return VerifiedFlick(best[1], best[2], tried + checker.simulated)
+            return VerifiedFlick(
+                best[1], best[2], tried + checker.simulated, planned=offered
+            )
     if not allow_sampling:
         return None
 
@@ -1815,7 +1861,7 @@ def plan_verified_team_flick(
                 sampled_level = long_sampled[3]
     tried += extra + checker.simulated
     if best is not None and (sampled is None or sampled_level >= planned_level):
-        return VerifiedFlick(best[1], best[2], tried)
+        return VerifiedFlick(best[1], best[2], tried, planned=offered)
     if sampled is None:
         return None
     if (
@@ -1839,8 +1885,12 @@ def plan_verified_team_flick(
             long_pass is not None
             and _planned_level(long_pass[0][0]) <= LEVEL_STEP_BACK
         ):
-            return VerifiedFlick(long_pass[1], long_pass[2], tried)
-    return VerifiedFlick(sampled[0], sampled[1], tried, source="sampled")
+            return VerifiedFlick(
+                long_pass[1], long_pass[2], tried, planned=offered
+            )
+    return VerifiedFlick(
+        sampled[0], sampled[1], tried, source="sampled", planned=offered
+    )
 
 
 def _best_long_pass(

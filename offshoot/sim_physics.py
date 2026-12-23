@@ -564,10 +564,17 @@ class WorldSnapshot:
 
 @dataclass(frozen=True)
 class GoalEvent:
-    """Describe a goal scored by one team."""
+    """Describe a goal scored by one team.
+
+    Attributes:
+        scoring_team: The team that scored.
+        goal_side: The goal the ball entered, ``"home"`` or ``"away"``.
+        speed_mm_s: How fast the ball was moving as it crossed the line.
+    """
 
     scoring_team: str
     goal_side: str
+    speed_mm_s: float = 0.0
 
 
 class PhysicsWorld:
@@ -1083,7 +1090,10 @@ class PhysicsWorld:
             if offset <= min(PENALTY_AREA_WIDTH_MM, GOAL_AREA_WIDTH_MM) / 2.0:
                 self._transfer_possession()
         elif kind == "goal":
-            runs_on = self._handle_goal_line(HOME if event[2] == LEFT else AWAY)
+            runs_on = self._handle_goal_line(
+                HOME if event[2] == LEFT else AWAY,
+                hypot(*motion.movers[event[1]].velocity_at(motion.now)),
+            )
             motion.enter_net(event[1], stop=not runs_on)
         elif kind == "out":
             self.ball_in_net = None
@@ -1254,7 +1264,7 @@ class PhysicsWorld:
         self.reset_pieces()
         self.reset_ball()
 
-    def _handle_goal_line(self, goal_side: str) -> bool:
+    def _handle_goal_line(self, goal_side: str, speed_mm_s: float) -> bool:
         """Score an eligible shot or stop an ineligible attempt in the net.
 
         A flick scores at most once: after a goal, a ball that rebounds out
@@ -1263,6 +1273,7 @@ class PhysicsWorld:
 
         Args:
             goal_side: ``"home"`` or ``"away"``, the goal the ball entered.
+            speed_mm_s: The ball's speed as it crosses the line.
 
         Returns:
             bool: Whether the ball runs on into the net; otherwise it stops
@@ -1296,7 +1307,7 @@ class PhysicsWorld:
             self.home_score += 1
         else:
             self.away_score += 1
-        self.last_goal = GoalEvent(scoring_team, goal_side)
+        self.last_goal = GoalEvent(scoring_team, goal_side, speed_mm_s)
         self._goal_this_flick = True
         return True
 

@@ -10,6 +10,9 @@ from unittest.mock import patch
 import pygame
 
 import sim_ai_brain
+import sim_ai_chances
+import sim_ai_danger
+import sim_ai_odds
 import sim_match
 import sim_physics
 import sim_scorebug
@@ -21,6 +24,7 @@ from demo_match import (
     FORMATION_CHOICES,
     HALF_LENGTH_CHOICES_MINUTES,
     MAX_MATCH_SEED,
+    SKILL_LEVELS,
     event_message,
     formation_for,
     full_time_rects,
@@ -57,6 +61,7 @@ from demo_match import (
     replay_message,
     replay_side_text,
     use_ball_friction,
+    use_skill,
     seed_text_after_key,
     touch_indicator,
     goal_banner_text,
@@ -559,6 +564,24 @@ class ReplayArgumentTests(unittest.TestCase):
         unseeded = parse_arguments(["--unseeded"])
         self.assertTrue(unseeded.exact)
         self.assertIsNone(unseeded.replay)
+
+    def test_trial_skill_level(self) -> None:
+        """``--skill`` is off by default, and average is how matches normally play."""
+        self.assertIsNone(parse_arguments([]).skill)
+        self.assertEqual(parse_arguments(["--skill", "expert"]).skill, "expert")
+        average = SKILL_LEVELS["average"]
+        self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, average)
+        self.assertEqual(sim_ai_odds.ODDS_JUDGING, average)
+        self.assertEqual(sim_ai_danger.DANGER_READING, average)
+        with (
+            patch.object(sim_ai_chances, "CHANCE_SPOTTING", average),
+            patch.object(sim_ai_odds, "ODDS_JUDGING", average),
+            patch.object(sim_ai_danger, "DANGER_READING", average),
+        ):
+            use_skill("expert")
+            self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, 1.0)
+            self.assertEqual(sim_ai_odds.ODDS_JUDGING, 1.0)
+            self.assertEqual(sim_ai_danger.DANGER_READING, 1.0)
 
     def test_trial_ball_friction(self) -> None:
         """``--ball`` is off by default, and its figure reaches every module."""

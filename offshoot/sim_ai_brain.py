@@ -1758,6 +1758,59 @@ def plan_team_flick_candidates(
     ]
 
 
+def plan_team_shots(
+    player_pieces: list[tuple[str, Vector2, int]],
+    ball_position: Vector2,
+    obstacles: list[PlanObstacle] | None = None,
+    *,
+    attack_direction: int = ATTACK_TOWARD_INCREASING_X,
+) -> list[FlickPlan]:
+    """List only a team's shots, weakest first.
+
+    The same shots, in the same order, as ``plan_team_flick_candidates``
+    offers, without the cost of planning advances, passes and setup passes.
+
+    Args:
+        player_pieces: Identifier, normalized position, and consecutive touch
+            count for each piece of the attacking team.
+        ball_position: Normalized ball position.
+        obstacles: Areas that piece and ball paths must avoid.
+        attack_direction: ``1`` to attack toward increasing X or ``-1`` to
+            attack toward decreasing X.
+
+    Returns:
+        list[FlickPlan]: The shots, empty unless the ball is strictly inside
+            the attacked shooting area.
+
+    Raises:
+        ValueError: If the attack direction is not ``1`` or ``-1``.
+    """
+    mirror = _validated_direction(attack_direction) == ATTACK_TOWARD_DECREASING_X
+    ball = _mirror_position(ball_position, mirror)
+    areas = _mirror_obstacles(obstacles or [], mirror)
+    pieces = [
+        (piece_id, _mirror_position(position, mirror), touches_used)
+        for piece_id, position, touches_used in player_pieces
+    ]
+    shots = [
+        replace(shot, flicking_piece_id=piece_id)
+        for piece_id, position, touches_used in pieces
+        if touches_used < 3
+        for shot in _shot_plans(position, ball, areas)
+        if not any(
+            _approach_intersects_teammate(position, shot.piece_target, other)
+            for other_id, other, _ in pieces
+            if other_id != piece_id
+        )
+    ]
+    shots.sort(key=lambda shot: shot.strength)
+    return [
+        mirrored
+        for shot in shots
+        if (mirrored := _mirror_plan(shot, mirror)) is not None
+    ]
+
+
 def plan_team_flick(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,

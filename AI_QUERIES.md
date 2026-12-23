@@ -149,6 +149,12 @@ you. The last column says what is waiting on each one.
 | Q123 | How to build phase 5, the AI that plays the odds | Answered: A, step by step, after the lighter pieces | Offshoot phase 5 |
 | Q124 | Lighter pieces, so the ball nudges them (your note) | Answered: A, first; about 2.1 g; measured, see Q125 | Nothing |
 | Q125 | Which piece weight, and how quick a goalkeeper? (phase 4b measured) | Answered: A, 2.1 g and 0.25 seconds; built 2026-12-22 | Nothing |
+| Q126 | A goalkeeper left out of place when the ball changes hands (your note on seed 9674) | Answered: A, fixed in the offshoot 2026-12-23 | Nothing |
+| Q127 | Phase 5: create chances first, or play the odds first? | Answered: A, create chances first | Offshoot phase 5 |
+| Q128 | Create chances measured: keep it? (phase 5) | Answered: A, kept 2026-12-23; the quicker goalkeeper is Q129 | Nothing |
+| Q129 | The quicker goalkeeper measured, and how sharp an average player is | Answered: goalkeeper stays at 0.25 seconds; an average player spots half the chances | Nothing |
+| Q130 | Play the odds measured: keep half, and what next? | Answered: A, kept at half; smarter defending next | Nothing |
+| Q131 | Smarter defending measured: keep half, and what next? | Answered: A, kept at half; getting back next | Offshoot phase 5 |
 | T1 to T14, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
 Open: Q115 (support flick, to come back to once the prototype is built), Q70 (for later league work, nothing waits
@@ -2020,6 +2026,13 @@ Nothing waits on this now; it is for the later league work.
 > about **3.3 hours** (A, 360 matches) or **13 hours** (B, 1,440) on
 > LAPTOP, against about 7 and 28 hours before. These four matches
 > scored 31 goals (7.8 per 30 minutes; from 6 to 12 a match).
+
+> **AI note (2026-12-23, timed for the offshoot at your request):** the same four full
+> matches take **43 s**, about **11 s per match**, three times faster than the original.
+> On LAPTOP a season would take about **65 minutes** (A, 360 matches) or **4.3 hours** (B,
+> 1,440). They finished 6-4, 5-3, 4-3 and 2-3.
+> Later the same day, with the three new thinking skills, a match takes about **21 s**, so a
+> season is about **2.2 hours** (A) or **8.6 hours** (B).
 
 ### Q71 — Stuck attacks: should the attacker keep a second piece in support? (step 5.6 part 3)
 
@@ -5908,6 +5921,331 @@ the standard (A).
 > 01:06, seed 3 at 00:51). If that looks wrong when you watch it, a heavier piece would
 > calm it down.
 
+### Q126 — A goalkeeper left out of place when the ball changes hands (your note on seed 9674, 2026-12-23)
+
+You saw Home's rod goalkeeper stay at the post, leaving the goal open, while its dummy
+played the ball out. That match was the original simulator with the 2-2 formation and
+5-minute halves. To see it again:
+`python demo_match.py --replay 9674 --formation 2-2 --half-minutes 5`, from 04:46.
+
+**The cause, in both versions:** a goalkeeper moves only after a flick by the other team.
+
+- While its own team has the ball, it stays where it last stopped.
+- When the ball changes hands, the new attackers flick first, and the goalkeeper moves
+  only after that. So their first flick can be a shot at an open goal.
+
+**How often it matters** (offshoot, 60 matches): 6 of the 54 goals were scored this way,
+with the goalkeeper 15 to 57 mm out of place. To watch, from the main folder,
+`python offshoot/demo_match.py --replay 58`: Home's goalkeeper stays at the post from
+00:36, Home misses the ball at 00:41, and Away scores at 00:44. Also seed 3 (goal 01:13)
+and seed 2 (goal 03:46).
+
+**The fix:** when the ball changes hands, the goalkeeper of the team that lost it slides
+into place during the 2-second pause, before the first flick. It moves as it does now
+(along its rod, touching nothing), and the match clock is not affected.
+
+**Measured** (offshoot, 120 matches, seeds 0 to 119):
+
+| | Now | With the fix |
+|---|---|---|
+| Goals (own goals) | 96 (1) | 86 (1) |
+| Goals per 30 minutes | 6.0 | 5.4 |
+| Saves | 64 | 69 |
+| Goalless matches (of 120) | 50 | 56 |
+| Attacks | 1,148 | 1,146 |
+
+- Nearly all the difference is in seeds 0 to 59 (54 to 45 goals); seeds 60 to 119 went
+  from 42 to 41. Only 9 of the 120 scores changed.
+- With the fix, the goalkeeper was more than 10 mm out of place for 1 of 99 first flicks
+  near goal after the ball changed hands.
+- Attacks end much as before otherwise.
+
+Options:
+
+- **A.** Fix it in the offshoot only. The original stays frozen as the yardstick.
+- **B.** Fix it in both versions. The original's matches, baselines and seed list would
+  change.
+- **C.** As A, and the goalkeeper also follows the ball while its own team has it, so the
+  goal never looks open. Not measured. It could get in the way of its own team's flicks
+  near goal.
+- **D.** Leave it.
+
+Suggested default: **A**. The rules' "When it moves" would need a line for the offshoot.
+
+**Your response (given in the session on 2026-12-23):** Build the fix.
+
+> **AI note (2026-12-23):** Built in the offshoot (A), as suggested; the original is
+> unchanged. It is one named setting, `GOALKEEPER_RESETS_ON_TURNOVER`, so the goalkeeping
+> trait (T11) can vary it per team later.
+
+### Q127 — Phase 5: create chances first, or play the odds first? (2026-12-23)
+
+You approved starting with step 1, "play the odds" (Q123). That was before the lighter
+pieces. Measured again with them, over 20 matches:
+
+| | Step 1, play the odds | Step 2, create chances |
+|---|---|---|
+| The weakness | The AI picks a riskier flick than it needs to | With the ball in the shooting area, no shot is possible |
+| How often | Chosen flicks work 94% of the time, the safest it tried 97% | 279 of 378 decisions |
+| The most it could gain | About two fewer lost balls a match | Unknown, but the bigger gap |
+
+**What step 2 would do.** When the ball is in or near the shooting area and no shot scores
+yet, for the best few safe flicks the AI would:
+
+1. play the flick, then the defender's real reply and the goalkeeper's move;
+2. try the shots it would have next, about a dozen times each with real flick error;
+3. prefer the flick that leaves the best chance of scoring.
+
+It ranks after keeping the ball safe, so it should not make the attack careless. The
+one-two lookahead (Q98) changed little, but it looked for any useful next flick, not for a
+shot. The dozen tries are the same tool step 1 needs, so none of that work is wasted.
+
+Options:
+
+- **A.** Step 2 first, then step 1.
+- **B.** Step 1 first, as planned.
+
+Suggested default: **A**. Either way it sits behind its own setting, is measured over 120
+matches, and stops for your review.
+
+**Your response (given in the session on 2026-12-23):** Go with phase 5, with just the two
+of us (no sub-agents for now).
+
+> **AI note (2026-12-23):** Recorded: A, starting with "create chances" as suggested. No
+> sub-agents.
+
+### Q128 — Create chances measured: keep it? (phase 5, 2026-12-23)
+
+Near goal, the AI now plays out each promising flick, the defender's reply and the
+goalkeeper's move, then tries the shot it would have next, with realistic error on both
+flicks. If the best flick gives at least a 25% chance and beats its usual choice, it plays
+that one. 120 offshoot matches (seeds 0 to 119, 2-minute halves), switched off and on:
+
+| | Off (now) | On |
+|---|---|---|
+| Goals (own goals) | 86 (1) | 152 (0) |
+| Goals per 30 minutes | 5.4 | 9.5 |
+| Goalless matches (of 120) | 56 | 26 |
+| Planned shots | 164 | 291 |
+| Saves | 69 | 110 |
+| Missed flicks | 166 | 132 |
+| Fouls | 107 | 84 |
+| Stuck attacks | 152 | 132 |
+| Goals from under 100 mm | 11 | 8 |
+| Goals from 100 to 200 mm | 33 | 78 |
+| Goals from 200 to 280 mm | 41 | 66 |
+| Average decision | 57 ms | about 125 ms |
+
+- The rise holds in both halves of the run (45 to 75, and 41 to 77 goals).
+- Over 20 matches it changed about 2.5 flicks a match, nearly always to set up a shot. Of
+  48 setups, 18 led to a goal on the next flick and 11 to a save.
+- **The catch is the scoring.** Four full 30-minute matches ended 7-7, 6-10, 5-8 and 6-4,
+  about 13 goals each. The same four had 7.5 each before today's changes. Your guide is 2
+  to 8.
+
+To watch it, add `--chances`: `python offshoot/demo_match.py --chances --replay 17`.
+
+- **Seed 17** (1-3): goals at 00:12, 01:51, 02:28 and 02:46; three of them were set up this
+  way.
+- **Seed 12** (1-2): goals at 00:35, 01:14 and 03:59; the first two were set up.
+- **Seed 0** (1-1): goals at 01:07 and 01:42, both set up.
+
+Leave out `--chances` to see the same seeds as they play today.
+
+Options:
+
+- **A.** Keep it, then strengthen the defending to match: first a quicker goalkeeper (0.20
+  seconds instead of 0.25), measured. The attack stays as good as it now is.
+- **B.** Keep it as it is, and accept higher scores.
+- **C.** Keep it, but only for chances of 50% or better. Not measured. It would act less
+  often, so it should score less.
+- **D.** Do not keep it.
+
+Suggested default: **A**. It follows your rule not to weaken the attack.
+
+**Your response (given in the session on 2026-12-23):** Keep create chances and test the
+quicker goalkeeper.
+
+> **AI note (2026-12-23):** Recorded: A. "Create chances" is now on in the offshoot, so the
+> trial option `--chances` is gone. The quicker goalkeeper is measured in Q129.
+
+### Q129 — The quicker goalkeeper, and how sharp an average player is (phase 5, 2026-12-23)
+
+**The quicker goalkeeper does not help.** 120 matches (seeds 0 to 119), with "create
+chances" on:
+
+| | Goalkeeper at 0.25 s (now) | 0.20 s |
+|---|---|---|
+| Goals (own goals) | 152 (0) | 142 (1) |
+| Goals per 30 minutes | 9.5 | 8.9 |
+| Saves | 110 | 86 |
+| Planned shots | 291 | 243 |
+| Goals from under 100 mm | 8 | 21 |
+| Goals from 200 to 280 mm | 66 | 37 |
+| Goalless matches (of 120) | 26 | 31 |
+
+- The AI only takes shots it expects to score. A quicker goalkeeper covers the long ones,
+  so it stops trying them and works the ball closer instead. That gives fewer saves, and
+  more of the close-in goals you find dull.
+
+**How sharp should an average player be?** You confirmed that equal teams are meant to be
+average, with traits making them better or worse. Today both teams look for the best setup
+on every flick near goal, which is closer to an expert.
+
+Options (the goalkeeper stays at 0.25 seconds in all of them):
+
+- **A.** An average player spots only some chances, for example half. The intelligence
+  trait (T1) then moves that up or down. Measured over 120 matches before it is kept.
+- **B.** Equal teams keep spotting every chance, and scores stay at about 9.5 goals per 30
+  minutes.
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-23):** Yes, work that way and measure the
+average player.
+
+> **AI note (2026-12-23):** Recorded: A. It is also the standing approach from now on: each
+> skill is built at its best, equal teams use an average setting, and traits move a team up
+> or down from there. The game is balanced with average players. The goalkeeper stays at
+> 0.25 seconds.
+
+> **AI note (2026-12-23, the average player measured):** 120 matches (seeds 0 to 119),
+> by how often both teams spot a chance to set up a shot:
+>
+> | | Never (before) | Half (average) | Always (expert) |
+> |---|---|---|---|
+> | Goals (own goals) | 86 (1) | 126 (1) | 152 (0) |
+> | Goals per 30 minutes | 5.4 | 7.9 | 9.5 |
+> | Goalless matches (of 120) | 56 | 40 | 26 |
+> | Planned shots | 164 | 228 | 291 |
+> | Saves | 69 | 86 | 110 |
+> | Missed flicks | 166 | 135 | 132 |
+> | Fouls | 107 | 89 | 84 |
+> | Stuck attacks | 152 | 144 | 132 |
+> | Goals from under 100 mm | 11 | 15 | 8 |
+> | Average decision | 57 ms | 79 ms | about 125 ms |
+>
+> - Four full 30-minute matches ended 3-3, 7-4, 7-3 and 7-4: about 9.5 goals each, against
+>   13 for experts. Full matches score more than the short ones suggest.
+> - To watch: `python offshoot/demo_match.py --replay 50` (2-1). All three goals were set
+>   up this way: 00:38, 01:45 and 02:19. Also seed 8 (1-2), goals at 02:40 and 03:11.
+> - `--spotting 1` shows the same seed with experts, and `--spotting 0` with players who
+>   never look.
+>
+> Options: **A.** keep half as the average; **B.** a lower figure, such as a third, for
+> fewer goals (not measured). Suggested: **A**.
+
+**Your response (given in the session on 2026-12-23):** Keep half, refresh the baselines,
+then start play the odds.
+
+> **AI note (2026-12-23):** Kept: `CHANCE_SPOTTING = 0.5` in the offshoot.
+
+### Q130 — Play the odds measured: keep half for an average player? (phase 5, 2026-12-23)
+
+Before a flick, the AI now tries it a dozen times with real flick error. If it works less
+than 90% of the time, it looks at up to eight other flicks and switches if one is clearly
+better, with progress still counting. Scoring shots are left alone, so they stay firm.
+
+120 offshoot matches (seeds 0 to 119), by how often both teams weigh the odds. All spot
+half their chances to set up a shot:
+
+| | Never (before) | Half (average) | Always (expert) |
+|---|---|---|---|
+| Goals (own goals) | 126 (1) | 133 (1) | 144 (0) |
+| Goals per 30 minutes | 7.9 | 8.3 | 9.0 |
+| Goalless matches (of 120) | 40 | 38 | 32 |
+| Missed flicks | 135 | 105 | 88 |
+| Fouls | 89 | 80 | 66 |
+| Attacks blocked by a defender | 299 | 233 | 178 |
+| Stuck attacks | 144 | 161 | 175 |
+| Saves | 86 | 95 | 87 |
+| Average decision | 79 ms | 99 ms | 123 ms |
+
+- Four full 30-minute matches with average players ended 8-5, 7-8, 5-3 and 5-8: about 12
+  goals each, against 9.5 before this step. Four matches are only a rough guide, but it is
+  above your 2 to 8.
+- To watch: `python offshoot/demo_match.py --replay 47` (2-2: 01:04, 01:38, 02:15, 02:49)
+  or seed 38 (2-1: 00:38, 01:17, 02:23; no missed flick all match).
+- `--skill weak`, `--skill average` or `--skill expert` sets both skills for both teams.
+
+The attack now thinks a turn ahead, and the defending does not. Options:
+
+- **A.** Keep half, and give the defending the same foresight next: when it chooses a block,
+  it looks at the shot the attack would have afterwards. Built as a skill with weak, average
+  and expert settings, and measured.
+- **B.** Keep half, and go on to correcting the pass strength, the last step of phase 5.
+- **C.** Do not keep it.
+
+Suggested default: **A**. It should bring scores down through better defending, not a
+weaker attack.
+
+**Your response (given in the session on 2026-12-23):** Yes, continue (A: keep half, then
+the smarter defending).
+
+> **AI note (2026-12-23):** Kept: `ODDS_JUDGING = 0.5` in the offshoot. The defending is
+> next; its results will be a new question.
+
+### Q131 — Smarter defending measured: keep it, and what next? (phase 5, 2026-12-23)
+
+Near its own goal, the defender now plays out its usual block and the goalkeeper's move, and
+checks whether the attack could still score with its next flick. If so, it compares other
+legal blocks and plays the one that leaves the least danger. The strength limits on blocks
+are the same. An average player looks half the time.
+
+**Full 30-minute matches** (seeds 0 to 31):
+
+| | Before | Smarter defending (average) |
+|---|---|---|
+| Goals a match | 10.3 | 8.7 |
+| Matches with more than 8 goals (of 32) | 26 | 16 |
+| Saves a match | 7.3 | 7.2 |
+| Planned shots a match (24 matches) | 18.2 | 15.3 |
+
+**Short matches** (seeds 0 to 119, 2-minute halves):
+
+| | Never (before) | Half (average) | Always (expert) |
+|---|---|---|---|
+| Goals per 30 minutes | 8.4 | 6.0 | 4.3 |
+| Goalless matches (of 120) | 38 | 53 | 63 |
+| Saves | 94 | 93 | 76 |
+| Planned shots | 236 | 197 | 151 |
+| Stuck attacks | 160 | 181 | 183 |
+| Average attacking decision | 134 ms | 130 ms | 102 ms |
+
+Two things came out of this:
+
+- **Short matches understate scoring.** Every half starts from two spread-out lines, and
+  goals are rarer in the first minute. Changes like this are now checked over full matches.
+- **Half the goals now come with no defender behind the ball** (96 of 193 over 24 full
+  matches). With at least one back, smarter blocking cut the goals per flick from 7.0% to
+  4.0%. With nobody back, it made no difference.
+
+**A jam, not new:** in one full match (seed 21), the ball was wedged between Away's
+goalkeeper and one of its own pieces from 07:06. Neither team could reach it, and neither had
+a blocking move to make, so nothing moved until half time. The old version jams on the same
+board.
+
+To watch: `python offshoot/demo_match.py --replay 47`. At 02:12 Away's piece blocks a shot
+that had a 67% chance; before this change, Home scored from it at 02:15. Also seed 36 at
+03:27.
+
+Options:
+
+- **A.** Keep half, and teach defenders to **get back** next: when no block helps, bring a
+  stranded piece back behind the ball, within the same strength limits. The jam gets the same
+  cure: a stuck team with no blocking move brings a piece closer to the ball instead of
+  standing still, which fits your rule that a player always makes a move (Q21).
+- **B.** Keep half, and go on to correcting the pass strength, the last step of phase 5.
+- **C.** Do not keep it.
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-23):** Yes, keep it at half (A: getting
+back next).
+
+> **AI note (2026-12-23):** Kept: `DANGER_READING = 0.5` in the offshoot. "Getting back" and
+> the cure for the jam are the next task.
+
 ## Player traits (later stage)
 
 This is a log for the **player traits stage**, which comes after a full match
@@ -5943,6 +6281,15 @@ the code. "Equal players today" says what both AI players do until then.
 > if intelligence were 1.0. It bears on G2: the equal player's rating
 > sits around the middle of the 0 to 100 scale.
 
+> **AI note (2026-12-23, your note in the session):** Weak, average and expert are fine for
+> now, but you eventually want something more dynamic, like the ratings in the FIFA games.
+> Each thinking skill in the offshoot is already a dial from 0 to 1, and the three levels
+> are points on it (0.2, 0.5 and 1.0), so a 0 to 100 rating per skill can drive the same
+> dials, with an overall rating on top (G2). To settle at this stage: which rating counts
+> as average, whether a step from 50 to 60 should matter as much as one from 80 to 90, and
+> whether "dynamic" also means ratings that change over time, with form (T12) or over a
+> season.
+
 **Keep / change / remove: TBD**
 
 ### T1 — Intelligence (reading the game)
@@ -5969,6 +6316,11 @@ the code. "Equal players today" says what both AI players do until then.
   attacking piece able to reach the ball (its own setting,
   `ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE`), so a trait could drive the two
   triggers separately.
+- Creating chances (Q128, offshoot): how often the attacker looks for the flick that sets
+  up a shot, how many flicks it compares, and how good a chance must be. Equal players do
+  this at every chance they get today, which is close to the ceiling. If they are to stay
+  average (your aim, confirmed 2026-12-23), they may need to spot only some chances, so
+  that a trait can make a team better as well as worse.
 - Equal players today: intelligence 1.0 behaviour, bank shots only when no
   direct route works; from step 4.8, the final-touch defender check on
   (Q44).
@@ -6096,6 +6448,13 @@ the code. "Equal players today" says what both AI players do until then.
 - Equal players today: the same goalkeeper for both (5.5, Q57 to Q60):
   it slides at 300 mm/s to the angle bisector near goal, to the middle
   otherwise, and never plays the ball.
+- **Positioning as a trait (your idea, 2026-12-23):** how well a goalkeeper gets back into
+  place, for example after the ball changes hands (Q126). A weak one could stop some way
+  from the right spot, or sometimes not recover at all; a strong one would always be spot
+  on. Slide speed alone would not show: the pause between flicks is 2 seconds, and even
+  post to post takes a third of a second.
+- Ready to vary per team in the offshoot: the reaction time (0.25 seconds, Q125), the
+  slide speed, and whether it reacts to the flick or the strike (Q122).
 
 **Keep / change / remove: TBD**
 

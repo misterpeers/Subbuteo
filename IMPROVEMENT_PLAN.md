@@ -5,7 +5,7 @@ same day: you chose to take the new simulation idea forward as an **offshoot**,
 keeping the original simulator as it is.
 
 **Progress:** phases 1 to 4 are done, and so are the lighter pieces you asked for (4b).
-Phase 5 is next, step by step (Q123).
+Phase 5 is under way, step by step (Q123, Q127 to Q131).
 
 | Phase | Status |
 |---|---|
@@ -14,7 +14,7 @@ Phase 5 is next, step by step (Q123).
 | 3. Ball feel | Done, 2026-12-22 |
 | 4. A goalkeeper that reacts | Done, 2026-12-22 |
 | 4b. Lighter pieces | Done, 2026-12-22 |
-| 5. An AI that plays the odds | Next, step by step; details in Q123 |
+| 5. An AI that plays the odds | Under way: three steps built, two to go |
 | 6. Support for the lone attacker | Waiting on Q115 |
 | 7. You choose | Last |
 
@@ -191,7 +191,24 @@ less than 1 mm in 68% of hits, because each weighs 8.1 times as much as the ball
   long shot, which is why its reaction changed too.
 - A base weight per team is logged as a trait (T14).
 
-### Phase 5: An AI that plays the odds (next, 3 to 4 hours over several reviews)
+### Phase 5: An AI that plays the odds (under way)
+
+| Step | Status |
+|---|---|
+| Create chances: look for the flick that sets up a shot (Q127 to Q129) | Built, 2026-12-23 |
+| Play the odds: prefer flicks that work with real flick error (Q130) | Built, 2026-12-23 |
+| Smarter defending: choose the block that leaves the worst shot (Q131) | Built, 2026-12-23 |
+| Getting back: bring a stranded defender behind the ball, which should also cure a rare jam (Q131) | Next |
+| Correct the pass strength | After that |
+
+You also decided how skills work: each is built at its best, equal teams use it half the
+time (average), and traits will move a team up or down, in the end as FIFA-style ratings.
+
+**Results so far:** full 30-minute matches have about 8.7 goals. They had 10.3 before the
+smarter defending.
+
+What the phase set out to do:
+
 
 - Simulate each promising flick several times with real flick error, and choose
   by how often it works.
@@ -240,6 +257,7 @@ attacks end and speed. Then decide which one carries on to the existing plan:
 | How quickly the ball slows | 900 mm/s² | 450 mm/s² | Built (Q119) |
 | Goalposts | Flat edge | Round, 4 mm thick | Built (Q120) |
 | Goalkeeper during a shot | Stays still | Slides, 0.25 seconds after the ball is struck | Built (Q122, Q125) |
+| Goalkeeper when the ball changes hands | Stays where it was until the next response | Slides into place before the new attackers' first flick | Built (Q126) |
 | How much a piece weighs | 8.1 times the ball | 1.4 times the ball (2.1 g and 1.5 g), so the ball nudges it | Built (Q125) |
 | Moving a piece off the ball | Not allowed | Perhaps a limited support flick | Waiting on Q115 |
 
@@ -252,7 +270,7 @@ The first prototypes and the check scripts are in
 ## Housekeeping
 
 - **Shorten the notes.** The three files loaded at the start of every session
-  come to about 680 KB, mostly history. Moving finished sessions and answered
+  come to about 750 KB, mostly history. Moving finished sessions and answered
   questions into archive files would leave more room for the work itself.
 - **Tidy the offshoot's code once phase 5 is kept.** Remove the switched-off experiments it
   replaces, one duplicated distance function in `sim_ai_verify.py`, and split

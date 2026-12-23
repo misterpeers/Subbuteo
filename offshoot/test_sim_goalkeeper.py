@@ -12,6 +12,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import sim_physics
+import sim_turns
 from demo_match import event_message
 from sim_ai_brain import FlickPlan, opposing_goalkeeper_obstacles
 from sim_ai_defence import (
@@ -512,6 +513,67 @@ class GoalkeeperControllerTests(unittest.TestCase):
         self.assertEqual(controller.outcome.reason, "save")
         self.assertEqual(controller.saves, {"away-goalkeeper": 1})
         self.assertEqual((world.home_score, world.away_score), (0, 0))
+
+    def _first_flick_after_a_turnover(
+        self, resets: bool
+    ) -> tuple[TurnController, list[TurnEvent], int]:
+        """Lose the ball in front of Home's goal and play to Away's first flick.
+
+        Home's goalkeeper starts at the post, 55 mm from its place, as in seed
+        58 at 00:41 (Q126).
+
+        Args:
+            resets: Whether the goalkeeper resets when the ball changes hands.
+
+        Returns:
+            tuple[TurnController, list[TurnEvent], int]: The controller, the
+                events up to and including the flick, and the updates it took.
+        """
+        world = PhysicsWorld(
+            [
+                _piece("home-1", HOME, _mm(400.0, 600.0)),
+                _piece("away-1", AWAY, _mm(215.0, 372.0)),
+                goalkeeper_body(HOME, 449.5 / PITCH_WIDTH_MM),
+                goalkeeper_body(AWAY),
+            ],
+            _ball(_mm(165.0, 372.0)),
+        )
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=2.0, hand_over_on_loss=True
+        )
+        events: list[TurnEvent] = []
+        with patch.object(sim_turns, "GOALKEEPER_RESETS_ON_TURNOVER", resets):
+            controller._lose_possession("missed_flick", events)
+        for update in range(1, 400):
+            events.extend(controller.update(STEP))
+            if events[-1].kind == "flick":
+                return controller, events, update
+        self.fail([event.kind for event in events])
+
+    def test_keeper_resets_when_the_ball_changes_hands(self) -> None:
+        """It is in place before the new attacker's first flick, in the pause."""
+        self.assertTrue(sim_turns.GOALKEEPER_RESETS_ON_TURNOVER)
+        controller, events, updates = self._first_flick_after_a_turnover(True)
+        self.assertEqual(
+            [(event.kind, event.team) for event in events],
+            [("possession_lost", HOME), ("goalkeeper_move", HOME), ("flick", AWAY)],
+        )
+        move = events[1].goalkeeper
+        assert move is not None
+        self.assertGreater(move.distance_mm, 50.0)
+        self.assertAlmostEqual(
+            move.end.y, goalkeeper_target_y(_mm(165.0, 372.0), HOME)
+        )
+        self.assertEqual(goalkeeper_of(controller.world, HOME).position, move.end)
+
+        still, events, same_updates = self._first_flick_after_a_turnover(False)
+        self.assertEqual(
+            [event.kind for event in events], ["possession_lost", "flick"]
+        )
+        self.assertAlmostEqual(
+            goalkeeper_of(still.world, HOME).position.y * PITCH_WIDTH_MM, 449.5
+        )
+        self.assertEqual(updates, same_updates)
 
 
 class GoalkeeperPlannerTests(unittest.TestCase):

@@ -691,10 +691,10 @@ class BackgroundPlanningTests(unittest.TestCase):
     def test_same_play_as_planning_in_step(self) -> None:
         """Attacks, block-flicks and stuck moves match exactly, flick by flick.
 
-        Three 3 v 2 seeds, and 4 v 4 seed 5, which ends with a stuck
+        Three 3 v 2 seeds, and 4 v 4 seed 157, which ends with a stuck
         attacker's move.
         """
-        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (5, 4, 4)):
+        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (157, 4, 4)):
             with self.subTest(seed=seed, pieces=pieces, defenders=defenders):
                 sizes = {"pieces": pieces, "defenders": defenders}
                 in_step = self._controller(seed, **sizes)

@@ -57,6 +57,9 @@ from random import SystemRandom
 import pygame
 
 import sim_ai_brain
+import sim_ai_chances
+import sim_ai_danger
+import sim_ai_odds
 import sim_match
 import sim_physics
 from sim_match import (
@@ -94,6 +97,8 @@ MAX_MATCH_SEED = 99_999
 
 HALF_LENGTH_CHOICES_MINUTES = (1, 2, 5, 15)
 DEFAULT_HALF_LENGTH_MINUTES = 2
+# How often a player uses each thinking skill at a level, for the ``--skill`` trial.
+SKILL_LEVELS = {"weak": 0.2, "average": 0.5, "expert": 1.0}
 FORMATION_CHOICES: tuple[tuple[str, str, Formation], ...] = (
     ("line", "LINE DEFENCE", FORMATION_LINE_DEFENCE),
     ("2-2", "2-2", FORMATION_2_2),
@@ -1602,8 +1607,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     Returns:
         argparse.Namespace: ``replay`` (a seed or ``None``),
-            ``half_minutes``, ``formation``, ``exact`` and ``ball`` (a trial
-            ball friction in mm/s², or ``None``).
+            ``half_minutes``, ``formation``, ``exact``, ``ball`` (a trial
+            ball friction in mm/s², or ``None``) and ``skill`` (a trial
+            skill level for both teams, or ``None``).
     """
     parser = argparse.ArgumentParser(description="Subbuteo match view.")
     parser.add_argument(
@@ -1643,10 +1649,30 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
             f"(default {sim_physics.BALL_FRICTION_MM_S2:.0f}; lower rolls further)"
         ),
     )
+    parser.add_argument(
+        "--skill",
+        choices=tuple(SKILL_LEVELS),
+        help="trial: how sharp both teams are (default average, as in a normal match)",
+    )
     arguments = parser.parse_args(argv)
     if arguments.ball is not None and arguments.ball <= 0.0:
         parser.error("--ball must be greater than zero")
     return arguments
+
+
+def use_skill(level: str) -> None:
+    """Give both teams in this window a trial skill level (Q129 to Q131).
+
+    Args:
+        level: A key of ``SKILL_LEVELS``.
+
+    Side effects:
+        Sets how often players spot a chance (``sim_ai_chances``), weigh the
+        odds (``sim_ai_odds``) and read the danger (``sim_ai_danger``).
+    """
+    share = SKILL_LEVELS[level]
+    sim_ai_chances.CHANCE_SPOTTING = sim_ai_odds.ODDS_JUDGING = share
+    sim_ai_danger.DANGER_READING = share
 
 
 def use_ball_friction(mm_s2: float) -> None:
@@ -1674,8 +1700,8 @@ def main(argv: list[str] | None = None) -> None:
 
     With ``--replay SEED`` it opens on the replay screen for that seed
     (see ``parse_arguments``); MENU then leads to the usual setup screen.
-    With ``--ball`` every match uses that trial figure, named in the window
-    title.
+    With ``--ball`` or ``--skill`` every match uses that trial setting,
+    named in the window title.
 
     Args:
         argv: Command-line arguments (default: ``sys.argv[1:]``).
@@ -1693,6 +1719,9 @@ def main(argv: list[str] | None = None) -> None:
     if arguments.ball is not None:
         use_ball_friction(arguments.ball)
         title += f", ball slows at {arguments.ball:g} mm/s²"
+    if arguments.skill is not None:
+        use_skill(arguments.skill)
+        title += f", {arguments.skill} players"
     pygame.display.set_caption(title)
     clock = pygame.time.Clock()
     screen_mode = SETUP_SCREEN
