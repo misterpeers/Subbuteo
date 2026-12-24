@@ -35,6 +35,8 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    PIECE_MASS,
+    BALL_MASS,
 )
 
 
@@ -44,7 +46,7 @@ def _world(piece_position: Vector2) -> PhysicsWorld:
         body_id="ai-piece",
         position=piece_position,
         radius_mm=9.25,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=HOME,
         friction_mm_s2=0.0,
     )
@@ -52,7 +54,7 @@ def _world(piece_position: Vector2) -> PhysicsWorld:
         body_id="ball",
         position=Vector2(0.5, 0.5),
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
         friction_mm_s2=0.0,
     )

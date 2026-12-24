@@ -1,11 +1,14 @@
-# Improvement plan: the offshoot
+# Improvement plan: the new physics engine
 
 Written on 2026-12-22 after a review of the whole code base, and updated the
 same day: you chose to take the new simulation idea forward as an **offshoot**,
 keeping the original simulator as it is.
 
-**Progress:** phases 1 to 5 are done, and so are the lighter pieces you asked for (4b).
-Phase 6 is skipped for now (Q115), so phase 7, your choice between the versions, is next.
+**Progress:** done. On 2026-12-24 you chose the offshoot (Q134). It is now the version in the main
+folder, and the original is in `archive/original/`. The sections below are kept as a record, so
+"the offshoot" means the current version and "the original" the archived one.
+
+**What comes next:** the traits, in [TRAITS_PLAN.md](TRAITS_PLAN.md) (Q135).
 
 | Phase | Status |
 |---|---|
@@ -16,10 +19,10 @@ Phase 6 is skipped for now (Q115), so phase 7, your choice between the versions,
 | 4b. Lighter pieces | Done, 2026-12-22 |
 | 5. An AI that plays the odds | Done, 2026-12-24 |
 | 6. Support for the lone attacker | Skipped for now, 2026-12-24 (Q115) |
-| 7. You choose | Next: the comparison is in Q134 |
+| 7. You choose | Done, 2026-12-24: the offshoot (Q134) |
 
-What differs in the offshoot so far, with its results, is in
-[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md).
+What differed in the offshoot, with its results, is in
+[archive/OFFSHOOT.md](archive/OFFSHOOT.md).
 
 It builds on the plan in [AI_NOTES.md](AI_NOTES.md). 11-a-side, the full
 goalkeeper swap and player traits (Q111) still follow, on whichever version you
@@ -37,7 +40,7 @@ choose at the end.
 - **You decide at the end** whether the offshoot takes over, stays separate or
   is dropped. Deleting `offshoot/` would leave the original untouched.
 - **Rule changes apply to the offshoot only.** They are listed in
-  [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md), and join the rules file only if
+  [archive/OFFSHOOT.md](archive/OFFSHOOT.md), and join the rules file only if
   you choose the offshoot.
 
 ## The short version
@@ -249,16 +252,17 @@ Your "lone wolf" note is still the main reason attacks end stuck. Five
 AI-only fixes failed because teammates are too far away and may not move.
 Allow a limited **support flick**, based on the official tick-flick.
 
-### Phase 7: You choose
+### Phase 7: You choose (done, 2026-12-24)
 
-Compare the two versions side by side: matches to watch, scoring, saves, how
-attacks end and speed. Then decide which one carries on to the existing plan:
+You chose the offshoot, with running whole seasons in bulk in mind. It is twice as fast over a
+full match, does not jam, and has dials that can make teams different. The comparison is in Q134.
+It now carries on to the existing plan, with the traits first (Q135):
 
-1. 11-a-side (Q111 A), which needs the new engine's speed.
-2. The full goalkeeper swap (Q111 B).
-3. Player traits (Q111 C). Phase 5 gives them simple dials: accuracy, how far a
-   player looks ahead, and how much risk it accepts.
-4. Spin and curl, which fit the new engine but need their own design.
+1. Player traits (Q111 C), in [TRAITS_PLAN.md](TRAITS_PLAN.md).
+2. 11-a-side (Q111 A), which needs the new engine's speed.
+3. The full goalkeeper swap (Q111 B).
+4. In the long term, a season: fixtures, a league table and saved results (Q70).
+5. Spin and curl, which fit the new engine but need their own design.
 
 ## Rule differences in the offshoot
 
@@ -276,15 +280,15 @@ attacks end and speed. Then decide which one carries on to the existing plan:
 ## Where the scripts are
 
 The first prototypes and the check scripts are in
-[offshoot/prototype/](offshoot/prototype/), each with its usage at the top.
-[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) lists them.
+[prototype/](prototype/) and [archive/prototype/](archive/prototype/), each with its usage at the
+top. [MODULES.md](MODULES.md) lists them.
 
 ## Housekeeping
 
 - **Shorten the notes.** The three files loaded at the start of every session
   come to about 750 KB, mostly history. Moving finished sessions and answered
   questions into archive files would leave more room for the work itself.
-- **Tidy the offshoot's code once phase 5 is kept.** Remove the switched-off experiments it
+- **Tidy the code, now that phase 5 is kept.** Remove the switched-off experiments it
   replaces, one duplicated distance function in `sim_ai_verify.py`, and split
   the two longest functions (635 and 318 lines).
 
@@ -302,7 +306,7 @@ They are in [AI_QUERIES.md](AI_QUERIES.md). The answered ones are there too.
 
 | Question | Needed for |
 |---|---|
-| Q134: which version carries on? | Phase 7 |
+| Q70: matches per event in a season | A season |
 
 ## Sources
 

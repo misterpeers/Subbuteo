@@ -134,7 +134,7 @@ you. The last column says what is waiting on each one.
 | Q108 | Chance-based shooting (Q107 A): where a likely-save shot ranks, and the figures to measure | Answered: B built and measured; not kept (C), code stays off | Traits (T1, T2, T8) |
 | Q109 | Goals from around the 6-yard box (dull to watch) | Answered: A + refined B kept 2026-12-20 | Nothing (tap-ins after a mistake left for later) |
 | Q110 | Quick goals after a team loses the ball at its own goal (tap-ins after a mistake) | Answered: A, leave it | Nothing |
-| Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Answered: parked while the offshoot is built | After the offshoot |
+| Q111 | Which stage comes next (the 5-a-side tuning list is finished) | Answered: parked while the offshoot was built; now part of Q135 | Q135 |
 | Q112 | A defending centre forward inside the centre circle at kick-off (4-3-3, W-M, other lone forwards) | Answered: A, moved straight back as in Q56; not built yet | First use of those formations |
 | Q113 | Approve the improvement plan (`IMPROVEMENT_PLAN.md`) and its order | Answered (session): take it forward as an offshoot, original kept | Nothing |
 | Q114 | May the goalkeeper move while a shot is in flight? | Answered: A, along its rod after a 0.10 s reaction | Offshoot phase 4 |
@@ -157,12 +157,13 @@ you. The last column says what is waiting on each one.
 | Q131 | Smarter defending measured: keep half, and what next? | Answered: A, kept at half; getting back next | Offshoot phase 5 |
 | Q132 | The jam and getting back measured: what to keep? | Answered: A, the jam cure kept; getting back switched off | Nothing |
 | Q133 | The pass strength, and a better jam cure: keep both? | Answered: A, both kept 2026-12-24 | Nothing |
-| Q134 | Phase 7: which version carries on? | Open | Archiving the other version, then the next stage (Q111) |
-| T1 to T14, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
+| Q134 | Phase 7: which version carries on? | Answered: A, the offshoot; the original archived 2026-12-24 | Nothing |
+| Q135 | What comes next, now that the new version is in place? | Answered: C, fine-tune the traits first; seasons are long term | Nothing |
+| Q136 | Which traits to build (`TRAITS_PLAN.md`) | Answered: A, five ratings and three styles | Traits, step 2 |
+| Q137 | How often should the better team win? | Answered: B, 70% of the points for a 75 against a 50 | Traits, step 4 |
+| T1 to T14, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
 
-Open: Q134 (which version carries on), Q70 (for later league work, nothing waits
-on it now) and the traits log (T1 to T14, G1 to G4), which waits for the
-traits stage, after the full match.
+Open: only Q70, for later league work. Nothing waits on it now.
 
 ## Questions
 
@@ -6406,7 +6407,84 @@ Options:
 Suggested default: **A**. Whichever goes into the archive stays runnable, and I update the
 documents to match, as agreed in the session on 2026-12-24.
 
-**Your response: TBD**
+**Your response (given in the session on 2026-12-24):** The offshoot. I've committed everything, so
+go ahead.
+
+> **AI note (2026-12-24):** Done. The offshoot is now the version in the main folder, so it runs with
+> plain `python demo_match.py`. The original is in `archive/original/` and still runs, with
+> `python archive/original/demo_match.py`. The commands above changed to match. Both test suites pass,
+> and eight matches of each version are identical before and after the move.
+
+### Q135 — What comes next, now that the new version is in place? (2026-12-24)
+
+You want to run whole seasons in bulk. The stages waiting, including those from Q111:
+
+- **A. A season.** First, skills set per team, so that teams really differ. Then fixtures, a league
+  table and saved results (Q70 decides how many matches make an event). Everything stays at
+  5-a-side for now.
+- **B. 11-a-side.** Formations with ten field pieces, then retuning. Matches would take nearly three
+  times as long, so a 360-match season would take about 7 hours on LAPTOP, not 2.5.
+- **C. Player traits in full,** going through the traits log (G1 to G4, T1 to T14).
+- **D. The full goalkeeper swap** from your expert's rules (Q104).
+
+Suggested default: **A**, starting with skills per team. A league table means little until teams
+differ, the three dials are already there, and the same season runner would work at 11-a-side later.
+It is also the first piece of C.
+
+**Your response (given in the session on 2026-12-24):** No, seasons are a long term goal. First I want
+to fine tune the traits. Can you prepare a plan for this?
+
+> **AI note (2026-12-24):** Recorded: C. The plan is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Two decisions
+> are needed before building, Q136 and Q137.
+
+### Q136 — Which traits to build? (2026-12-24)
+
+The traits log below has 14 ideas. Several change the same thing, and some would hardly show.
+[TRAITS_PLAN.md](TRAITS_PLAN.md) describes each one and says what we already know about it. Suggested:
+
+- **Five ratings, from 0 to 100:** Accuracy, Attack, Judgement, Defence and Goalkeeping. Higher is
+  better, and 50 is today's average player.
+- **Three styles:** Risk, Passing and Formation. They change how a team plays, not how good it is.
+- **Later, once those are balanced:** Composure, Form, Stamina and Base weight.
+- **Dropped:** Decision speed, because it would depend on the computer.
+- One set per AI player (G1), with an overall rating that is the average of the five (G2).
+
+Options:
+
+- **A.** Build this list.
+- **B.** Change it: say which to add, drop, split or rename.
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-24):** Happy with the five ratings and three styles.
+
+> **AI note (2026-12-24):** Recorded: A. Five ratings (Accuracy, Attack, Judgement, Defence and
+> Goalkeeping) and three styles (Risk, Passing and Formation), one set per AI player, with 50 as
+> today's average player.
+
+### Q137 — How often should the better team win? (2026-12-24)
+
+This sets how strong the ratings are. Too strong, and the better team always wins. Too weak, and
+ratings hardly matter. Today, two equal teams draw about one full match in five.
+
+The figures are the better team's share of the points over many matches, counting a draw as half:
+
+| Better in every rating by | A. Close | B. Balanced | C. Strong |
+|---|---|---|---|
+| 10 points (60 against 50) | 53% | 57% | 62% |
+| 25 points (75 against 50) | 60% | 70% | 80% |
+| 50 points (100 against 50) | 70% | 85% | 95% |
+
+With B, a team rated 75 would usually beat an average one, but a shock result would never be far away.
+I don't know yet whether the game can stretch as far as C. I'll tell you once the first ratings are
+measured.
+
+Suggested default: **B**.
+
+**Your response (given in the session on 2026-12-24):** 70% sounds right.
+
+> **AI note (2026-12-24):** Recorded: B. Better in every rating by 10, 25 or 50 points should mean about
+> 57%, 70% or 85% of the points. The ratings are balanced to this in step 4 of the plan.
 
 ## Player traits (later stage)
 
@@ -6415,6 +6493,18 @@ works with equal AI players (your decision on Q25 and Q26). Nothing here is
 needed before then. At that stage, go through each item and mark it keep,
 change or remove. Each trait would be rated 0.0 to 1.0 in code and 0 to 100
 on screen (Q25), in the spirit of old FIFA team ratings.
+
+> **AI note (2026-12-24, settled by your answer to Q136):**
+>
+> - **G1 and G2:** one set of traits per AI player, and an overall rating that is the average of its
+>   five ratings. **G3:** as suggested. **G4:** sample teams come in step 6 of the plan.
+> - **Ratings:** Accuracy (T3 and T4), Attack (T1), Judgement (T1 and T7), Defence (T6) and
+>   Goalkeeping (T11).
+> - **Styles:** Risk (T2), Passing (T9) and Formation (T10).
+> - **Later:** Composure (T8), Form (T12), Stamina (T13) and Base weight (T14). **Dropped:** Decision
+>   speed (T5).
+>
+> [TRAITS_PLAN.md](TRAITS_PLAN.md) has the plan. The entries below are kept for their details.
 
 Each entry says what the trait would change in the simulator, and where in
 the code. "Equal players today" says what both AI players do until then.

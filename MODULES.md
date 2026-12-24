@@ -4,9 +4,8 @@ This guide lists every Python module in the project, what it does, and how the
 modules depend on each other. For game rules and terminology see
 [SUBBUTEO_SIM_RULES.md](SUBBUTEO_SIM_RULES.md).
 
-It covers the original simulator, in the main folder. The `offshoot/` folder
-holds a second version with a new physics engine and its own copy of these
-modules. [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) lists what differs there.
+The version before the new physics engine is kept in `archive/original/`, with its
+own copy of this guide. See [The archive](#the-archive).
 
 ## Design principles
 
@@ -25,19 +24,25 @@ modules. [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) lists what differs there.
 ## Dependency overview
 
 ```text
-                    sim_physics            (no project imports)
+                     sim_motion            (no project imports)
+                         |
+                    sim_physics
                    /     |      \
         sim_ai_flick     |       sim_pitch    sim_scorebug    sim_menu
               |          |         (render)     (render)      (render)
-              +-----> sim_ai_brain
-              |            |      \
+              +-----> sim_ai_brain        sim_variation
+              |            |      \             |
               +-----> sim_fouls    sim_ai_defence
               |            |      /     |
-              +-----> sim_ai_verify     |
-                           |      \     |
-                           |   sim_ai_play_out
-                           |      /     |   sim_variation
-                      sim_turns <-------+---/
+              +-----> sim_ai_verify <---+
+                           |
+          +----------------+----------------+
+          |                |                |
+   sim_ai_play_out   sim_ai_chances   sim_ai_recovery
+          |            /        \          |
+          |     sim_ai_odds  sim_ai_danger |
+          |            \        /          |
+          +------------> sim_turns <-------+
                        /       \
              sim_scenarios     sim_match
                                    |
@@ -47,15 +52,20 @@ modules. [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) lists what differs there.
 ```
 
 The lines show which modules build on which; each module imports only
-modules above it. `sim_match` imports `sim_turns` and `sim_physics`;
+modules above it. `sim_physics` imports `sim_motion`, which imports nothing
+from the project. `sim_match` imports `sim_turns` and `sim_physics`;
 `sim_match_harness` imports `sim_match`, `sim_physics` and
 `sim_variation`; `sim_replay` imports `sim_match`, `sim_match_harness`,
 `sim_physics` and `sim_turns`. `sim_fouls` imports `sim_ai_flick` and `sim_physics`;
 `sim_ai_defence` imports `sim_ai_brain`, `sim_ai_flick` and `sim_physics`;
 `sim_ai_verify` imports `sim_ai_brain`, `sim_ai_defence` (for the Q44
-defender lookahead), `sim_ai_flick`, `sim_fouls` and `sim_physics`;
-`sim_ai_play_out` imports `sim_ai_defence`, `sim_ai_flick`,
+defender lookahead), `sim_ai_flick`, `sim_fouls`, `sim_physics` and
+`sim_variation`;
+`sim_ai_play_out` imports `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`,
 `sim_ai_verify` (for `has_next_contact`), `sim_fouls` and `sim_physics`;
+`sim_ai_chances`, `sim_ai_danger` and `sim_ai_recovery` build on
+`sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick` and `sim_ai_verify`, and
+`sim_ai_odds` and `sim_ai_danger` also on `sim_ai_chances`;
 `sim_variation` imports only `sim_physics`; `sim_turns` imports all of
 those, and `sim_scenarios` and `sim_match` also import `sim_variation`. Lower layers never import
 higher ones. The demos sit above everything:
@@ -70,89 +80,94 @@ higher ones. The demos sit above everything:
 
 ## Core modules
 
+### `sim_motion.py` (headless)
+
+The physics engine. Between contacts a body slides in a straight line and slows
+at a steady rate, so its position at any moment is a formula. The engine works
+out when the next contact, rebound or stop happens and jumps straight to it. It
+works in millimetres and seconds, and knows nothing about teams, possession or
+goals.
+
+- `Mover`: one body's shape and its current slide. It keeps the start of the
+  slide (its *anchor*), so asking where it is only reads the formula. That is why
+  the frame length cannot change a result.
+- `Pocket`: an opening in a goal line that a body may pass into: the goal mouth
+  and net for the ball (with round posts when `post_radius` is set), or the strip
+  behind its own goal line for a dummy goalkeeper.
+- `Motion`: runs a board from one event to the next. `next_event()` carries out
+  rebounds, contacts and stops, and returns the ones the match rules care about
+  (two bodies met, the goal line, a goal, out of the net, or a moment to look at
+  the ball again). In a true tie a defender's touch comes first
+  (`_first_of_tie`). `drive()` slides a rectangle along its rod, `stop()` and
+  `halt()` end a slide, and `_watch_for_jam()` stops bodies that keep meeting
+  without any time passing.
+- `meeting_time()`, `distance_to_box()`, `distance_to_circle()`,
+  `driven_box_time()` and `travel_time()`: the geometry and timing formulas.
+
+Imports: nothing from the project.
+
 ### `sim_physics.py` (headless)
 
-The physics engine and shared constants.
+The board, its rules and the shared constants. Movement is handed to
+`sim_motion`.
 
 - `Vector2`: immutable 2D vector (a frozen dataclass with slots, so the many
-  short-lived vectors in each step are cheap to create).
+  short-lived vectors are cheap to create).
 - `Body`: a body (player piece, goalkeeper, ball, dummy) with position,
   velocity, mass, team, kind and friction. Circular by default; with
   `half_length_mm` and `half_width_mm` (half its size along and across the
   pitch) it is an axis-aligned rectangle (`is_rectangle`).
-- Goalkeeper (step 5.5): `goalkeeper_body(team, y=0.5)` builds a team's
-  keeper (id `<team>-goalkeeper`, kind `goalkeeper`, `movable=False`), a
-  `GOALKEEPER_WIDTH_MM` × `GOALKEEPER_DEPTH_MM` (21 × 8 mm) rectangle
-  centred `GOALKEEPER_LINE_OFFSET_MM` (22 mm) from its goal line; its
-  `radius_mm` is the half-diagonal, used only by the quick far-apart
-  check. `_rectangle_contact()` finds a circle's overlap with a rectangle
-  from the nearest point (a centre inside is pushed out through the
-  nearest face), so a corner hit rebounds diagonally;
-  `PhysicsWorld._resolve_rectangle_collision()` applies it (the keeper
-  does not move); `bodies_overlap()` tests any two bodies. Worlds with
-  only circles step exactly as before.
-- Goalkeeper play-out (Q73, Q75): `start_goalkeeper_knock(keeper_id,
-  velocity_y_mm_s, stop_y)` gives the keeper a sideways velocity and
-  records the knock as the team's flick (possession, shot start). A
-  body that is not movable but has a velocity slides kinematically
-  (`_slide_kinematic`: no friction, stopping at `Body.slide_stop_y`); it
-  is still never pushed, and the rectangle collision already uses both
-  velocities, so the ball rebounds with the keeper's speed added.
-  `add_dummy_goalkeeper(team, position)` puts the team's dummy
-  goalkeeper on the board (kind `DUMMY_GOALKEEPER_KIND`, id
-  `dummy_goalkeeper_id(team)`, a field-piece circle);
-  `_resolve_dummy_boundaries` keeps it behind its own goal line (the
-  goal line is open level with its goal mouth; the net's back is a
-  wall, and beside the net it is held within
-  `DUMMY_BEHIND_LINE_HALF_WIDTH_MM`, the goal-area half width, so it
-  may stand in the frame beside the net, Q99). `remove_body()` and `remove_dummy_goalkeepers()` take it
-  off again. Worlds without a moving keeper or a dummy step exactly as
-  before.
-- `PhysicsWorld`: steps motion at a fixed sub-step, applies friction, resolves
-  piece-piece and piece-ball collisions, wall rebounds, goal-line handling, net
-  rebounds, goals and own goals, and records `last_ball_contacts`,
-  `last_piece_contacts` (pairs of pieces that overlapped during the last
-  step), `possession`, scores and the last goal. `flick()` applies a
-  drag-and-release impulse. `clone()` returns an independent copy for what-if
-  simulation. A flick scores at most once (`_goal_this_flick`, cleared by
-  each flick, knock and reset): a ball that rebounds out of the net and
-  back in is not a second goal.
-- Goal-line hold (Q103, `GOAL_LINE_HOLDS_BALL`, on): outside the goal
-  mouth, with the ball not in the net, `_resolve_ball_boundaries` puts
-  the ball's centre back on its goal-line limit whichever way it is
-  moving, as the touchlines do (position only: no rebound and no
-  goal-line contact). Before, the goal line acted only on a ball moving
-  toward it, so a push from a piece or the keeper could leave the ball
-  up to about 3.5 mm past the line.
-- Ordered contacts: `contact_log` lists the last `step()`'s contacts in the
-  order they happened, as `ContactEvent`s (world time, the two body ids,
-  kind `ball` or `piece`; `involves()` and `other()` help read them).
-  Contacts in the same sub-step that involve a defending piece (a team
-  other than the last to flick) come first, so a defending touch wins a
-  tie (rules, Q12). `time_s` is the world's running clock. Both are copied
-  by `clone()`.
+- `PhysicsWorld`: holds the pieces, the ball, possession, scores and the last
+  goal, and rules on what the engine reports (`_rule_on`): goal-line handling
+  and possession transfers, goals and own goals, and contacts. `flick()` applies
+  a drag-and-release impulse. `clone()` returns an independent copy for what-if
+  simulation. A flick scores at most once (`_goal_this_flick`): a ball that
+  rebounds out of the net and back in is not a second goal. `GoalEvent` records
+  who scored, where, and how fast the ball crossed the line.
+- Running it: `step(elapsed)` advances the world; how a run is divided into
+  steps does not change its result. `run_until_settled()` plays a whole flick in
+  one go with exactly the same result, and is what the AI's simulations use.
+  `_current_motion()` starts the engine afresh if a body was moved from outside.
+  `_separate()` tidies a board handed over with overlapping bodies.
+- Weights and slowing: `PIECE_MASS` (2.1 g) and `BALL_MASS` (1.5 g), used by
+  every module that builds a body, `BALL_FRICTION_MM_S2` (450) and
+  `PIECE_FRICTION_MM_S2` (1,200).
+- Goalkeeper: `goalkeeper_body(team, y=0.5)` builds a team's keeper (id
+  `<team>-goalkeeper`, kind `goalkeeper`, `movable=False`), a
+  `GOALKEEPER_WIDTH_MM` × `GOALKEEPER_DEPTH_MM` (21 × 8 mm) rectangle centred
+  `GOALKEEPER_LINE_OFFSET_MM` (22 mm) from its goal line. A corner hit rebounds
+  diagonally, and nothing moves the keeper.
+- The goalkeeper's reaction (Q114, Q122, Q125): with `GOALKEEPER_REACTS` on, the
+  defending keeper slides toward where a shot will pass it (`_goalkeeper_looks`),
+  `GOALKEEPER_REACTION_S` (0.25 s) after the ball is struck or changes course, at
+  `GOALKEEPER_SPEED_MM_S` (300 mm/s), within `GOALKEEPER_RANGE_MM` and
+  `GOALKEEPER_SLIDE_GAP_MM` short of a piece in its way. It is part of the
+  physics, so live play and simulations share it.
+  `GOALKEEPER_SEES_THE_FLICK` (off) would count from the flick instead.
+- Goalposts (Q117, Q120): `ROUND_GOALPOSTS` (on) and `GOALPOST_RADIUS_MM` (2 mm).
+- Goalkeeper play-out: `add_dummy_goalkeeper(team, position)` puts the team's
+  dummy goalkeeper on the board (kind `DUMMY_GOALKEEPER_KIND`, id
+  `dummy_goalkeeper_id(team)`), held behind its own goal line within
+  `DUMMY_BEHIND_LINE_HALF_WIDTH_MM`. `remove_body()` and
+  `remove_dummy_goalkeepers()` take it off again. `start_goalkeeper_knock()`
+  slides the keeper into the ball; the AI no longer uses it (Q104).
+- Ordered contacts: `contact_log` lists the last run's contacts in the order they
+  happened, as `ContactEvent`s (world time, the two body ids, kind `ball` or
+  `piece`, and for a ball contact where the ball was; `involves()` and `other()`
+  help read them). `time_s` is the world's running clock. `last_ball_contacts`
+  and `last_piece_contacts` give the same run's contacts as sets.
 - `snapshot()` / `restore()`: save and put back the board (`WorldSnapshot`:
-  every body's position and velocity, possession, the last flicking team,
-  the shot start, the net state and the scores). With
-  `include_bodies=False`, only possession and the flick state come back.
-  Used to undo an illegal block-flick, and after a legal one so that it
-  does not change possession.
-- Speed: the step leaves bodies at rest untouched, and the collision check
-  (`_resolve_collision`, and `_circles_overlap()` for the ball-contact record)
-  rejects a pair at least their combined radii apart along either axis
-  before computing the distance. Since candidate 5 (2026-12-17) the sub-step
-  first gives every pair `_pair_apart()`, the same "too far apart" test with
-  the same arithmetic (for a goalkeeper, the one `_rectangle_contact()`
-  starts with; two rectangles never touch), on millimetre positions cached
-  for the sub-step and refreshed by `_refresh_mm()` after every full check
-  (positions change only there); a rejected pair is not passed to the full
-  checks at all. All of this is exact: results are bit-identical to the full
-  check, which matters because simulation-verified planning spends most of
-  its time here.
-- Constants for pitch, ball, piece and goal dimensions, restitution, friction
-  and flick limits.
+  every body's position and velocity, possession, the last flicking team, the
+  shot start, the net state and the scores). With `include_bodies=False`, only
+  possession and the flick state come back. Used to undo an illegal block-flick,
+  and after a legal one so that it does not change possession.
+- `bodies_overlap()` tests any two bodies.
+- Constants for pitch, ball, piece and goal dimensions, restitution and flick
+  limits.
 - Team helpers: `HOME`, `AWAY`, `opposing_team()` and `attack_direction()`
   (`ATTACK_TOWARD_INCREASING_X` / `ATTACK_TOWARD_DECREASING_X`).
+
+Imports: `sim_motion`.
 
 ### `sim_ai_flick.py` (headless)
 
@@ -243,6 +258,15 @@ The attacking AI planner. It decides what to do, but never applies a flick.
   direction of its own; callers judge the result by simulating it. The
   aim offsets default to `SAMPLE_CONTACT_OFFSETS_MM` (up to 14 mm either
   side); `offsets_mm` lets a caller widen them.
+- Strengths and weights: planned flicks allow for how fast a piece sends the ball
+  (`PLANNED_LAUNCH_RATIO`, 1.4251, times `launch_share()`, which adjusts it to the
+  weights in `sim_physics`). `PLANNED_STRENGTH_MARGIN` (2%) makes sure a far-off
+  piece reaches the ball (Q133). Exploratory flicks and the dummy goalkeeper's have
+  fixed strengths, chosen at `REFERENCE_BALL_FRICTION_MM_S2`, `REFERENCE_PIECE_MASS`
+  and `REFERENCE_BALL_MASS`; `same_travel_strength()` adjusts them so the ball runs
+  as far as it did then. Leave the reference values alone when the weights change.
+- `plan_team_shots()`: only the shots from the full candidate list, without the cost
+  of planning everything else.
 - Direction: the planners take `attack_direction`. They plan in the
   increasing-X frame and mirror inputs and outputs for the other team.
 - `estimate_contact_strength()`: strength needed for a piece to reach the ball.
@@ -254,7 +278,8 @@ Imports: `sim_ai_flick`, `sim_physics`.
 What-if simulation of flicks. It never changes the world it is given.
 
 - `simulate_flick()` / `simulate_plan()`: clone the world, apply a flick through
-  the normal flick code, run physics until everything stops, and return a
+  the normal flick code, run physics until everything stops
+  (`run_until_settled()`), and return a
   `FlickOutcome`: whether the flicker touched the ball, whether it hit another
   piece before the ball (a foul, judged from the ordered contact log by
   `sim_fouls.FoulTracker`), whether it was a smashing foul (`smashing`;
@@ -273,6 +298,10 @@ What-if simulation of flicks. It never changes the world it is given.
   goalkeeper (`own_keeper_contact`, property `off_own_keeper`), while
   `NEVER_PLAY_OFF_OWN_KEEPER` is on (Q96, on): a rebound off the own
   keeper becomes an own goal with a small flick error.
+- `pass_was_received()`: whether a teammate's touch counts as a pass, judged by
+  where the ball was at the touch. The turn controller uses it too, so the two
+  always agree. `goal_speed()`: a quick check of whether a flick scores, and how
+  fast the ball crosses the line.
 - Progress (`ball_progress_mm`): the reduction in distance to the
   goal-mouth center, everywhere on the pitch while
   `PROGRESS_TOWARD_GOAL_EVERYWHERE` is on (Q106 A, kept 2026-12-18), so a
@@ -464,11 +493,11 @@ What-if simulation of flicks. It never changes the world it is given.
   side alternate stuck moves.
 - Limits: 12 planner candidates, up to 20 bank passes and 40 sampled
   candidates per decision (plus up to 40 for the long-reach pass, and 48
-  for a last-resort flick), each simulated for at most 600 steps of
-  1/60 s.
+  for a last-resort flick), each simulated for at most
+  `sim_physics.MAX_SETTLE_SECONDS` (10 s).
 
 Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`, `sim_fouls`,
-`sim_physics`.
+`sim_physics`, `sim_variation`.
 
 ### `sim_fouls.py` (headless)
 
@@ -622,7 +651,71 @@ verifier.
   and returns the best that keeps the ball with a next contact, or
   `None`.
 
-Imports: `sim_ai_defence`, `sim_ai_flick`, `sim_ai_verify`, `sim_fouls`,
+Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`, `sim_ai_verify`,
+`sim_fouls`, `sim_physics`.
+
+### `sim_ai_chances.py` (headless)
+
+Creating chances (Q127 to Q129): near goal, the attacker looks for the flick that
+sets up the best next shot. Also keeps goals from trickling in.
+
+- `plan_chance_flick()`: with the ball within `CHANCE_REACH_MM` (480 mm) of the goal
+  line and a chosen flick that does not score, plays each candidate
+  (`_candidates()`), then the defender's reply and the goalkeeper's move
+  (`_play_reply()`), and tries the shot that would follow `CHANCE_SHOT_TRIES` (8)
+  times with real flick error (`next_shot_chance()`, `shot_chance()`,
+  `scoring_share()`). The best `CHANCE_FINALISTS` (3) are tried again with error on
+  the flick itself. It returns the best if its chance is at least `CHANCE_LEAST`
+  (25%) and beats the usual choice.
+- `CREATE_CHANCES` switches it on; `CHANCE_SPOTTING` (0.5) is the skill dial. The
+  random draws are seeded from the board, so matches still repeat exactly.
+- `firmest_goal()` (`FIRM_GOALS`): swaps a flick that would score, other than a
+  planned shot, for the one that sends the ball over the line fastest.
+
+Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`, `sim_ai_verify`,
+`sim_physics`, `sim_variation`.
+
+### `sim_ai_odds.py` (headless)
+
+Playing the odds (Q130): `plan_odds_flick()` tries the chosen flick `ODDS_TRIES` (12)
+times with real flick error (`flick_odds()`). If it works less than `ODDS_HAPPY` (90%)
+of the time, it tries up to `ODDS_ALTERNATIVES` (8) others and returns one that is
+clearly better (`ODDS_GAIN`), with progress counting a little
+(`ODDS_PROGRESS_VALUE`). Scoring shots are left alone. `PLAY_THE_ODDS` switches it on;
+`ODDS_JUDGING` (0.5) is the skill dial.
+
+Imports: `sim_ai_brain`, `sim_ai_chances`, `sim_ai_verify`, `sim_physics`.
+
+### `sim_ai_danger.py` (headless)
+
+Reading the danger (Q131): near its own goal, the defender looks for the block that
+leaves the attack the worst next shot.
+
+- `plan_danger_block()` rates the usual block by `danger()`, how often the attack's
+  next flick would then score with real error. With no danger the usual block stands.
+  Otherwise it rates other legal blocks (`block_candidates()`: across lines to several
+  points in the goal, and across each attacker's way to the ball), tries the best
+  `DANGER_FINALISTS` (3) again with error on the block itself, and returns one that
+  leaves at least `DANGER_GAIN` less danger. The strength limits are unchanged.
+- `READ_DANGER` switches it on; `DANGER_READING` (0.5) is the skill dial. The
+  attacker's own lookahead still expects the usual block.
+
+Imports: `sim_ai_brain`, `sim_ai_chances`, `sim_ai_defence`, `sim_ai_flick`,
+`sim_ai_verify`, `sim_physics`, `sim_variation`.
+
+### `sim_ai_recovery.py` (headless)
+
+Moves that bring a stranded piece back into play.
+
+- `plan_approach_move()` (Q131 to Q133): a stuck team with no block to make brings a
+  piece round to the nearest open spot, one with a clear way to the ball
+  (`_spots_round_the_ball()`, `_open_spots()`), as far as its cap allows. Without it, a
+  ball that neither team can reach could stay put until half time.
+- `plan_get_back()` (Q132, switched off: `GETTING_BACK` = 0.0): brings a passed
+  defender back in front of its goal (`cover_spot()`). It did not lower the number of
+  goals; kept for a later defensive trait.
+
+Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`, `sim_ai_verify`,
 `sim_physics`.
 
 ### `sim_turns.py` (headless)
@@ -635,6 +728,13 @@ defender's response after each flick.
   window, waits out the pause between flicks, asks
   `plan_verified_team_flick` for the next flick (or `plan_team_flick` when
   `verify_flicks=False`) and applies it.
+- Choosing the attacking flick: `_decide_attack()` takes the verifier's flick, then
+  asks `sim_ai_chances` for one that sets up a better shot or, failing that,
+  `sim_ai_odds` for one that works more often. A flick that would score is made a firm
+  one.
+- Choosing the block: `_decide_block()` takes `plan_defender_block()`'s choice, then
+  `plan_danger_block()`'s if it leaves less danger (and `plan_get_back()`'s, which is
+  switched off).
 - Fouls: a `FoulTracker` follows every attacking flick; once play settles a
   foul loses possession (reason `illegal_contact`, `teammate_contact` or
   `smashing`) before the other checks.
@@ -659,14 +759,17 @@ defender's response after each flick.
   attacking flick waits until it stops. The first opposing body the ball
   touches is read from the contact log: if it is the goalkeeper,
   possession is lost with reason `save` and `saves[keeper_id]` counts it
-  (a record only; the keeper never flicks, Q59).
+  (a record only; the keeper never flicks, Q59). When the ball changes
+  hands, the keeper of the team that lost it also slides into place before
+  the new attackers' first flick (`GOALKEEPER_RESETS_ON_TURNOVER`, Q126).
 - Last resort and stuck attacker: when no flick survives and the defence
   is active, `_decide_attack()` (argument `last_resort`) asks
   `plan_last_resort_flick()` for a flick that still touches the ball
   legally (Q65); it is played like any flick and usually loses the ball
   in the normal way (to an opponent, a save or the goal line). Only if
-  none exists does the attacker make a block-flick style move
-  (`plan_stuck_attacker_move()`) and then lose possession (reason
+  none exists does the attacker make a stuck move (`_plan_stuck_move()`: a
+  block from `plan_stuck_attacker_move()`, or else a piece brought round by
+  `plan_approach_move()`) and then lose possession (reason
   `stuck`); with no legal move it loses possession at once. Without
   opponents (or with `defender_responds=False`) there is no last resort
   and a stuck attack still ends with `no_plan`.
@@ -746,9 +849,9 @@ defender's response after each flick.
   last two; `TurnEvent.block` carries the `BlockPlan` for block events,
   and `TurnEvent.error` the flick error when variation is on.
 
-Imports: `sim_ai_brain`, `sim_ai_defence`, `sim_ai_flick`,
-`sim_ai_play_out`, `sim_ai_verify`, `sim_fouls`, `sim_physics`,
-`sim_variation`.
+Imports: `sim_ai_brain`, `sim_ai_chances`, `sim_ai_danger`, `sim_ai_defence`,
+`sim_ai_flick`, `sim_ai_odds`, `sim_ai_play_out`, `sim_ai_recovery`,
+`sim_ai_verify`, `sim_fouls`, `sim_physics`, `sim_variation`.
 
 ### `sim_variation.py` (headless)
 
@@ -1046,32 +1149,38 @@ These draw only. They hold no match rules or state.
 | File | Purpose |
 |---|---|
 | `demo_ai_flick.py` | Interactive AI tester with three menu modes. Every mode has a MENU button at the top left (ESC also returns to the menu). **SANDBOX** flicks a piece with a chosen strength; its top frame has MENU, "Distance to" and the status message. **MOVEMENT** (formerly training) has a BALL switch: without the ball it navigates a piece to a target around rectangles and moving dummies; with the ball it plays an attack toward the right-hand goal through `TurnController`. The lower frame shows MAX TOUCHES with "-" and "+" steppers without the ball, and only the active figure's touch count (FIGURE n/3) with the ball on, in MOVEMENT and ATTACK VS DEFENCE. **ATTACK VS DEFENCE** plays the three attackers and the ball against two defenders, D1 and D2, in away colours (starting on the 2-2 defensive line, draggable), who block-flick after each attacking flick; it has only the MENU, START and RESET buttons. Below them, `DefenceCounters` tallies (goals, blocked, missed, fouls, stuck, other; block-flicks, closing in, no move, illegal), counted only from `TurnController` events, kept across STARTs and cleared on RESET; the hint shows the response window while it is open; and the piece that block-flicked has a white ring until the next attacking flick (a stuck attacker's moving piece too). The scenario editor and drawing live here; game logic does not. Simulated time per frame is capped at `MAX_FRAME_SECONDS` (1/30 s), so a slow AI decision pauses the picture instead of making pieces jump. |
-| `demo_match.py` | Match view (step 5.3): watch two equal AI players play a `sim_match.Match`. A setup screen chooses the formation for both teams (`FORMATION_CHOICES`: LINE DEFENCE, the default, or 2-2; `formation_for()`), the half length (1, 2, 5 or 15 minutes, default 2; Q53) and starts a demo match (no coin toss: home kicks off attacking left to right, Q48). The match screen draws the pitch, the pieces as two-colour discs in the team colours with a yellow ring on the piece to play, the goalkeepers as rectangles in the same colours with a 2.5 mm border (`_draw_goalkeeper`), each team's dummy goalkeeper (a disc in its team colours with a thin ring) resting in the frame beside its own goal (`dummy_rest_position()`: 30 mm behind the goal line and 85 mm from the goal centre, home toward +Y and away toward -Y) and sliding to its spot in the net and back when it plays the ball out (`dummy_view_positions()`), the ball, after a goal the GOAL! banner (Q93 B; `_draw_goal_banner`: a translucent dark-green band across the middle of the pitch, a quarter of its height, with yellow edges, a yellow "GOAL!" in Barlow Black and the scorer and score below, `goal_banner_text()`, "(OWN GOAL)" added for an own goal; its opacity is `goal_banner_alpha`, so it also shows in replays), the timer counting up through the match (`Match.match_clock_seconds`, Q51), the score bug with its touch indicator (Q89; `touch_indicator()` gives the team in possession and the touches its ringed piece has left from `controller.attacking_team`, `touch_counts` and `active_piece_id`, or `None` at half time and full time; replay frames carry the same fields), the period (1ST HALF, HALF TIME, 2ND HALF, FULL TIME), MENU, PAUSE / RESUME and RESTART buttons, and a message line (`event_message`: kick-offs, goals, time up, half time, full time, possession changes including saves, fouls, and the goalkeeper playing the ball out, `PLAY_OUT_MESSAGE`). At half time the match holds with a HALF TIME panel over the pitch (`half_time_rects`: the score and CONTINUE; SPACE or ENTER also continue; PAUSE does nothing then). At full time a FULL TIME panel in the same style (`full_time_rects`: the score, REMATCH and MENU side by side) offers a rematch with the same settings (also ENTER) or a return to setup; both panels are drawn by `_draw_break_panel` (`_panel_rect`, `_panel_buttons`, `PANEL_BUTTON_LABELS`), and `draw_match` returns their buttons (`continue`, or `rematch` and `full_time_menu`). In the second half the picture is turned half a turn (`view_position` reverses X and Y), so the teams swap sides on screen. The clock follows real time (`wall_seconds`). `_new_match` turns on the half-time break and background planning, so the picture keeps going while the AI decides (step 5.4); `main()` shortens Python's thread switch interval to `THREAD_SWITCH_INTERVAL_SECONDS` (1 ms, restored on exit) so drawing gets its turn sooner, and closes the match on MENU, ESC, START, RESTART and quit. Every new match (START, RESTART, REMATCH) gets a new seed from `new_match_seed()` (1 to `MAX_MATCH_SEED`, 99 999, from the operating system's random source; `_new_match(..., seed=None)`), which seeds the flick variation (on, the match default, Q63); `seed_label()` ("Seed 48213") is drawn at the right of the lower frame and the message line ends before it. With the real-time clock the same seed gives the same flicks but not exactly the same match. The simulated step per frame is still capped at `MAX_FRAME_SECONDS` (1/30 s). SPACE pauses; ESC returns to setup and quits from there. **Replay viewer (Q79):** the setup screen also has a REPLAY SEED box (digits typed anywhere on the setup screen go into it, BACKSPACE removes one, DELETE clears it; `seed_text_after_key()`, `MAX_SEED_DIGITS` 6) and a REPLAY button (dimmed while the box is empty; ENTER also starts it), drawn by `_draw_replay_row`; it replays that seed's harness match with the formation and half length chosen above (`new_replay()`, which starts a `sim_replay.MatchRecording` on its thread). `python demo_match.py --replay SEED [--half-minutes 2] [--formation line\|2-2]` opens straight on it (`parse_arguments()`, `main(argv)`). **UNSEEDED** (a button to the right of REPLAY, or `--unseeded`, with `--exact` kept as an alias; Q93) replays the exact match instead: `exact_settings()` turns off the flick error and the coin toss (home kicks off attacking left to right), so every seed plays the same match and there is one exact match per formation and half length; `new_replay(..., exact=True)` uses `EXACT_SEED` (0), `is_exact()` tells such settings apart, and the side text reads "Unseeded match, no randomness". The replay screen draws each `ReplayFrame` with `draw_match(..., buttons=, side_text=)` (`match_button_rects(field, keys)`): MENU, PAUSE, NEXT FLICK, NEXT EVENT, SPEED (0.5X, 1X, 2X, 4X, wrapping round) and FROM START (`REPLAY_BUTTONS`, `replay_button_labels()`), the message for the frame shown (`replay_message()`, with "(recording...)" while playback has caught up with the recording) and "Replay seed N" at the right (`replay_side_text()`, with "(recording)" until full time). `ReplayPlayer` holds the playhead (frame and playback time), pause and speed; NEXT FLICK plays on and pauses one frame before the next attacking flick; NEXT EVENT jumps to just before the flick that leads to the next key event (only flicks after the previous key event count, so a second press moves on) and plays from there, waiting for the recording if the event is not recorded yet; FROM START (and the full-time panel's REMATCH, or ENTER) plays again from frame 0. Keys (`REPLAY_KEYS`, `replay_key()`): SPACE, RIGHT, N, UP or + faster, DOWN or - slower, R or HOME; clicks: `replay_click()`; ESC or MENU returns to setup (the recording is stopped) with the seed still in the box. The setup layout is centred to fit 640 x 480 (`SETUP_CONTENT_HEIGHT`, `SETUP_TITLE_OFFSET`). Draws only; all rules stay in `sim_match.py`. |
+| `demo_match.py` | Match view (step 5.3): watch two equal AI players play a `sim_match.Match`. A setup screen chooses the formation for both teams (`FORMATION_CHOICES`: LINE DEFENCE, the default, or 2-2; `formation_for()`), the half length (1, 2, 5 or 15 minutes, default 2; Q53) and starts a demo match (no coin toss: home kicks off attacking left to right, Q48). The match screen draws the pitch, the pieces as two-colour discs in the team colours with a yellow ring on the piece to play, the goalkeepers as rectangles in the same colours with a 2.5 mm border (`_draw_goalkeeper`), each team's dummy goalkeeper (a disc in its team colours with a thin ring) resting in the frame beside its own goal (`dummy_rest_position()`: 30 mm behind the goal line and 85 mm from the goal centre, home toward +Y and away toward -Y) and sliding to its spot in the net and back when it plays the ball out (`dummy_view_positions()`), the goalposts, to scale at the front corners of each goal (`_draw_goalposts`, `goalpost_circles()`), the ball, after a goal the GOAL! banner (Q93 B; `_draw_goal_banner`: a translucent dark-green band across the middle of the pitch, a quarter of its height, with yellow edges, a yellow "GOAL!" in Barlow Black and the scorer and score below, `goal_banner_text()`, "(OWN GOAL)" added for an own goal; its opacity is `goal_banner_alpha`, so it also shows in replays), the timer counting up through the match (`Match.match_clock_seconds`, Q51), the score bug with its touch indicator (Q89; `touch_indicator()` gives the team in possession and the touches its ringed piece has left from `controller.attacking_team`, `touch_counts` and `active_piece_id`, or `None` at half time and full time; replay frames carry the same fields), the period (1ST HALF, HALF TIME, 2ND HALF, FULL TIME), MENU, PAUSE / RESUME and RESTART buttons, and a message line (`event_message`: kick-offs, goals, time up, half time, full time, possession changes including saves, fouls, and the goalkeeper playing the ball out, `PLAY_OUT_MESSAGE`). At half time the match holds with a HALF TIME panel over the pitch (`half_time_rects`: the score and CONTINUE; SPACE or ENTER also continue; PAUSE does nothing then). At full time a FULL TIME panel in the same style (`full_time_rects`: the score, REMATCH and MENU side by side) offers a rematch with the same settings (also ENTER) or a return to setup; both panels are drawn by `_draw_break_panel` (`_panel_rect`, `_panel_buttons`, `PANEL_BUTTON_LABELS`), and `draw_match` returns their buttons (`continue`, or `rematch` and `full_time_menu`). In the second half the picture is turned half a turn (`view_position` reverses X and Y), so the teams swap sides on screen. The clock follows real time (`wall_seconds`). `_new_match` turns on the half-time break and background planning, so the picture keeps going while the AI decides (step 5.4); `main()` shortens Python's thread switch interval to `THREAD_SWITCH_INTERVAL_SECONDS` (1 ms, restored on exit) so drawing gets its turn sooner, and closes the match on MENU, ESC, START, RESTART and quit. Every new match (START, RESTART, REMATCH) gets a new seed from `new_match_seed()` (1 to `MAX_MATCH_SEED`, 99 999, from the operating system's random source; `_new_match(..., seed=None)`), which seeds the flick variation (on, the match default, Q63); `seed_label()` ("Seed 48213") is drawn at the right of the lower frame and the message line ends before it. With the real-time clock the same seed gives the same flicks but not exactly the same match. The simulated step per frame is still capped at `MAX_FRAME_SECONDS` (1/30 s). SPACE pauses; ESC returns to setup and quits from there. **Replay viewer (Q79):** the setup screen also has a REPLAY SEED box (digits typed anywhere on the setup screen go into it, BACKSPACE removes one, DELETE clears it; `seed_text_after_key()`, `MAX_SEED_DIGITS` 6) and a REPLAY button (dimmed while the box is empty; ENTER also starts it), drawn by `_draw_replay_row`; it replays that seed's harness match with the formation and half length chosen above (`new_replay()`, which starts a `sim_replay.MatchRecording` on its thread). `python demo_match.py --replay SEED [--half-minutes 2] [--formation line\|2-2]` opens straight on it (`parse_arguments()`, `main(argv)`). **UNSEEDED** (a button to the right of REPLAY, or `--unseeded`, with `--exact` kept as an alias; Q93) replays the exact match instead: `exact_settings()` turns off the flick error and the coin toss (home kicks off attacking left to right), so every seed plays the same match and there is one exact match per formation and half length; `new_replay(..., exact=True)` uses `EXACT_SEED` (0), `is_exact()` tells such settings apart, and the side text reads "Unseeded match, no randomness". The replay screen draws each `ReplayFrame` with `draw_match(..., buttons=, side_text=)` (`match_button_rects(field, keys)`): MENU, PAUSE, NEXT FLICK, NEXT EVENT, SPEED (0.5X, 1X, 2X, 4X, wrapping round) and FROM START (`REPLAY_BUTTONS`, `replay_button_labels()`), the message for the frame shown (`replay_message()`, with "(recording...)" while playback has caught up with the recording) and "Replay seed N" at the right (`replay_side_text()`, with "(recording)" until full time). `ReplayPlayer` holds the playhead (frame and playback time), pause and speed; NEXT FLICK plays on and pauses one frame before the next attacking flick; NEXT EVENT jumps to just before the flick that leads to the next key event (only flicks after the previous key event count, so a second press moves on) and plays from there, waiting for the recording if the event is not recorded yet; FROM START (and the full-time panel's REMATCH, or ENTER) plays again from frame 0. Keys (`REPLAY_KEYS`, `replay_key()`): SPACE, RIGHT, N, UP or + faster, DOWN or - slower, R or HOME; clicks: `replay_click()`; ESC or MENU returns to setup (the recording is stopped) with the seed still in the box. The setup layout is centred to fit 640 x 480 (`SETUP_CONTENT_HEIGHT`, `SETUP_TITLE_OFFSET`). Draws only; all rules stay in `sim_match.py`. Two trial options, named in the window title: `--ball MM_S2` (`use_ball_friction()`: how quickly the ball slows) and `--skill weak`, `average` or `expert` (`use_skill()`, `SKILL_LEVELS`: the three thinking skills, for both teams). |
 | `demo_physics.py` | Untimed physics sandbox with an 11-a-side layout, score bug and a start menu. |
 | `demo_pitch.py` | Previews the empty pitch and the match-setup piece rendering. |
 | `demo_scorebug.py` | Standalone preview of the score bug and timer, with the touch indicator (home in possession, two touches left). |
 
 ## Tests
 
-Run all tests with `python -m unittest discover -p "test_*.py"`.
+Run all tests with `python -m unittest discover -p "test_*.py"`, or in four parallel
+parts with `bash prototype/run_suite.sh .` (about 30 seconds on LAPTOP).
 
 | File | Covers |
 |---|---|
-| `test_sim_physics.py` | Boundaries, goals, possession transfers, net damping, collisions, flick strength, piece-contact record and world cloning, plus the fast collision checks (overlap test against a plain distance test, a diagonal near miss, resting overlapping pieces still separated, resting bodies unchanged, and the collision response compared exactly with the original formula on random pairs), the snapshot and restore, and the ordered contact log (order across sub-steps, the defending-touch tie-break, clearing each step, cloning), and a scored ball that comes back out of the net and in again counting once; and the quick pair test (candidate 5, `FastPairLoopTests`: 25 crowded boards with both goalkeepers, a sliding keeper and moving pieces, every position, velocity and contact equal, frame by frame, to `_ReferenceStepWorld`, a copy of the old sub-step loop). |
+| `test_sim_motion.py` | The physics engine: the distance and time formulas (a goalkeeper and grazing contacts included), what one contact does (the ball leaving along the line between the centres, a ball pinned against a wall coming to rest), the goal mouth, the round goalposts (in off a post, out off a post, a ball placed on or squeezed against one), a goalkeeper sliding while everything moves, and crowded boards: the frame length never changes the result, nothing overlaps, escapes or gains energy, and a clone plays out identically. |
+| `test_sim_physics.py` | Boundaries, goals, possession transfers, net damping, collisions, flick strength, how far a firm flick sends the ball, the ball nudging a resting piece, the piece-contact record and world cloning; overlapping, touching and just-missing bodies; the snapshot and restore; the ordered contact log (order, the defending-touch tie-break, clearing each step, cloning); a scored ball that comes back out of the net and in again counting once; and the goal line holding a ball outside the mouth (Q103). |
 | `test_sim_fouls.py` | Illegal contact, teammate contact, the ball first, a defender and the ball at the same moment, smashing and its exemptions (planned shot, goal), one displaced defender, nudges under 5 mm, defenders outside their half, and an away attack. |
 | `test_sim_ai_flick.py` | Aiming and strength limits, plus the training UI's coordinate panel and rulers. |
 | `test_sim_ai_brain.py` | Waypoints, contact planning, passes, setup passes, touch limits, attack direction, candidate ordering, shot aim points across the goal mouth, advance distances and the 100 mm limit, the block-flick cap, progress steps, bank-pass geometry (restitution, goal-area span, no own goal line, mirroring), no banked shots, long passes into space (Q95 D, `LongPassTests`: stopping short of the teammate, weakest first, only a piece on its last touch, the same at both ends), sampled flicks, and pieces as circles (millimetre clearance, exact path check, a piece beside the start, which pieces become circles, a blocked shot aim, mirroring), and the route search (candidate 5, `FindPathSpeedTests`: random boards and walled-in targets give the same paths as a copy of the old search). |
 | `test_sim_variation.py` | Seeded flick variation (step 5.6): the default figures, bad settings refused (a negative close range included), the close-range aim factor (Q88 C: scaled within 100 mm, full beyond, off at 0; the controller scaling an attacking flick's aim but not its strength), errors within the limits and bell-shaped, the same seed giving the same errors, zero limits giving no error; the aim turned about the piece in millimetres and the strength scaled and capped; the controller (zero variation matching exact flicks, a seed replaying an attack, events carrying the error, varied block-flicks within their cap (the cap plus the shot-line bonus for a shot-line move near goal), a weakened kick-off falling short); the match (on by default, a seed replaying the match, another seed or none differing); and the harness (off by default, seeded with the option). |
 | `test_sim_ai_verify.py` | Simulated outcomes, foul-before-ball detection, smashing, verified selection, the sampled fallback, the next-contact check, step-back, repeat and dead-end ranking, the shot check, the lone forward reaching the shooting area, an angled shot beating a piece on the centre line, progress measurement inside and outside the shooting area, the balanced ranking (longer safe advance first, possession safety before progress, the 100 mm limit) the exposure check with a static opposing piece, bank passes (a blocked lane kept by a setup or bank pass, bank passes reaching the receiver, not used when the lane is open, always tried with the trigger off), long passes on a last touch (Q95 D, `LongPassVerifyTests`: a forward or backward aimed pass replacing a hoof, a controlled exploratory flick kept with no pass tried, the hoof kept with the setting off, none at a kick-off, on for equal players), the planner no longer proposing flicks into an opposing piece it can see, and the defender lookahead (final-touch flag, a final touch cut off by the defender's reply, both settings off and no defenders, ranking as a dead end, the check budget), and the single-route check (Q69: the flag set only when one piece can reach the ball, the chooser checking such a flick only with the setting on, the flicker with touches left counting as a route); and the kick-off (the whole ball past the halfway line for each direction, only the taker flicking although a teammate is closer, an away kick-off toward decreasing X); and the last-resort flick (Q65: the deadlocked ball from a seed 10 match, where neither team can keep the ball but each can still play it; a ball pinned beside the keeper on the goal line, and one wedged between the keeper's back face and the goal line that only a near-grazing contact reaches (seed 5); spent pieces and the kick-off taker limiting the choice; an own goal flagged and never a legal touch; a shot ranked first past a keeper that may save it); and own goals (the seed 15 match board, ball 6.6 mm from the team's own goal line, where no chosen flick may be a simulated own goal); and the own keeper (Q96: the seed 6 board with the 2-2, where a flick rebounding off home's own keeper is refused, the chooser plays a short nudge instead, and the rebound comes back with the setting off); and the support preference (Q71: routes counted after the flick, a supported advance beating a longer lone one with the setting on, progress deciding with it off, a goal counting as supported); the one-two lookahead (Q98, `OneTwoTests`: a shorter advance with a good follow-up beating a longer one, the best kept when none has one, never preferred over a safer flick, a goal used unchecked, at most three checks, a follow-up needing a different piece on a real board, more simulations when on, off by default); and strong shots (Q97, `StrongShotTests`: stronger versions added and tried first, capped at full strength, no change without shots, a harder scoring shot chosen on a real board, on for equal players); and a remembered candidate board (candidate 5) answering the defender check exactly as a fresh simulation does, a second check simulating again. Q106: progress toward the goal-mouth centre outside the shooting area (an inward flick beats one up the wing) and a long advance ranking below a controlled one (passes exempt). Q109: the slow-siege floor (no progress nearer than 150 mm, both directions; on for equal players), the open-goal angle (an empty goal fully open, the keeper and a blocker cutting it, mirrored for away, nothing within 60 mm of the goal line, less from wide) and more open goal ranking before progress. Q107/Q108 chance-based shooting (`ChanceShotTests`: the estimate repeats and leaves the board alone, a chance of a half or more shot where today it is not, a safe move on touch 1 kept over a 25-50% shot, the last touch taking it, no estimate outside the shooting area, off by default). |
 | `test_sim_ai_defence.py` | Route order (far from and near goal, the home goal for a home defender), the blocking test, lanes for a stuck attacker, a legal block within the cap that ends across its route, planning leaving the world unchanged, the closest piece moving, a blocking piece staying put, no block when out of reach, never using a route through an attacker, an illegal simulated block, the closing move (legal, within the cap, at least 10 mm nearer; aimed at the shot line even when pass lanes come first; none when every route is already blocked), near goal closing in on the shot line before a pass-lane block (and the old order with the setting off), a reachable shot line still blocked, the shot-line cap bonus turning a closing move into a block above the usual cap, pass lanes to pieces beyond 700 mm left out, a lane guard leaving its lane to block the shot line (and the old behaviour with the Q90 settings off), seed 15's 01:10 board where a piece beside its keeper no longer counts as blocking the shot line and steps up outside the goal area (Q92 A, and the old pass-lane move with it off), the goal-area limit lifted for a ball inside it when that setting is on, the stuck attacker's move, and its never closing in. |
+| `test_sim_ai_chances.py` | Creating chances: on two boards from real matches the flick it finds really leads to a better shot (measured again with fresh errors), the same board always gives the same choice, no change when it is off, far out or already scoring, how often a player looks, and the match decision using it; the firmest goal; and `plan_team_shots()` giving the full planner's shots. |
+| `test_sim_ai_odds.py` | Playing the odds: a flick that seldom works replaced, the same board giving the same choice, no change when it is off, good enough or a shot, and the match decision using it. |
+| `test_sim_ai_danger.py` | Reading the danger: a shot stopped that the usual block leaves on, blocks within the strength cap, the board unchanged, the usual block kept when off, unseen or harmless, the match decision using it; and `goal_speed()` agreeing with the full simulation. |
+| `test_sim_ai_recovery.py` | The stuck team's move round to the ball (legal, within its cap, and two real jams ending within a few turns), and getting back, which is switched off. |
 | `test_sim_turns.py` | Controller outcomes, hand-over, direction, the three-touch limit, decision statistics, the recorded ball stops, fouls in play (illegal contact, teammate contact, smashing, a planned shot exempt), the defender's block-flick, an illegal block undone with touch counts reset, no legal block, the response window and moving blocker reported to views, the response switched off, and the stuck attacker with and without a move; the last-resort flick played instead of the stuck move when no flick keeps the ball, and none without a responding defence (`no_plan`); the kick-off (the taker plays the first flick once, a kick-off left in the own half losing possession with reason `kick_off`, no kick-off after an ordinary reset); and background planning (`BackgroundPlanningTests`, with a `ManualExecutor` that runs jobs only when told: the same events, board and decision counts as planning in step, including both kinds of stuck attacker; the board waiting while a plan is made; a plan dropped by a reset, and one finishing after it, never used; a real worker thread then `close()`; planning in step by default). |
 | `test_demo_ai_flick.py` | The ATTACK VS DEFENCE tallies: each attack outcome and possession-loss reason in its own tally, the defender's responses (closing moves counted apart from block-flicks), and events that change nothing; and the control layout: the touch steppers only without the ball, and SANDBOX's MENU button to the left of "Distance to". |
-| `test_sim_match.py` | Even line spacing, formation spots and explicit `Y` values, the line defence (one line at the shooting line, even spread, ten pieces, a legal kick-off at 300 mm and a kick-off flick from it), the kick-off spot leaving the shooting area, the away mirror, a legal kick-off for either team and each kind of violation, the coin toss (repeatable, both outcomes, used by the match, off in the demo match), the first kick-off event, a goal followed by the conceding team's kick-off (seed 25, a goal at about 18 s; the goal reset and banner tests use it too), half time (ends and kicker change), full time, the goal reset (`GoalResetTests`: with the slide on, pieces halfway to their spots at half the pause and exactly on them at the kick-off; by default the board left as it stopped for the 5-second pause; time up during the slide), the headless clock allowances and the wall clock, time up (no step past the half, play running out with the clock held, a ball going in afterwards not counting, a dummy flick caught by time up dropped with the dummy sliding back before half time; `TimeUpPlayOutTests`), the hand-over when the controller stops, seeded matches repeating, the match timer counting up through both halves, the half-time break (held with clock and board unchanged until `start_second_half()`, refused when not at half time; no break by default), background planning passed to the controller and `close()` repeatable, and bad settings refused; and the kick-off routine (the line defence's taker and line of three, the 2 mm gap, the 2-2 forward moved back out of the circle, the away kick-off mirrored, legal kick-offs in both formations and a second kicker in the circle reported, the first flick by the taker ending wholly in the opponent's half), and the GOAL! banner's timing (off before the goal, fading in, full until the last second of the goal pause, fading out, off at the kick-off). |
-| `test_demo_match.py` | The match view's helpers: drawing each end (as is, and turned half a turn), the message line (kick-offs, goals with the score and own goals, time up, half time, full time, possession changes, fouls, illegal blocks, hand-overs, routine events kept quiet), the period label (with HALF TIME), the half-time panel and CONTINUE inside the pitch, the full-time panel with REMATCH and MENU side by side inside it, each panel's buttons drawn only at its break, the match seed (new seeds in range and varying, a given seed used and shown), the demo match's half-time break and background planning, the formation choices (line defence first and default, 2-2, an unknown key refused), the button layout on the setup (formation row, half-length row, START, the replay row) and match screens, the seed box (digits, BACKSPACE, DELETE, other keys ignored, at most six digits), and the replay viewer on a recorded match (seed 4, 20-second halves): playback at each speed, the speed wrapping round, pause holding the frame, NEXT FLICK stopping one frame before each flick, NEXT EVENT jumping before the play that leads to the event and a second press moving on, FROM START, the message for the frame shown, keys and buttons, drawing with the replay buttons and the full-time panel, waiting at the end of a recording still being made and making the jump once the event is recorded, the `--replay` and `--exact` (and `--unseeded`) command line, the unseeded match (its settings, seeds 0 and 5 giving byte-identical frames with home kicking off, `new_replay` ignoring the seed and labelling it), the UNSEEDED button to the right of REPLAY, the touch indicator from replay frames (3 touches left for the kick-off taker, 2 after its flick, none at full time), and the GOAL! banner in replay frames (none at the kick-off, "AWAY  0 - 1" after away's goal, drawn at 640 x 480). The failed kick-off message is among the possession changes. |
+| `test_sim_match.py` | Even line spacing, formation spots and explicit `Y` values, the line defence (one line at the shooting line, even spread, ten pieces, a legal kick-off at 300 mm and a kick-off flick from it), the kick-off spot leaving the shooting area, the away mirror, a legal kick-off for either team and each kind of violation, the coin toss (repeatable, both outcomes, used by the match, off in the demo match), the first kick-off event, a goal followed by the conceding team's kick-off (`EARLY_GOAL_SEED`, which the goal reset and banner tests use too), half time (ends and kicker change), full time, the goal reset (`GoalResetTests`: with the slide on, pieces halfway to their spots at half the pause and exactly on them at the kick-off; by default the board left as it stopped for the 5-second pause; time up during the slide), the headless clock allowances and the wall clock, time up (no step past the half, play running out with the clock held, a ball going in afterwards not counting, a dummy flick caught by time up dropped with the dummy sliding back before half time; `TimeUpPlayOutTests`), the hand-over when the controller stops, seeded matches repeating, the match timer counting up through both halves, the half-time break (held with clock and board unchanged until `start_second_half()`, refused when not at half time; no break by default), background planning passed to the controller and `close()` repeatable, and bad settings refused; and the kick-off routine (the line defence's taker and line of three, the 2 mm gap, the 2-2 forward moved back out of the circle, the away kick-off mirrored, legal kick-offs in both formations and a second kicker in the circle reported, the first flick by the taker ending wholly in the opponent's half), and the GOAL! banner's timing (off before the goal, fading in, full until the last second of the goal pause, fading out, off at the kick-off). |
+| `test_demo_match.py` | The match view's helpers: drawing each end (as is, and turned half a turn), the message line (kick-offs, goals with the score and own goals, time up, half time, full time, possession changes, fouls, illegal blocks, hand-overs, routine events kept quiet), the period label (with HALF TIME), the half-time panel and CONTINUE inside the pitch, the full-time panel with REMATCH and MENU side by side inside it, each panel's buttons drawn only at its break, the match seed (new seeds in range and varying, a given seed used and shown), the demo match's half-time break and background planning, the formation choices (line defence first and default, 2-2, an unknown key refused), the button layout on the setup (formation row, half-length row, START, the replay row) and match screens, the seed box (digits, BACKSPACE, DELETE, other keys ignored, at most six digits), and the replay viewer on a recorded match (seed 42, 20-second halves): playback at each speed, the speed wrapping round, pause holding the frame, NEXT FLICK stopping one frame before each flick, NEXT EVENT jumping before the play that leads to the event and a second press moving on, FROM START, the message for the frame shown, keys and buttons, drawing with the replay buttons and the full-time panel, waiting at the end of a recording still being made and making the jump once the event is recorded, the `--replay` and `--exact` (and `--unseeded`) command line, the unseeded match (its settings, seeds 0 and 5 giving byte-identical frames with home kicking off, `new_replay` ignoring the seed and labelling it), the UNSEEDED button to the right of REPLAY, the touch indicator from replay frames (3 touches left for the kick-off taker, 2 after its flick, none at full time), and the GOAL! banner in replay frames (none at the kick-off, "AWAY  0 - 1" after away's goal, drawn at 640 x 480). The failed kick-off message is among the possession changes. |
 | `test_sim_scorebug.py` | The score bug's touch indicator (Q89): the pips counting down from three, clamped, an unknown side refused; without `possession` the score bug drawn byte for byte as before; the tab hanging under the score row; the triangle and lit pips at the home end on the left and mirrored for away. |
-| `test_sim_replay.py` | The replay recording (Q79), on seed 4 with 20-second halves: its events match `run_match` line for line with the same score and goals; frame 0 is the kick-off board (ball on the centre spot, eight pieces and two keepers, no dummies); playback time always grows and finds its frames; a frame is a copy; an unrecorded frame raises; the next-flick, next-key-event and last-flick lookups agree with the events; the goal and full time are key events and flicks are not; and a background recording stopped part way keeps its frames. |
+| `test_sim_replay.py` | The replay recording (Q79), on seed 6 with 20-second halves: its events match `run_match` line for line with the same score and goals; frame 0 is the kick-off board (ball on the centre spot, eight pieces and two keepers, no dummies); playback time always grows and finds its frames; a frame is a copy; an unrecorded frame raises; the next-flick, next-key-event and last-flick lookups agree with the events; the goal and full time are key events and flicks are not; and a background recording stopped part way keeps its frames. |
 | `test_sim_match_harness.py` | The match harness (step 5.6 part 2): the nearest-rank percentile, the clock counting up through both halves, the seed list, runs refused without seeds or jobs; a short seeded match repeating, its counts agreeing with the match and controller (goals and attack ends, saves, responses, decisions and goalkeeper play-outs), goals scaled to 30 minutes, event lines only when asked; two processes giving the same results; the report; and the command line with `--seeds` and `--events`. |
-| `test_sim_goalkeeper.py` | The goalkeeper (step 5.5): the body (21 × 8 mm, 22 mm out, immovable), overlap by the rectangle rather than a circle, a straight rebound off the face and a diagonal one off a corner, the contact logged as a ball contact, a field piece stopped by it; where it goes (the middle when the ball is far, the angle bisector of the posts, central straight on, the near post covered close in, stopping at the posts) and its slide (sideways to the target, stopping short of a piece, no move without a keeper or when in place); the controller (the slide after the response with the next flick waiting, a ball into the keeper ruled a save and counted); the planner (the keeper as a rectangle obstacle, the segment-to-box distance, a keeper blocking the next contact, an attack scoring round it); the match (keepers placed and reset at each kick-off), the harness option and the save message. |
+| `test_sim_goalkeeper.py` | The goalkeeper (step 5.5): the body (21 × 8 mm, 22 mm out, immovable), overlap by the rectangle rather than a circle, a straight rebound off the face and a diagonal one off a corner, the contact logged as a ball contact, a field piece stopped by it; where it goes (the middle when the ball is far, the angle bisector of the posts, central straight on, the near post covered close in, stopping at the posts) and its slide (sideways to the target, stopping short of a piece, no move without a keeper or when in place); its reaction to a shot (the wait, then the slide at its speed, never past the post, short of a piece in its way, stopping when the ball is deflected, still for a ball that is not a shot, and the AI planning with the same goalkeeper); the controller (the slide after the response with the next flick waiting, a ball into the keeper ruled a save and counted, back in place when the ball changes hands); the planner (the keeper as a rectangle obstacle, the segment-to-box distance, a keeper blocking the next contact, an attack scoring round it); the match (keepers placed and reset at each kick-off), the harness option and the save message. |
 | `test_sim_ai_play_out.py` | The goalkeeper play-out (Q73, Q75, Q76): the knock (the keeper sliding to its stop and never pushed, the ball taking its speed, refused for a body that is not a goalkeeper), the dummy (staying in its own net, kept out of the other net, removed again), the goal area (its bounds; not due while the ball moves or outside it), the planner (the seed 15 deadlock played out by the dummy with no own goal, dummy spots inside the net, a ball level with the keeper knocked with the knock switched on and played out by the dummy with it off (Q104), an own-goal knock refused, the dummy tried when every knock loses the ball, the world left unchanged), the ball behind the keeper (`BehindKeeperTests`: the zone, a fallback flick giving way to the dummy, a planned flick still first, a spot in the frame beside the net, the dummy held behind the line within the goal area), the controller (a legal flick preferred with the behind-keeper setting off, a dummy flick and a knock in play), and the match view (the dummy's resting spot in the frame, its view positions and the message). |
 | `test_sim_scenarios.py` | Seed reproducibility, home and away symmetry over a short horizon, blocker placement (unchanged pieces and ball, clear of the ball, mirrored for the away team), defender placement (formation spots, unchanged pieces and ball, mirrored, the count limit), the defender report, and report content. |
 
@@ -1096,6 +1205,9 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
    dead end remains. If the chosen flick is then an exploratory one that
    sends the ball over 200 mm, an aimed long pass from
    `long_pass_candidates()` replaces it when one is usable (Q95 D).
+   Half the time for average players, `sim_ai_chances` then looks for a flick
+   that sets up a better shot or, failing that, `sim_ai_odds` for one that works
+   more often with real error. A flick that would score is swapped for the firmest one.
    If nothing survives at all and the defending team is on the pitch,
    `plan_last_resort_flick()` looks for a flick that still touches the
    ball legally (a shot first), which loses the ball in the normal way
@@ -1104,18 +1216,20 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
    team's own goal area: a dummy goalkeeper flick (the keeper's knock is
    off since Q104), the team
    keeping the ball if it can), and only then make the stuck attacker's
-   move, after which possession changes.
+   move (a block, or a piece brought round to reach the ball), after which
+   possession changes.
 5. The controller applies the chosen plan to the real world with
    `flick_toward_target()`, which calls `PhysicsWorld.flick()`, and starts a
    `FoulTracker`. With flick variation on (the match), the target and
    strength first get the flick's seeded error
    (`sim_variation.apply_flick_error()`).
-6. Physics runs. The controller reads `last_ball_contacts`, the contact log,
+6. Physics runs, and the defending goalkeeper slides toward a shot. The controller reads `last_ball_contacts`, the contact log,
    `last_goal` and `possession` to detect a pass, a foul, a goal or a lost
    ball, and updates touch counts.
 7. If the attack goes on and the defending team has field pieces, the
    response window follows: `plan_defender_block()` chooses a block-flick
-   (or a closing move when no route can be reached), the controller
+   (or a closing move when no route can be reached), which `sim_ai_danger` may
+   swap near goal for one that leaves less danger, the controller
    applies it, lets it settle and keeps or undoes it. Then the defending
    goalkeeper slides to its position (`plan_goalkeeper_move()`) before
    the next attacking flick.
@@ -1134,21 +1248,49 @@ Run all tests with `python -m unittest discover -p "test_*.py"`.
    counts their events, and `sim_replay` records one of them frame by
    frame for the match view's replay viewer.
 
-## Planned modules
+## Check scripts
 
-The rest of step 5, in this order (see `AI_NOTES.md`):
+In [prototype/](prototype/), each with its usage at the top. They are not part of the
+simulator.
 
-- Tuning (5.6): seeded flick variation, the last-resort flick and the
-  match harness (`sim_match_harness.py`) are built; next tuning for
-  realistic play, with about 2 to 8 goals per match as a guide (not a
-  requirement), at 5-a-side (11-a-side later, Q74).
+| Script | What it does |
+|---|---|
+| `run_suite.sh` | Runs a whole test suite in four parallel parts |
+| `seed_catalogue.py` | Lists what happens in each seed, for `AI_SEEDS.md` |
+| `compare_ball.py` | Plays many short matches with a setting changed, and shows the totals side by side |
+| `full_matches.py` | Plays full 30-minute matches. Confirm changes to play here, because short matches understate scoring |
+| `compare_versions.py` | Plays full matches in this version and the archived one, measured the same way |
+| `goal_speeds.py` | How fast the ball crosses the line for each goal, so that none trickle in |
+| `goals_from.py` | Where goals begin, and which go in off a post |
+| `odds.py` | Replays the AI's own choices with real flick error, to show how often they work |
+| `ball_pushes.py` | How far the ball pushes the resting pieces it hits |
+| `check_live_vs_plan.py` | Checks that live flicks end where the AI simulated them |
+| `check_reference.py`, `check_engine.py` | Compare the engine with a very fine run of the archived one |
+| `check_posts.py` | Compares the round goalposts with a separate simulation |
+| `try_set.py`, `sum_runs.py` | Try a setting over many matches, and total the results |
+| `video_track.py`, `video_roll.py` | Measure the ball in a video (these need OpenCV) |
 
-See the implementation status in the rules file and the plan in
-`AI_NOTES.md`.
+## The archive
+
+`archive/original/` is the simulator as it was before the new physics engine, with its
+tests, rules, module guide and seed list. It still runs, and shares only the fonts in
+`assets/` with the main version:
+
+- Watch a seed: `python archive/original/demo_match.py --replay 18`. The window title
+  says "(archived)".
+- Run its tests: `bash prototype/run_suite.sh archive/original`.
+
+`archive/OFFSHOOT.md` records how the new version differed and how it was measured, and
+`archive/prototype/` holds the engine's first prototypes. Leave the archive as it is.
+
+## Planned work
+
+See the implementation status in the rules file and the plan in `AI_NOTES.md`.
 
 Other files: `CLAUDE.md` (instructions for Claude Code), `AI_NOTES.md`
 (handover and plan), `AI_QUERIES.md` (design questions and answers),
 `NOTES.md` (drill ideas), `USER_NOTES.md` (the user's own notes),
 `SCENARIO_TEMPLATE.md` (recording failing scenarios), `AI_SEEDS.md` (what
-happens in each seed), `IMPROVEMENT_PLAN.md` (the offshoot's phases), and the
+happens in each seed), `IMPROVEMENT_PLAN.md` (the plan for the new engine, now
+done), `TRAITS_PLAN.md` (the current plan, for the player traits), and the
 `*.bat` helpers for git.

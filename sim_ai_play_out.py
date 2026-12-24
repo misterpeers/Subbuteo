@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from math import cos, hypot, radians, sin
 from typing import Literal
 
+from sim_ai_brain import same_travel_strength
 from sim_ai_defence import GOALKEEPER_RANGE_MM, goalkeeper_of
 from sim_ai_flick import flick_toward_target
 from sim_ai_verify import has_next_contact
@@ -63,8 +64,6 @@ DUMMY_STRENGTHS = (0.3, 0.5, 0.7, 1.0)
 DUMMY_GAP_MM = 2.0
 DUMMY_AIM_DISTANCE_MM = 100.0
 MAX_PLAY_OUT_SIMULATIONS = 40
-PLAY_OUT_STEP_SECONDS = 1.0 / 60.0
-MAX_PLAY_OUT_STEPS = 600
 # Q99, Q101: with the ball at rest behind the team's own keeper, the dummy
 # may play it out in place of an exploratory or last-resort field flick.
 DUMMY_PLAY_OUT_BEHIND_KEEPER = True
@@ -253,14 +252,6 @@ def apply_play_out(world: PhysicsWorld, plan: PlayOutPlan) -> None:
     flick_toward_target(world, plan.piece_id, plan.target, plan.strength)
 
 
-def _everything_stopped(world: PhysicsWorld) -> bool:
-    """Return whether every body, a sliding keeper included, has stopped."""
-    return all(
-        body.velocity.x == 0.0 and body.velocity.y == 0.0
-        for body in (*world.pieces, world.ball)
-    )
-
-
 def simulate_play_out(world: PhysicsWorld, plan: PlayOutPlan) -> PlayOutOutcome:
     """Simulate a play-out on a copy of the world and report the result.
 
@@ -286,8 +277,11 @@ def simulate_play_out(world: PhysicsWorld, plan: PlayOutPlan) -> PlayOutOutcome:
     opponent = False
     own_goal = False
     settled = False
-    for _ in range(MAX_PLAY_OUT_STEPS):
-        trial.step(PLAY_OUT_STEP_SECONDS)
+    running = True
+    while running:
+        # One run lasts until everything stops, or a goal.
+        settled = trial.run_until_settled()
+        running = trial.last_goal is not None
         fouls.observe(trial)
         for contact in trial.contact_log:
             if contact.involves(mover_id):
@@ -302,9 +296,6 @@ def simulate_play_out(world: PhysicsWorld, plan: PlayOutPlan) -> PlayOutOutcome:
         goal = trial.last_goal
         if goal is not None and goal.scoring_team != team:
             own_goal = True
-            break
-        if _everything_stopped(trial):
-            settled = True
             break
     foul = fouls.ruling(trial)
     if plan.kind == "dummy":
@@ -417,7 +408,8 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
     For each aim in ``DUMMY_AIM_ANGLES_DEG`` (from straight out of the
     goal), the dummy stands behind its goal line directly behind the ball
     on that line, ``DUMMY_GAP_MM`` from it, and flicks at each of
-    ``DUMMY_STRENGTHS``. Aims whose spot is not allowed
+    ``DUMMY_STRENGTHS``, adjusted for the ball's friction
+    (``same_travel_strength``). Aims whose spot is not allowed
     (``_dummy_spot_clear``) are left out.
 
     Args:
@@ -452,7 +444,7 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
                 dummy_goalkeeper_id(team),
                 spot,
                 target,
-                strength=strength,
+                strength=same_travel_strength(strength, spot, world.ball.position),
             )
             for strength in DUMMY_STRENGTHS
         )

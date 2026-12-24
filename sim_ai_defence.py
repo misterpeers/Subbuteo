@@ -51,7 +51,7 @@ from sim_physics import (
     BALL_RADIUS_MM,
     GOAL_WIDTH_MM,
     GOALKEEPER_LINE_OFFSET_MM,
-    GOALKEEPER_WIDTH_MM,
+    GOALKEEPER_RANGE_MM,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -64,8 +64,6 @@ from sim_physics import (
 )
 
 SHOT_LINE_MARGIN_MM = 100.0
-GOALKEEPER_SPEED_MM_S = 300.0
-GOALKEEPER_RANGE_MM = GOAL_WIDTH_MM / 2.0 - GOALKEEPER_WIDTH_MM / 2.0
 GOALKEEPER_PATH_STEP_MM = 1.0
 GOALKEEPER_POST_HALF_MM = GOAL_WIDTH_MM / 2.0 - BALL_RADIUS_MM
 GOALKEEPER_CLEARANCE_MM = 0.5
@@ -75,8 +73,6 @@ MAX_SPOTS_PER_PIECE = 4
 BLOCK_ROUTE_CLEARANCE_MM = PIECE_RADIUS_MM + BALL_RADIUS_MM
 SPOT_CLEARANCE_MM = 4.0
 MAX_BLOCK_SIMULATIONS = 40
-BLOCK_STEP_SECONDS = 1.0 / 60.0
-MAX_BLOCK_STEPS = 600
 MIN_CLOSING_GAIN_MM = 10.0
 CLOSING_SPOTS_PER_PIECE = 3
 MAX_CLOSING_SIMULATIONS = 16
@@ -94,11 +90,11 @@ SHOT_LINE_CAP_BONUS = 0.10
 # defensive trait (T6).
 FREE_LANE_BLOCKER_FOR_SHOT = True
 # Only pass lanes to attacking pieces within ``PASS_LANE_REACH_MM`` of the
-# ball count as routes (Q90 C, part B): a full-strength flick carries the
-# ball about 680 mm at most, so a lane to a piece farther away cannot be a
-# pass, and pieces near it are not held for it. Measured with part A over
-# 120 matches: goals 117 to 87 (7.3 to 5.4 per 30 minutes), saves 100 to
-# 72, stuck attacks 127 to 117.
+# ball count as routes (Q90 C, part B), so pieces near a longer lane are
+# not held to guard it. This is a choice of which passes are worth guarding,
+# not a physical limit: a full-strength flick carries the ball over 1,080 mm.
+# Measured again with the contact-to-contact engine over 120 matches: goals
+# 114 with the limit and 128 without it, saves 103 and 105.
 PASS_LANES_IN_REACH_ONLY = True
 PASS_LANE_REACH_MM = 700.0
 # Q92 A (kept 2026-12-13): a shot-line spot, or a piece already on the
@@ -496,30 +492,23 @@ def _resolve_block(
     world: PhysicsWorld,
     protected_ids: set[str],
 ) -> tuple[bool, bool]:
-    """Step a world until everything stops and check a block's legality.
+    """Run a world until everything stops and check a block's legality.
 
     Args:
         world: The world after the block-flick impulse was applied; it is
-            stepped in place.
+            run in place.
         protected_ids: Bodies that must not be touched.
 
     Returns:
         tuple[bool, bool]: Whether the block was legal, and whether
-            everything stopped within the step limit.
+            everything stopped within the time limit.
     """
-    legal = True
-    for _ in range(MAX_BLOCK_STEPS):
-        world.step(BLOCK_STEP_SECONDS)
-        if any(
-            contact.first_id in protected_ids or contact.second_id in protected_ids
-            for contact in world.contact_log
-        ):
-            legal = False
-        if world.ball.velocity.length == 0.0 and all(
-            body.velocity.length == 0.0 for body in world.pieces if body.movable
-        ):
-            return legal, True
-    return legal, False
+    settled = world.run_until_settled(stop_at_goal=False)
+    legal = not any(
+        contact.first_id in protected_ids or contact.second_id in protected_ids
+        for contact in world.contact_log
+    )
+    return legal, settled
 
 
 def _protected_ids(world: PhysicsWorld, protected_team: str) -> set[str]:

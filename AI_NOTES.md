@@ -4,8 +4,8 @@ This file hands the project over to a new agent or session. Read it together
 with [SUBBUTEO_SIM_RULES.md](SUBBUTEO_SIM_RULES.md) (rules and terminology,
 including the "Implementation status" section), [MODULES.md](MODULES.md)
 (module guide) and [AI_QUERIES.md](AI_QUERIES.md) (the decisions the user
-still has to make, and the answers already given). Nothing has been committed;
-the user reviews and commits manually.
+still has to make, and the answers already given). The user reviews and
+commits manually.
 
 ## Next task
 
@@ -15,47 +15,15 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines for the original** (suite and match harness
-rechecked 2026-12-22, unchanged; updated 2026-12-21 after Q95 D, the aimed
-long pass on a last touch, kept; test count 469; the suite, all ten
-scenario runs, the match harness and the quick check were run after the
-last code change; scenario runs 100 seeds from 0, home team; times on
-LAPTOP, run alongside other jobs):
-
-| Command | Expected |
-|---|---|
-| `python -m unittest discover -p "test_*.py"` | 469 tests passing (about 80 to 220 s; 118 s on 2026-12-21 alongside the harness) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home` | 100% goals, 5.5 flicks per goal, 553 decisions (507 planned / 46 sampled), 0 `no_plan`, 0 `flick_limit` |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4` | 100%, 5.6, 558 (512 / 46) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --blockers 2` | 100%, 5.7, 574 (523 / 51) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --blockers 2` | 100%, 5.6, 557 (521 / 36) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --defenders 2` | 80%, 9.4, 1038 (735 / 264 / 30 last resort, 9 no move), 7 `opponent_contact`, 9 `stuck`, 1 `possession_transfer`, 3 `flick_limit` (first seeds 3, 4, 8, 16, 20, 22, 24, 36, 39, 43); defender 938 responses: 508 blocks, 234 closing in, 0 illegal, 196 no move |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 2` | 91%, 9.9, 1002 (759 / 210 / 28 last resort, 5 no move), 4 `opponent_contact`, 5 `stuck` (first seeds 16, 24, 28, 31, 39, 43, 44, 77, 93); 902 responses: 512 / 199 / 0 / 191 |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4` | 81%, 10.8, 1138 (799 / 298 / 34 last resort, 7 no move), 6 `opponent_contact`, 7 `stuck`, 2 `possession_transfer`, 4 `flick_limit` (first seeds 0, 4, 6, 7, 21, 31, 36, 38, 39, 43); 1038 responses: 687 / 238 / 0 / 113 |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --goalkeeper` | 100%, 5.7, 571 (518 / 53) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --goalkeeper` | 100%, 5.8, 579 (529 / 50) |
-| `python sim_scenarios.py --count 100 --seed 0 --team home --pieces 4 --defenders 4 --goalkeeper` | 33%, 11.5, 1452 (875 / 454 / 98 last resort, 25 no move), 17 `save`, 25 `stuck`, 11 `opponent_contact`, 4 `possession_transfer`, 10 `flick_limit` (first seeds 0, 1, 2, 3, 4, 5, 6, 7, 9, 11); 1352 responses: 826 / 315 / 0 / 211 |
-| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | 7 goals (home 2, away 5, no own goal), 0 to 2 a match, 5.2 per 30 min; scores 1-0, 0-0, 0-1, 0-0, 0-1, 0-0, 0-2, 0-0, 1-1, 0-0; 110 attacks, 694 flicks; ends: goal 7, save 8, blocked 28, missed 20, illegal contact 8, teammate contact 4, stuck 9, goal-line transfer 6, time up 20; saves home 5 / away 3; 707 decisions (planned 490 / sampled 176 / last resort 28 / goalkeeper 4 / no move 9); play-outs 0 knocks, 4 dummy flicks; 609 responses (355 / 211 / 2 / 41) (2026-12-21 after Q95 D) |
-
-Quick headless match check: `python -c "import sim_match as m;
-mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt);
-print(mt.home_score, mt.away_score)"` gives **0-0**. Seeded figures
-(goal rates, flicks per goal, decisions, outcomes, scores, test count)
-must match on any machine; compare timings only on the same machine.
-Over 120 seeds (0 to 119) the current code gives 84 goals (1 own; 5.3
-per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
-hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
-commands with `run_in_background`, never as detached `&` jobs.
-
-**Baselines for the offshoot** (2026-12-24, second session, for the kept phase 5 code (Q133 A):
-ball at 450 mm/s², round goalposts, 2.1 g pieces with a 1.5 g ball, a goalkeeper that reacts
-after 0.25 s and resets when the ball changes hands, and average players who create chances,
-play the odds and read the danger half the time; run from inside `offshoot/`; same commands as
-above):
+**Commands and baselines** (2026-12-24, the end of phase 5 (Q133 A); unchanged by the move to the
+main folder; scenario runs 100 seeds from 0, home team). Average players create chances, play the
+odds and read the danger half the time. The short names stand for
+`python sim_scenarios.py --count 100 --seed 0 --team home` with `--pieces 4`, `--blockers 2`,
+`--defenders N` and `--goalkeeper` as named:
 
 | Run | Expected |
 |---|---|
-| Test suite, from the main folder: `bash offshoot/prototype/run_suite.sh offshoot` | 539 tests passing (about 30 s, four parallel parts) |
+| Test suite: `bash prototype/run_suite.sh .` | 539 tests passing (about 30 s, four parallel parts) |
 | 3 pieces | 100%, 5.0 flicks per goal, 504 decisions (373 planned / 131 sampled) |
 | 4 pieces | 100%, 4.8, 476 (361 / 115) |
 | 3 pieces, 2 blockers | 100%, 5.7, 571 (441 / 130) |
@@ -66,9 +34,9 @@ above):
 | 3 pieces, goalkeeper | 100%, 5.4, 541 (407 / 134) |
 | 4 pieces, goalkeeper | 100%, 5.0, 498 (385 / 113) |
 | 4 v 4, goalkeeper | 61%, 9.8, 1225 (697 / 460 / 49, 19 no move), 10 `save`, 19 `stuck`, 1 `opponent_contact`, 2 `possession_transfer`, 7 `flick_limit`; 1125 responses: 711 / 267 / 0 / 147 |
-| Match harness, seeds 0 to 9 | **10 goals** (home 7, away 3); scores 1-0, 0-0, 0-0, 1-0, 0-1, 3-2, 1-0, 0-0, 0-0, 1-0; 78 attacks, 658 flicks; goal 10, save 3, blocked 20, missed 6, illegal contact 2, stuck 17, time up 20; 677 decisions (397 / 233 / 28 / 2 goalkeeper / 17 no move); 2 dummy flicks; 614 responses (367 / 171 / 2 / 74) |
-| Quick check | 0-0 |
-| `prototype/check_live_vs_plan.py .` | 20 of 20 flicks exact at each of three frame rates |
+| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | **10 goals** (home 7, away 3); scores 1-0, 0-0, 0-0, 1-0, 0-1, 3-2, 1-0, 0-0, 0-0, 1-0; 78 attacks, 658 flicks; goal 10, save 3, blocked 20, missed 6, illegal contact 2, stuck 17, time up 20; 677 decisions (397 / 233 / 28 / 2 goalkeeper / 17 no move); 2 dummy flicks; 614 responses (367 / 171 / 2 / 74) |
+| Quick check: `python -c "import sim_match as m; mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt); print(mt.home_score, mt.away_score)"` | 0-0 |
+| `python prototype/check_live_vs_plan.py .` | 20 of 20 flicks exact at each of three frame rates |
 
 - **Seeds 0 to 119, 2-minute halves (`s_final.jsonl`):** 102 goals (1 own; 6.4 per 30 minutes),
   79 saves, 226 blocked, 119 missed, 76 fouls, 173 stuck, 40 goal-line transfers, 49 goalless
@@ -83,23 +51,37 @@ above):
   cleared); `cmp2.py BASE NEW` there compares two full-match files seed by seed. To rebuild
   them, use the commands under "Measure" below.
 - All fourteen baseline commands, four at a time, take about 5 minutes.
+- Seeded figures must match on any machine; compare timings only on the same machine. Run harness
+  commands with `run_in_background`, never as detached `&` jobs.
+- **The archived original** (`bash prototype/run_suite.sh archive/original`): 469 tests, and 7 goals
+  on the match harness. Its other baselines are in `archive/OFFSHOOT.md`. It needs no checking
+  unless something in `archive/` or `assets/` changes.
 
-**Phase 5 of the offshoot is done** (Q133 A, 2026-12-24). The original (its code, tests, settings
-and `AI_SEEDS.md`, all outside `offshoot/`) stays frozen unless the user asks. No sub-agents
-(user, 2026-12-23).
+**The offshoot is now the simulator** (Q134 A, 2026-12-24). It moved from `offshoot/` to the main
+folder, and the original to `archive/original/`. In older entries below, `offshoot/x.py` is now
+`x.py`, `offshoot/prototype/` is `prototype/`, and "the original" is the archived version. Leave
+the archive alone unless the user asks. No sub-agents (user, 2026-12-23).
 
-**Task: phase 7, the user chooses a version (Q134).** Q115 answered E on 2026-12-24: the support
-flick is left out for now.
+**Task: fine-tune the traits** (Q135 C, 2026-12-24). The plan is `TRAITS_PLAN.md`, written at the
+user's request. Running whole seasons in bulk is the **long-term** aim, not the next step.
 
-1. **Get the answer to Q134** (suggested A, the offshoot). The comparison is there, weighed for the
-   user's aim of **running whole seasons in bulk** (2026-12-24): speed, no jams and teams that can
-   differ matter most.
-2. **After the choice, do the conversion** (user, 2026-12-24: one version goes into an archive,
-   not deleted, and the documents are updated to match). Ask the user to commit first. Keep the
-   archived version runnable, move the chosen one to the main folder, merge the documents
-   ("When one version is chosen" in `offshoot/OFFSHOOT.md` lists most of it), update the commands
-   in `CLAUDE.md` and `.github/copilot-instructions.md`, then run both suites and all baselines.
-   Matches must be identical before and after the move.
+1. **Act on the user's viewing feedback first** (chat or `USER_NOTES.md`). Any change to average play
+   moves every baseline, so it comes before the traits.
+2. **Then build step 2 of the plan: a set of ratings for each team.** The user agreed the plan, the
+   five ratings and three styles (Q136 A) and the target (Q137 B: better by 10, 25 or 50 points in
+   everything gives about 57, 70 or 85% of the points). Stop for their review after each step, with
+   seeds to watch. Include a way to watch any pairing, such as Home at 80 against Away at 40.
+   - The dials `sim_ai_chances.CHANCE_SPOTTING`, `sim_ai_odds.ODDS_JUDGING` and
+     `sim_ai_danger.DANGER_READING` are module settings, read when a decision is made. Each planner
+     already knows which team it plans for.
+   - `Match` and `TurnController` have one `flick_variation` for both teams (`_vary`), and the
+     planners judge odds with `EQUAL_PLAYER_VARIATION`; both need the flicking team's.
+   - `sim_physics.GOALKEEPER_REACTION_S` is read in `_current_motion`, so a rating has to live on the
+     board and be copied by `clone()`.
+   - 50 must give today's matches exactly.
+   - Luck between equal teams: the winning margin has a spread of 2.35 goals a full match, so 32
+     matches give it within 0.4 and 64 within 0.3. No home advantage found (120 short matches 51-51;
+     older runs swing both ways), though `g_v1.jsonl` alone had 150-120.
 3. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
    measured with today's AI.
 4. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
@@ -108,15 +90,14 @@ flick is left out for now.
 5. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
    weights change: the AI's fixed strengths were chosen at those weights.
 6. Housekeeping waiting for a quiet moment, both in `IMPROVEMENT_PLAN.md`: shortening these notes,
-   and tidying the offshoot's code.
+   and tidying the code (switched-off experiments, two very long functions).
 
 **Measure** changes with 120 short matches (`prototype/compare_ball.py play OUT 450 0 120 4
 module.NAME=VALUE`, about 6 minutes), then **32 full matches** (`prototype/full_matches.py play
 OUT 0 32 4 module.NAME=VALUE`, about 13 minutes), because short matches understate scoring. Look
 for runs of stuck attacks as well: a jam shows as hundreds in one match.
 
-Parked: Q111 (11-a-side, the full goalkeeper swap, traits) follows once
-the user chooses between the versions (phase 7). The 11-a-side trial plan
+11-a-side and the full goalkeeper swap (Q111, Q135) wait until the traits are done. The 11-a-side trial plan
 is under Q74 and Q111 in `AI_QUERIES.md`; the 4-4-2 and `line_defence(10)`
 already build legal kick-offs. Try "getting back" (`GETTING_BACK`) again at
 11-a-side: see the 2026-12-24 session entry. Older scratch scripts are listed in the
@@ -132,7 +113,7 @@ time.
 **Shots stay firm (user, 2026-12-23, after Q97):** no change may bring back goals that
 trickle in. Planned shots are the hardest that score, and any other flick that would score
 is swapped for the one with the fastest ball over the line (`sim_ai_chances.firmest_goal`,
-`FIRM_GOALS`). Run `offshoot/prototype/goal_speeds.py` after any change to shooting: a typical
+`FIRM_GOALS`). Run `prototype/goal_speeds.py` after any change to shooting: a typical
 goal crosses at about 800 mm/s.
 
 **Standing principles:** realistic but entertaining; do not weaken the
@@ -145,15 +126,10 @@ from the goal area dull (Q109).
 
 At the start of the session:
 
-1. Start both test suites and both match harnesses in the background and say
-   whether they match (Q80 A). From the main folder:
-   `bash offshoot/prototype/run_suite.sh offshoot` and
-   `bash offshoot/prototype/run_suite.sh .` (four parallel parts each). Run
-   the offshoot's harness from inside `offshoot/`, the original's from the
-   main folder. Run the two versions one after the other, not at once.
+1. Start the test suite and the match harness in the background and say whether they match (Q80
+   A). The archived original needs no checking.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: Q134 (which version), Q70 (league), the traits log (G1 to G4, T1 to
-   T14). Next free question number: Q135.
+3. Open questions: only Q70 (league, long term). Next free question number: Q138.
 
 If the user gives a different instruction, follow it.
 
@@ -167,21 +143,14 @@ If the user gives a different instruction, follow it.
   (for example "seed 12, saves from 00:56"). `AI_SEEDS.md` (new, at the
   user's request) explains seeds and lists harness seeds 0 to 19 with
   what happens in each; refresh its listing and code-state line after
-  every change that alters matches (scratch
-  `seed_catalogue.py 0 20` in the session scratchpad produced it; rewrite
-  it if the scratchpad has been cleared). At the user's request
+  every change that alters matches, with
+  `python prototype/seed_catalogue.py 0 20 table`. At the user's request
   `CLAUDE.md` now lists `AI_SEEDS.md` as an AI-maintained file, with a
   "Seeds to watch" section and an end-of-session check;
   `.github/copilot-instructions.md` updated to match.
-- **Offshoot documents (user, 2026-12-22):** the offshoot has its own small
-  set until the user chooses a version (phase 7), then the two are combined.
-  `offshoot/OFFSHOOT.md` records only what differs (play, code, tests,
-  results), never a copy of the rules or module guide;
-  `offshoot/AI_SEEDS.md` lists its seeds. Update both at the end of each
-  phase, and the seed list after any change that alters the offshoot's
-  matches. `IMPROVEMENT_PLAN.md` holds the phases and their status. The
-  main rules, `MODULES.md` and `AI_SEEDS.md` describe the original. This file
-  and `AI_QUERIES.md` serve both.
+- **One set of documents again (2026-12-24):** the offshoot's guide was merged into the rules and
+  `MODULES.md` when it became the main version. `archive/original/` keeps the original's rules,
+  module guide and seed list, and `archive/OFFSHOOT.md` how the two differed. Do not edit them.
 - Documentation, session start and session end rules are in `CLAUDE.md`. In
   short: edit only this file and `AI_QUERIES.md`, and say so if other
   documentation is out of date. The user may ask for the rules file to be
@@ -2940,10 +2909,32 @@ the 11 expected failures and 10 goals; original 469 tests and 7 goals).
   original is frozen. The figures are in Q134.
 - Slow goals in the offshoot's full matches: 3 of 62 under 400 mm/s (seeds 0 at 10:54, 1 at 25:37
   and 5 at 27:33). The first two were shots from 32 to 35 mm out, struck as hard as still scores.
-- The user wants the version not chosen **archived, not deleted**, and the documents updated.
+- **Q134 answered A: the offshoot.** Converted the same day, after the user had committed
+  (`96651ab`): the original's code and tests to `archive/original/`, with copies of its rules, module
+  guide and seed list; the offshoot's to the main folder; its check scripts to `prototype/`, the
+  first prototypes to `archive/prototype/`, and its guide to `archive/OFFSHOOT.md`. Code changes: font
+  paths and window titles only. **Checked:** both suites pass (539 and 469), eight matches of each
+  version are identical event for event before and after (`pre_*.jsonl`, `post_*.jsonl`), and the
+  seed listing matches on all 20, and every baseline above was rerun from the main folder with the
+  same results. Rules, `MODULES.md`, `AI_SEEDS.md`, `CLAUDE.md`, the Copilot
+  instructions and `IMPROVEMENT_PLAN.md` updated at the user's request.
 - Two ideas in the plan for phase 5 were not built as written, and the plan now says so: one
   score for each position, and accepting a perfect-aim shot that goes in off the goalkeeper.
 - **Q115 raised again** with the current figures, and answered E: left out for now.
+- **Q135 answered C: traits first**, seasons long term. New `TRAITS_PLAN.md`; Q136 and Q137 asked.
+  Seeds with both teams weak or expert (scratch `levels.py`): weak seed 6 is 3-1 (00:22, 00:40, 01:53,
+  03:52) and expert seed 3 is 0-2 (00:25, 03:53). Over seeds 0 to 7, weak teams scored 11 and experts 7.
+- **Q136 answered A and Q137 answered B.** Recorded in `TRAITS_PLAN.md` and the traits log. The rules
+  and `MODULES.md` now point to the plan.
+- **Session ended with "EXECUTE ORDER 66"** (the user's request, with outdated documents to be
+  updated). No code has changed since both suites (539 and 469) and every baseline were run after the
+  move, so those are the baselines above, and `AI_SEEDS.md` is for the final code. Not linted (no
+  pyflakes). **The move was not yet committed when the session ended** (HEAD `96651ab`), so the next
+  session should check that it has been.
+- **Files changed in this second session:** everything moved by the conversion (above); tests
+  `test_sim_match.py`, `test_demo_match.py`, `test_sim_ai_chances.py` and `test_sim_ai_verify.py`; new
+  `prototype/compare_versions.py` and `TRAITS_PLAN.md`; and all the documents except `NOTES.md`,
+  `SCENARIO_TEMPLATE.md`, `USER_NOTES.md` and the expert's goalkeeper spec.
 
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
@@ -4617,7 +4608,9 @@ runs, and reported before the next.
 - Alternative UI colour schemes, as demonstration files only, without
   touching the design code (`USER_NOTES.md`).
 
-### 6. Player traits (after the full match)
+### 6. Player traits (the current stage)
+
+**The plan is `TRAITS_PLAN.md`** (agreed 2026-12-24, Q136 and Q137). What follows is the background.
 
 Decided by the user on 2026-11-26: traits are a fine-tuning stage for realism
 and depth, built only once a full match works with equal AI players. The
@@ -4643,15 +4636,13 @@ Open as of 2026-12-24 (see the status table at the top of
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q134 | Which version carries on (suggested A, the offshoot) | Phase 7 |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
-| G1 to G4, T1 to T14 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69, Q71 to Q133; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q137, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q135 at the time of writing; trait ideas go in the traits log as T15
+number, Q138 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

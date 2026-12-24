@@ -1,0 +1,98 @@
+# Traits plan
+
+Written on 2026-12-24. The aim is teams that differ in ways you can **see** while watching and
+**measure** in the results, in the spirit of FIFA ratings. Seasons come later and will build on this.
+
+**Status:** agreed on 2026-12-24 (Q136, Q137). Step 1 is done apart from any feedback from the matches
+you watch. Step 2 is next.
+
+## The idea
+
+- **Ratings run from 0 to 100, and 50 is today's average player.** Two teams at 50 will play exactly
+  the matches you watch now.
+- **Ratings and styles are different things.** A higher rating makes a team better. A style makes it
+  play differently, without winning much more or less.
+- **Each AI player has one set,** covering all of its pieces (G1), plus an overall rating that is the
+  average of its ratings (G2).
+
+### The ratings
+
+| Rating | What you would see | What it changes | At 0 / 50 / 100 (first guess) |
+|---|---|---|---|
+| **Accuracy** (T3, T4) | Cleaner passes and shots, fewer misses | The size of the error on every real flick | 1.5 times today's error / today's / half |
+| **Attack** (T1) | Sets up shots instead of forcing them | How often it looks for the flick that creates a chance | Never / half the time / always |
+| **Judgement** (T1, T7) | Fewer needless misses, fouls and lost balls | How often it weighs up a flick's odds first | Never / half the time / always |
+| **Defence** (T6) | Blocks the shot that matters | How often it looks for the most dangerous shot | Never / half the time / always |
+| **Goalkeeping** (T11) | Quicker saves, better placed | Reaction time, then how well it gets back into place (your idea) | 0.35 / 0.25 / 0.15 seconds |
+
+### The styles
+
+| Style | From / to | What it changes |
+|---|---|---|
+| **Risk** (T2) | Cautious / bold | How far it moves the ball in one go, and whether it takes a shot the goalkeeper may save |
+| **Passing** (T9) | One piece runs / short passing / long ball | How it brings teammates into play |
+| **Formation** (T10) | Line defence / 2-2 | Where the pieces start. The 2-2 scored 44% more in an older test |
+
+### Left for later
+
+- **Composure (T8), form (T12) and stamina (T13)** all make other ratings go up and down, so they
+  need steady ratings underneath first.
+- **Base weight (T14)** is a choice of equipment. It changes shots, nudges and the goalkeeper at once,
+  so it is better tried once the ratings are balanced.
+- **Decision speed (T5)** is dropped. In bulk matches thinking time is a fixed allowance, and in the
+  match view it depends on the computer.
+
+## What we already know
+
+These are for **both** teams changed together. The first three are over 120 short matches.
+
+| Setting | Goals from weakest to sharpest | Reading |
+|---|---|---|
+| Attack: never / half / always | 86 / 126 / 152 | Strong |
+| Defence: never / half / always | 134 / 96 / 69 | Strong |
+| Judgement: never / half / always | 126 / 133 / 144 | Mild on goals, but missed flicks went 135 / 105 / 88 |
+| Goalkeeper reacts in 0.25 / 0.20 / 0.15 seconds | 96 / 84 / 67 | Strong |
+| Flick error 3 / 2 / 1.5 / 1 degrees (old engine, 20 matches) | 25 / 31 / 33 / 42 | Strong. Above 2 degrees play looked sloppy |
+
+What we don't know yet is how much a sharper team gains **against** an average one.
+
+## The steps
+
+I stop for your review after every step, with seeds to watch.
+
+1. **Agree the list and the target** (done, Q136 and Q137). Any feedback from the matches you're watching gets
+   dealt with here too, because changing average play later would mean measuring everything again.
+2. **Give each team its own ratings.** Checked by two 50-rated teams playing exactly today's matches.
+   You would be able to watch any pairing, for example Home at 80 against Away at 40.
+3. **Tune one rating at a time:** Attack, Defence, Judgement, Goalkeeping, then Accuracy. For each, a
+   strong and a weak team play an average one, and I check three things:
+   - Does the better team win more, by a sensible amount?
+   - Can you see the difference?
+   - Does play still look right, with no trickling goals and no jams?
+4. **Balance them together.** Ten points should be worth about the same in every rating and anywhere
+   on the scale. Two strong teams, or two weak ones, should still give believable scores. A team
+   that is better in every rating should take this share of the points, counting a draw as half (Q137):
+
+   | Better by | Share of the points |
+   |---|---|
+   | 10 points | 57% |
+   | 25 points | 70% |
+   | 50 points | 85% |
+5. **Add the styles,** one at a time.
+6. **Make about six sample teams** (G4) and have them all play each other. If the final order roughly
+   follows the ratings, the traits are ready. This is also a small rehearsal for a season.
+
+## How I will measure
+
+- **Full 30-minute matches,** because short ones understate scoring.
+- **Each pairing is played both ways round,** so any advantage to Home or Away cancels out. I looked
+  for one in the matches recorded so far and found none.
+- **64 matches a test,** about 27 minutes on LAPTOP. That puts the average winning margin within about
+  0.3 goals. Each rating needs at least two tests, so allow about an hour of computer time for each.
+- Average against average must stay exactly as it is today, or I report why.
+
+## Smaller points I will settle as follows, unless you object
+
+- A player knows its own accuracy when it weighs up a flick, so an inaccurate one does not plan as if
+  it were precise.
+- A player knows how quick the opposing goalkeeper is, but expects average defending.

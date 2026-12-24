@@ -5,15 +5,26 @@ position for each end, the message line and the button layout.
 """
 
 import unittest
+from unittest.mock import patch
 
 import pygame
 
+import sim_ai_brain
+import sim_ai_chances
+import sim_ai_danger
+import sim_ai_odds
+import sim_match
+import sim_physics
+import sim_scorebug
 from demo_match import (
     DEFAULT_FORMATION_KEY,
+    GOALPOST_COLOR,
+    goalpost_circles,
     DEFAULT_HALF_LENGTH_MINUTES,
     FORMATION_CHOICES,
     HALF_LENGTH_CHOICES_MINUTES,
     MAX_MATCH_SEED,
+    SKILL_LEVELS,
     event_message,
     formation_for,
     full_time_rects,
@@ -49,11 +60,14 @@ from demo_match import (
     replay_key,
     replay_message,
     replay_side_text,
+    use_ball_friction,
+    use_skill,
     seed_text_after_key,
     touch_indicator,
     goal_banner_text,
 )
 from sim_match_harness import MatchSettings
+from sim_pitch import draw_pitch
 from sim_replay import MatchRecording, is_flick_event, is_key_event
 
 
@@ -297,8 +311,8 @@ class ReplayPlayerTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """Record seed 4 with 20-second halves (away scores) to full time."""
-        cls.recording = MatchRecording(4, MatchSettings(half_seconds=20.0))
+        """Record seed 42 with 20-second halves (away scores) to full time."""
+        cls.recording = MatchRecording(42, MatchSettings(half_seconds=20.0))
         cls.recording.record_all()
 
     def setUp(self) -> None:
@@ -402,7 +416,7 @@ class ReplayPlayerTests(unittest.TestCase):
         labels = replay_button_labels(self.player)
         self.assertEqual(tuple(labels), REPLAY_BUTTONS)
         self.assertEqual(labels["speed"], "SPEED 4X")
-        self.assertEqual(replay_side_text(self.player), "Replay seed 4")
+        self.assertEqual(replay_side_text(self.player), "Replay seed 42")
 
     def test_frames_carry_the_touch_indicator(self) -> None:
         """The kick-off taker has 3 touches left, then 2 after its flick."""
@@ -494,6 +508,43 @@ class SeedBoxTests(unittest.TestCase):
         self.assertEqual(seed_text_after_key("123456", pygame.K_1, "1"), "123456")
 
 
+class GoalpostDrawingTests(unittest.TestCase):
+    """The round goalposts in the match view (Q120)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Start pygame and drop fonts cached before an earlier ``quit()``."""
+        pygame.init()
+        for cached in vars(sim_scorebug).values():
+            if hasattr(cached, "cache_clear"):
+                cached.cache_clear()
+
+    def test_posts_stand_where_the_physics_has_them(self) -> None:
+        """Front on the goal line, inner side on the edge of the opening."""
+        for field in (pygame.Rect(40, 60, 1200, 800), pygame.Rect(50, 80, 540, 360)):
+            with self.subTest(width=field.width):
+                centres, radius = goalpost_circles(field)
+                scale = field.width / 1200.0
+                self.assertEqual(len(set(centres)), 4)
+                self.assertGreaterEqual(radius, 2)
+                for x, y in centres:
+                    front = x + radius if x < field.centerx else x - radius
+                    self.assertIn(front, (field.left, field.right))
+                    inner = abs(y - field.centery) - radius
+                    self.assertAlmostEqual(inner, 60.0 * scale, delta=0.51)
+
+    def test_posts_are_drawn_only_when_the_physics_uses_them(self) -> None:
+        """Switched off, the view shows no posts."""
+        match = Match(use_coin_toss=False)
+        for posts in (True, False):
+            surface = pygame.Surface((1280, 900))
+            with patch.object(sim_physics, "ROUND_GOALPOSTS", posts):
+                draw_match(surface, match, "", False, (0, 0))
+            centres, _ = goalpost_circles(draw_pitch(pygame.Surface((1280, 900))))
+            shown = [surface.get_at(centre)[:3] == GOALPOST_COLOR for centre in centres]
+            self.assertEqual(shown, [posts] * 4)
+
+
 class ReplayArgumentTests(unittest.TestCase):
     """The ``--replay`` command line."""
 
@@ -513,6 +564,38 @@ class ReplayArgumentTests(unittest.TestCase):
         unseeded = parse_arguments(["--unseeded"])
         self.assertTrue(unseeded.exact)
         self.assertIsNone(unseeded.replay)
+
+    def test_trial_skill_level(self) -> None:
+        """``--skill`` is off by default, and average is how matches normally play."""
+        self.assertIsNone(parse_arguments([]).skill)
+        self.assertEqual(parse_arguments(["--skill", "expert"]).skill, "expert")
+        average = SKILL_LEVELS["average"]
+        self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, average)
+        self.assertEqual(sim_ai_odds.ODDS_JUDGING, average)
+        self.assertEqual(sim_ai_danger.DANGER_READING, average)
+        with (
+            patch.object(sim_ai_chances, "CHANCE_SPOTTING", average),
+            patch.object(sim_ai_odds, "ODDS_JUDGING", average),
+            patch.object(sim_ai_danger, "DANGER_READING", average),
+        ):
+            use_skill("expert")
+            self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, 1.0)
+            self.assertEqual(sim_ai_odds.ODDS_JUDGING, 1.0)
+            self.assertEqual(sim_ai_danger.DANGER_READING, 1.0)
+
+    def test_trial_ball_friction(self) -> None:
+        """``--ball`` is off by default, and its figure reaches every module."""
+        self.assertIsNone(parse_arguments([]).ball)
+        self.assertEqual(parse_arguments(["--ball", "450"]).ball, 450.0)
+        modules = (sim_physics, sim_ai_brain, sim_match)
+        before = [module.BALL_FRICTION_MM_S2 for module in modules]
+        try:
+            use_ball_friction(450.0)
+            self.assertEqual([m.BALL_FRICTION_MM_S2 for m in modules], [450.0] * 3)
+            self.assertEqual(sim_match.build_match_world().ball.friction_mm_s2, 450.0)
+        finally:
+            for module, value in zip(modules, before):
+                module.BALL_FRICTION_MM_S2 = value
 
 
 class ExactMatchTests(unittest.TestCase):

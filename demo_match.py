@@ -56,6 +56,12 @@ from random import SystemRandom
 
 import pygame
 
+import sim_ai_brain
+import sim_ai_chances
+import sim_ai_danger
+import sim_ai_odds
+import sim_match
+import sim_physics
 from sim_match import (
     FORMATION_2_2,
     FORMATION_LINE_DEFENCE,
@@ -68,6 +74,8 @@ from sim_physics import (
     AWAY,
     DUMMY_GOALKEEPER_KIND,
     HOME,
+    GOAL_WIDTH_MM,
+    GOALPOST_RADIUS_MM,
     PITCH_WIDTH_MM,
     Body,
     Vector2,
@@ -89,6 +97,8 @@ MAX_MATCH_SEED = 99_999
 
 HALF_LENGTH_CHOICES_MINUTES = (1, 2, 5, 15)
 DEFAULT_HALF_LENGTH_MINUTES = 2
+# How often a player uses each thinking skill at a level, for the ``--skill`` trial.
+SKILL_LEVELS = {"weak": 0.2, "average": 0.5, "expert": 1.0}
 FORMATION_CHOICES: tuple[tuple[str, str, Formation], ...] = (
     ("line", "LINE DEFENCE", FORMATION_LINE_DEFENCE),
     ("2-2", "2-2", FORMATION_2_2),
@@ -106,6 +116,7 @@ PIECE_BORDER_MM = 2.5
 BALL_RADIUS_MM = 11.0
 PIECE_OUTLINE = (24, 35, 29)
 BALL_COLOR = (248, 248, 240)
+GOALPOST_COLOR = (255, 255, 255)
 ACTIVE_RING_COLOR = (255, 205, 63)
 DUMMY_RING_COLOR = (242, 245, 229)
 DUMMY_REST_DEPTH_MM = 30.0
@@ -932,6 +943,46 @@ def _draw_goalkeeper(
         pygame.draw.rect(surface, fill, inner)
 
 
+def goalpost_circles(field: pygame.Rect) -> tuple[list[tuple[int, int]], int]:
+    """Return where the four round goalposts are drawn, and how big.
+
+    Each post stands just behind its goal line, its front level with the line
+    and its inner side level with the opening, as in the physics. On a small
+    window it is drawn at least 2 pixels in radius, growing away from the pitch
+    and the opening, so the opening is always shown at its true width.
+
+    Args:
+        field: The playing area on screen.
+
+    Returns:
+        tuple[list[tuple[int, int]], int]: The four centres (pixels) and the
+        radius (pixels).
+    """
+    scale = field.width / PITCH_LENGTH_MM
+    radius = max(2, round(GOALPOST_RADIUS_MM * scale))
+    across = round(GOAL_WIDTH_MM / 2.0 * scale) + radius
+    centres = [
+        (x, field.centery + side * across)
+        for x in (field.left - radius, field.right + radius)
+        for side in (-1, 1)
+    ]
+    return centres, radius
+
+
+def _draw_goalposts(surface: pygame.Surface, field: pygame.Rect) -> None:
+    """Draw the round goalposts the ball can rebound off (Q120).
+
+    Side effects:
+        Draws nothing if ``sim_physics.ROUND_GOALPOSTS`` is off.
+    """
+    if not sim_physics.ROUND_GOALPOSTS:
+        return
+    centres, radius = goalpost_circles(field)
+    for centre in centres:
+        pygame.draw.circle(surface, PIECE_OUTLINE, centre, radius + 1)
+        pygame.draw.circle(surface, GOALPOST_COLOR, centre, radius)
+
+
 def _draw_ball(
     surface: pygame.Surface,
     field: pygame.Rect,
@@ -982,7 +1033,7 @@ def draw_match(
 ) -> dict[str, pygame.Rect]:
     """Draw the match screen.
 
-    Order: pitch, pieces, ball, the GOAL! banner after a goal (Q93 B), then
+    Order: pitch, goalposts, pieces, ball, the GOAL! banner after a goal (Q93 B), then
     the upper frame (timer, score bug with its touch indicator, half) and
     the lower frame (buttons, message).
 
@@ -1005,6 +1056,7 @@ def draw_match(
             ``"full_time_menu"`` at full time.
     """
     field = draw_pitch(surface)
+    _draw_goalposts(surface, field)
     right = match.home_attacks_right
     active_id = None if match.finished else match.controller.active_piece_id
     for team, position in dummy_view_positions(match).items():
@@ -1555,7 +1607,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     Returns:
         argparse.Namespace: ``replay`` (a seed or ``None``),
-            ``half_minutes``, ``formation`` and ``exact``.
+            ``half_minutes``, ``formation``, ``exact``, ``ball`` (a trial
+            ball friction in mm/s², or ``None``) and ``skill`` (a trial
+            skill level for both teams, or ``None``).
     """
     parser = argparse.ArgumentParser(description="Subbuteo match view.")
     parser.add_argument(
@@ -1586,7 +1640,53 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
             "AI and physics with no randomness (any --replay seed is ignored)"
         ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--ball",
+        type=float,
+        metavar="MM_S2",
+        help=(
+            "trial: how quickly the ball slows, in mm/s2 "
+            f"(default {sim_physics.BALL_FRICTION_MM_S2:.0f}; lower rolls further)"
+        ),
+    )
+    parser.add_argument(
+        "--skill",
+        choices=tuple(SKILL_LEVELS),
+        help="trial: how sharp both teams are (default average, as in a normal match)",
+    )
+    arguments = parser.parse_args(argv)
+    if arguments.ball is not None and arguments.ball <= 0.0:
+        parser.error("--ball must be greater than zero")
+    return arguments
+
+
+def use_skill(level: str) -> None:
+    """Give both teams in this window a trial skill level (Q129 to Q131).
+
+    Args:
+        level: A key of ``SKILL_LEVELS``.
+
+    Side effects:
+        Sets how often players spot a chance (``sim_ai_chances``), weigh the
+        odds (``sim_ai_odds``) and read the danger (``sim_ai_danger``).
+    """
+    share = SKILL_LEVELS[level]
+    sim_ai_chances.CHANCE_SPOTTING = sim_ai_odds.ODDS_JUDGING = share
+    sim_ai_danger.DANGER_READING = share
+
+
+def use_ball_friction(mm_s2: float) -> None:
+    """Play every match in this window with a trial ball friction (Q118).
+
+    Args:
+        mm_s2: How quickly the ball slows, in millimeters per second squared.
+
+    Side effects:
+        Replaces ``BALL_FRICTION_MM_S2`` in each module that reads it: the
+        physics, the planner and the match set-up.
+    """
+    for module in (sim_physics, sim_ai_brain, sim_match):
+        module.BALL_FRICTION_MM_S2 = mm_s2
 
 
 def _close(match: Match | None) -> None:
@@ -1600,6 +1700,8 @@ def main(argv: list[str] | None = None) -> None:
 
     With ``--replay SEED`` it opens on the replay screen for that seed
     (see ``parse_arguments``); MENU then leads to the usual setup screen.
+    With ``--ball`` or ``--skill`` every match uses that trial setting,
+    named in the window title.
 
     Args:
         argv: Command-line arguments (default: ``sys.argv[1:]``).
@@ -1613,7 +1715,14 @@ def main(argv: list[str] | None = None) -> None:
     sys.setswitchinterval(THREAD_SWITCH_INTERVAL_SECONDS)
     pygame.init()
     screen = pygame.display.set_mode(WINDOW_SIZE, pygame.RESIZABLE)
-    pygame.display.set_caption("Subbuteo Simulator - Match Demo")
+    title = "Subbuteo Simulator - Match Demo"
+    if arguments.ball is not None:
+        use_ball_friction(arguments.ball)
+        title += f", ball slows at {arguments.ball:g} mm/s²"
+    if arguments.skill is not None:
+        use_skill(arguments.skill)
+        title += f", {arguments.skill} players"
+    pygame.display.set_caption(title)
     clock = pygame.time.Clock()
     screen_mode = SETUP_SCREEN
     half_minutes = DEFAULT_HALF_LENGTH_MINUTES

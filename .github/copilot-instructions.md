@@ -10,6 +10,10 @@
 - The only exceptions are [AI_QUERIES.md](../AI_QUERIES.md), [AI_NOTES.md](../AI_NOTES.md) and [AI_SEEDS.md](../AI_SEEDS.md), which you maintain as described in "Open queries", "Project plan and notes" and "Seeds to watch" below. If other documentation falls out of date, tell the user instead of editing it.
 - This restriction does not prevent code changes: when implementing a requested coding task, create or modify the necessary source, test, configuration, or other implementation files. Do not update documentation as a side effect unless explicitly asked.
 
+## The Archive
+- `archive/original/` holds the simulator as it was before the new physics engine (replaced on 2026-12-24), and `archive/OFFSHOOT.md` records how the two differed. Leave the archive as it is unless the user asks. Do not use its rules, module guide or seed list for the current version.
+- Tests can run in four parallel parts with `bash prototype/run_suite.sh .`.
+
 ## Open queries
 - Record every open question or decision that needs the user's input in [AI_QUERIES.md](../AI_QUERIES.md), not in the rules document, in code comments, or only in chat. [SUBBUTEO_SIM_RULES.md](../SUBBUTEO_SIM_RULES.md) holds decided rules and implementation status only.
 - Follow the format already used in that file: the next free `Q` number, a heading, a plain-language question with units where relevant, a suggested default when you have one, and a `**Your response: TBD**` line for the user to fill in. Add the new item to the status table at the top.

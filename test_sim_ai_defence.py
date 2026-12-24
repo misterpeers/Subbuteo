@@ -32,6 +32,8 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    PIECE_MASS,
+    BALL_MASS,
 )
 
 
@@ -46,7 +48,7 @@ def _piece(body_id: str, team: str, position: Vector2) -> Body:
     Returns:
         Body: The piece.
     """
-    return Body(body_id, position, PIECE_RADIUS_MM, 22.0, team=team)
+    return Body(body_id, position, PIECE_RADIUS_MM, PIECE_MASS, team=team)
 
 
 def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
@@ -59,7 +61,7 @@ def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
     Returns:
         PhysicsWorld: The world.
     """
-    ball = Body("ball", ball_position, BALL_RADIUS_MM, 2.7, kind="ball")
+    ball = Body("ball", ball_position, BALL_RADIUS_MM, BALL_MASS, kind="ball")
     return PhysicsWorld(pieces, ball)
 
 

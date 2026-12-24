@@ -15,9 +15,11 @@ from random import Random
 from sim_ai_brain import Obstacle
 from sim_physics import (
     BALL_FRICTION_MM_S2,
+    BALL_MASS,
     BALL_RADIUS_MM,
     HOME,
     PIECE_FRICTION_MM_S2,
+    PIECE_MASS,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -278,7 +280,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
             body_id=f"{opponent}-b{index + 1}",
             position=position,
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=opponent,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -289,7 +291,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
             body_id=f"{opponent}-d{index + 1}",
             position=position,
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=opponent,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -300,7 +302,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
             body_id=f"{setup.team}-{index + 1}",
             position=position,
             radius_mm=PIECE_RADIUS_MM,
-            mass=22.0,
+            mass=PIECE_MASS,
             team=setup.team,
             friction_mm_s2=PIECE_FRICTION_MM_S2,
         )
@@ -310,7 +312,7 @@ def build_world(setup: ScenarioSetup) -> PhysicsWorld:
         body_id="ball",
         position=setup.ball_position,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
         friction_mm_s2=BALL_FRICTION_MM_S2,
     )

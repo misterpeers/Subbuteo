@@ -11,11 +11,12 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
+import sim_physics
+import sim_turns
 from demo_match import event_message
 from sim_ai_brain import FlickPlan, opposing_goalkeeper_obstacles
 from sim_ai_defence import (
     GOALKEEPER_RANGE_MM,
-    GOALKEEPER_SPEED_MM_S,
     apply_goalkeeper_move,
     goalkeeper_of,
     goalkeeper_target_y,
@@ -29,9 +30,11 @@ from sim_ai_verify import (
 from sim_match import Match, MatchEvent, build_match_world
 from sim_physics import (
     AWAY,
+    BALL_FRICTION_MM_S2,
     BALL_RADIUS_MM,
     GOALKEEPER_DEPTH_MM,
     GOALKEEPER_LINE_OFFSET_MM,
+    GOALKEEPER_SPEED_MM_S,
     GOALKEEPER_WIDTH_MM,
     HOME,
     PIECE_RADIUS_MM,
@@ -42,6 +45,12 @@ from sim_physics import (
     Vector2,
     bodies_overlap,
     goalkeeper_body,
+    PIECE_MASS,
+    BALL_MASS,
+    MAX_DRAG_MM,
+    MAX_FLICK_SPEED_MM_S,
+    PIECE_FRICTION_MM_S2,
+    PIECE_RESTITUTION,
 )
 from sim_scenarios import build_world, random_setup, run_batch
 from sim_turns import TurnController, TurnEvent
@@ -56,13 +65,13 @@ def _mm(x_mm: float, y_mm: float) -> Vector2:
 
 def _piece(body_id: str, team: str, position: Vector2) -> Body:
     """Create a movable field piece."""
-    return Body(body_id, position, PIECE_RADIUS_MM, 22.0, team=team)
+    return Body(body_id, position, PIECE_RADIUS_MM, PIECE_MASS, team=team)
 
 
 def _ball(position: Vector2, velocity: Vector2 = Vector2(0.0, 0.0)) -> Body:
     """Create the ball."""
     return Body(
-        "ball", position, BALL_RADIUS_MM, 2.7, velocity=velocity, kind="ball"
+        "ball", position, BALL_RADIUS_MM, BALL_MASS, velocity=velocity, kind="ball"
     )
 
 
@@ -141,7 +150,7 @@ class GoalkeeperBodyTests(unittest.TestCase):
             [
                 goalkeeper_body(HOME),
                 Body(
-                    "away-1", _mm(22.0, 460.0), PIECE_RADIUS_MM, 22.0,
+                    "away-1", _mm(22.0, 460.0), PIECE_RADIUS_MM, PIECE_MASS,
                     team=AWAY, velocity=Vector2(0.0, -400.0),
                 ),
             ],
@@ -256,6 +265,179 @@ class GoalkeeperMoveTests(unittest.TestCase):
         )
 
 
+class GoalkeeperReactionTests(unittest.TestCase):
+    """The goalkeeper slides along its rod during a shot (Q114, Q121)."""
+
+    def setUp(self) -> None:
+        """Switch the reaction on, 0.10 s from the moment the ball is struck.
+
+        A fixed delay, because these tests are about how it moves.
+        """
+        self._set(True, False)
+
+    def test_defaults(self) -> None:
+        """Q125: it reacts 0.25 s after the ball is struck."""
+        patch.stopall()
+        self.assertTrue(sim_physics.GOALKEEPER_REACTS)
+        self.assertFalse(sim_physics.GOALKEEPER_SEES_THE_FLICK)
+        self.assertEqual(sim_physics.GOALKEEPER_REACTION_S, 0.25)
+
+    def _set(self, reacts: bool, sees_the_flick: bool) -> None:
+        """Choose the reaction for the rest of the test."""
+        for name, value in (
+            ("GOALKEEPER_REACTS", reacts),
+            ("GOALKEEPER_SEES_THE_FLICK", sees_the_flick),
+            ("GOALKEEPER_REACTION_S", 0.10),
+        ):
+            switch = patch.object(sim_physics, name, value)
+            switch.start()
+            self.addCleanup(switch.stop)
+
+    def _shot(self, aim_mm: float, ball_speed: float, *others: Body, run_up: float = 30.0):
+        """Return a board where home flicks the ball straight at a point on away's line.
+
+        The ball lies 250 mm out in the middle, with a piece ``run_up`` mm behind
+        it on the line to the point ``aim_mm`` from the middle of the goal. It is
+        flicked just hard enough for the ball to leave at ``ball_speed`` mm/s.
+
+        Returns:
+            tuple[PhysicsWorld, Body]: The board just flicked, and away's keeper.
+        """
+        away = math.hypot(250.0, aim_mm)
+        ux, uy = 250.0 / away, aim_mm / away
+        behind = run_up + BALL_RADIUS_MM + PIECE_RADIUS_MM
+        striker = _piece("home-1", HOME, _mm(950.0 - ux * behind, 400.0 - uy * behind))
+        keeper = goalkeeper_body(AWAY)
+        world = PhysicsWorld(
+            [striker, goalkeeper_body(HOME), keeper, *others], _ball(_mm(950.0, 400.0))
+        )
+        world.ball.friction_mm_s2 = BALL_FRICTION_MM_S2
+        launch = (1.0 + PIECE_RESTITUTION) * PIECE_MASS / (PIECE_MASS + BALL_MASS)
+        needed = math.hypot(
+            ball_speed / launch, math.sqrt(2.0 * PIECE_FRICTION_MM_S2 * run_up)
+        )
+        self.assertLess(needed, MAX_FLICK_SPEED_MM_S, "too hard for one flick")
+        world.flick(
+            "home-1", Vector2(-ux, -uy) * (MAX_DRAG_MM * needed / MAX_FLICK_SPEED_MM_S)
+        )
+        return world, keeper
+
+    @staticmethod
+    def _struck_at(world: PhysicsWorld) -> float:
+        """Return when the ball will first be struck, from a copy of the board."""
+        trial = world.clone()
+        trial.run_until_settled()
+        return next(c.time_s for c in trial.contact_log if c.kind == "ball")
+
+    @staticmethod
+    def _offset(body: Body) -> float:
+        """Return how far a body is from the middle of the goal (mm)."""
+        return body.position.y * PITCH_WIDTH_MM - PITCH_WIDTH_MM / 2.0
+
+    def test_waits_for_the_reaction_then_slides_at_its_speed(self) -> None:
+        """Nothing for 0.10 s after the strike, then 300 mm/s toward the ball."""
+        world, keeper = self._shot(40.0, 765.0)
+        struck = self._struck_at(world)
+        world.step(struck + 0.0999)
+        self.assertEqual(self._offset(keeper), 0.0)
+        world.step(0.0501)
+        self.assertAlmostEqual(self._offset(keeper), 0.05 * 300.0, places=6)
+
+    def test_seeing_the_flick_gives_it_a_head_start(self) -> None:
+        """Counted from the flick, but never before the ball is struck."""
+        self._set(True, True)
+        for run_up in (30.0, 250.0):
+            with self.subTest(run_up=run_up):
+                world, keeper = self._shot(40.0, 700.0, run_up=run_up)
+                starts = max(0.10, self._struck_at(world))
+                world.step(starts - 0.0001)
+                self.assertEqual(self._offset(keeper), 0.0)
+                world.step(0.0201)
+                self.assertAlmostEqual(self._offset(keeper), 0.02 * 300.0, places=6)
+
+    def test_reaches_the_ball_and_saves_a_slow_shot(self) -> None:
+        """It stops in the ball's path, and the ball hits it."""
+        still, _ = self._shot(40.0, 668.0)
+        with patch.object(sim_physics, "GOALKEEPER_REACTS", False):
+            still.run_until_settled()
+        self.assertEqual(still.home_score, 1)
+        world, keeper = self._shot(40.0, 668.0)
+        world.run_until_settled()
+        self.assertEqual(world.home_score, 0)
+        self.assertIn("away-goalkeeper", [c.first_id for c in world.contact_log])
+        self.assertAlmostEqual(self._offset(keeper), 40.0 * 228.0 / 250.0, delta=0.6)
+
+    def test_never_passes_the_post(self) -> None:
+        """A ball heading for the post draws it to the end of its rod at most."""
+        world, keeper = self._shot(60.0, 668.0)
+        furthest = 0.0
+        while not world.run_until_settled():
+            pass
+        furthest = max(furthest, self._offset(keeper))
+        self.assertLessEqual(furthest, GOALKEEPER_RANGE_MM + 1e-6)
+        self.assertGreater(furthest, 40.0)
+
+    def test_stays_put_when_the_ball_is_not_a_shot(self) -> None:
+        """Wide, too weak to reach the line, or played by its own team."""
+        for aim, speed in ((90.0, 950.0), (30.0, 290.0)):
+            with self.subTest(aim=aim, speed=speed):
+                world, keeper = self._shot(aim, speed)
+                world.run_until_settled()
+                self.assertIn("home-1", [c.first_id for c in world.contact_log])
+                self.assertEqual(self._offset(keeper), 0.0)
+        world, _ = self._shot(40.0, 765.0)
+        own = next(b for b in world.pieces if b.body_id == "home-goalkeeper")
+        world.run_until_settled()
+        self.assertEqual(self._offset(own), 0.0)
+
+    def test_stops_short_of_a_piece_in_its_way(self) -> None:
+        """It never pushes a resting piece."""
+        blocker = _piece("away-1", AWAY, _mm(1178.0, 440.0))
+        world, keeper = self._shot(48.0, 668.0, blocker)
+        world.step(self._struck_at(world) + 0.10 + 0.08)
+        self.assertEqual([c.kind for c in world.contact_log], ["ball"])
+        self.assertAlmostEqual(
+            self._offset(keeper), 40.0 - PIECE_RADIUS_MM - 10.5 - 0.5, places=6
+        )
+        self.assertEqual(blocker.velocity.length, 0.0)
+
+    def test_stops_when_the_ball_is_deflected_away(self) -> None:
+        """It sees the new course only after the same reaction time."""
+        blocker = _piece("away-1", AWAY, _mm(1000.0, 418.0))
+        world, keeper = self._shot(48.0, 668.0, blocker)
+        trial = world.clone()
+        trial.run_until_settled()
+        hits = [c for c in trial.contact_log if c.kind == "ball"]
+        self.assertEqual([c.first_id for c in hits[:2]], ["home-1", "away-1"])
+        world.run_until_settled()
+        slide = 300.0 * (hits[1].time_s - hits[0].time_s)
+        self.assertAlmostEqual(self._offset(keeper), slide, places=6)
+
+    def test_the_ai_plans_with_the_same_goalkeeper(self) -> None:
+        """A simulated flick ends exactly where the real one does, frame by frame."""
+        for sees in (False, True):
+            with self.subTest(sees=sees), patch.object(
+                sim_physics, "GOALKEEPER_SEES_THE_FLICK", sees
+            ):
+                world, keeper = self._shot(35.0, 950.0)
+                trial = world.clone()
+                trial.run_until_settled(stop_at_goal=False)
+                for _ in range(2000):
+                    world.step(1.0 / 60.0)
+                self.assertNotEqual(self._offset(keeper), 0.0)
+                for real, planned in zip(
+                    (*world.pieces, world.ball), (*trial.pieces, trial.ball)
+                ):
+                    self.assertEqual(real.position, planned.position)
+
+    def test_switched_off_it_stays_still(self) -> None:
+        """As in the original."""
+        with patch.object(sim_physics, "GOALKEEPER_REACTS", False):
+            world, keeper = self._shot(40.0, 765.0)
+            world.run_until_settled()
+        self.assertEqual(self._offset(keeper), 0.0)
+
+
 class GoalkeeperControllerTests(unittest.TestCase):
     """The keeper in the turn cycle: the slide, then saves."""
 
@@ -331,6 +513,67 @@ class GoalkeeperControllerTests(unittest.TestCase):
         self.assertEqual(controller.outcome.reason, "save")
         self.assertEqual(controller.saves, {"away-goalkeeper": 1})
         self.assertEqual((world.home_score, world.away_score), (0, 0))
+
+    def _first_flick_after_a_turnover(
+        self, resets: bool
+    ) -> tuple[TurnController, list[TurnEvent], int]:
+        """Lose the ball in front of Home's goal and play to Away's first flick.
+
+        Home's goalkeeper starts at the post, 55 mm from its place, as in seed
+        58 at 00:41 (Q126).
+
+        Args:
+            resets: Whether the goalkeeper resets when the ball changes hands.
+
+        Returns:
+            tuple[TurnController, list[TurnEvent], int]: The controller, the
+                events up to and including the flick, and the updates it took.
+        """
+        world = PhysicsWorld(
+            [
+                _piece("home-1", HOME, _mm(400.0, 600.0)),
+                _piece("away-1", AWAY, _mm(215.0, 372.0)),
+                goalkeeper_body(HOME, 449.5 / PITCH_WIDTH_MM),
+                goalkeeper_body(AWAY),
+            ],
+            _ball(_mm(165.0, 372.0)),
+        )
+        controller = TurnController(
+            world, HOME, flick_delay_seconds=2.0, hand_over_on_loss=True
+        )
+        events: list[TurnEvent] = []
+        with patch.object(sim_turns, "GOALKEEPER_RESETS_ON_TURNOVER", resets):
+            controller._lose_possession("missed_flick", events)
+        for update in range(1, 400):
+            events.extend(controller.update(STEP))
+            if events[-1].kind == "flick":
+                return controller, events, update
+        self.fail([event.kind for event in events])
+
+    def test_keeper_resets_when_the_ball_changes_hands(self) -> None:
+        """It is in place before the new attacker's first flick, in the pause."""
+        self.assertTrue(sim_turns.GOALKEEPER_RESETS_ON_TURNOVER)
+        controller, events, updates = self._first_flick_after_a_turnover(True)
+        self.assertEqual(
+            [(event.kind, event.team) for event in events],
+            [("possession_lost", HOME), ("goalkeeper_move", HOME), ("flick", AWAY)],
+        )
+        move = events[1].goalkeeper
+        assert move is not None
+        self.assertGreater(move.distance_mm, 50.0)
+        self.assertAlmostEqual(
+            move.end.y, goalkeeper_target_y(_mm(165.0, 372.0), HOME)
+        )
+        self.assertEqual(goalkeeper_of(controller.world, HOME).position, move.end)
+
+        still, events, same_updates = self._first_flick_after_a_turnover(False)
+        self.assertEqual(
+            [event.kind for event in events], ["possession_lost", "flick"]
+        )
+        self.assertAlmostEqual(
+            goalkeeper_of(still.world, HOME).position.y * PITCH_WIDTH_MM, 449.5
+        )
+        self.assertEqual(updates, same_updates)
 
 
 class GoalkeeperPlannerTests(unittest.TestCase):

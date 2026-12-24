@@ -20,7 +20,9 @@ Goalkeeper (step 5.5): after the defender's response settles (a
 block-flick, an undone one, or no move), the defending goalkeeper slides
 along its rod (``plan_goalkeeper_move``) at ``GOALKEEPER_SPEED_MM_S``; the
 next attacking flick waits for it. A ball touching the opposing goalkeeper
-is a save: possession is lost with reason ``save``.
+is a save: possession is lost with reason ``save``. When the ball changes
+hands, the goalkeeper of the team that lost it slides into place the same way
+before the new attacker's first flick (``GOALKEEPER_RESETS_ON_TURNOVER``).
 
 Goalkeeper play-out (Q73, Q75): when the attacker has no flick that can
 touch the ball legally and the ball is at rest in its own goal area, its
@@ -63,7 +65,6 @@ from sim_ai_brain import (
     plan_team_flick,
 )
 from sim_ai_defence import (
-    GOALKEEPER_SPEED_MM_S,
     BlockPlan,
     GoalkeeperMove,
     apply_block_flick,
@@ -72,20 +73,25 @@ from sim_ai_defence import (
     plan_stuck_attacker_move,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
+from sim_ai_chances import firmest_goal, plan_chance_flick
+from sim_ai_danger import plan_danger_block
+from sim_ai_odds import plan_odds_flick
 from sim_ai_play_out import (
     PlayOutPlan,
     plan_dummy_play_out,
     plan_goalkeeper_play_out,
 )
+from sim_ai_recovery import plan_approach_move, plan_get_back
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
-    PASS_MOVEMENT_THRESHOLD_MM,
     ball_wholly_in_opponent_half,
+    pass_was_received,
     plan_last_resort_flick,
     plan_verified_team_flick,
 )
 from sim_fouls import FoulTracker
 from sim_physics import (
+    GOALKEEPER_SPEED_MM_S,
     DUMMY_GOALKEEPER_KIND,
     HOME,
     Body,
@@ -108,6 +114,11 @@ DEFAULT_FLICK_DELAY_SECONDS = 1.0
 DUMMY_SLIDE_SECONDS = 0.5
 RESPONSE_WINDOW_SECONDS = 0.10
 MAX_CONSECUTIVE_TOUCHES = 3
+# Q126: when the ball changes hands, the goalkeeper of the team that lost it slides
+# into place before the new attacker's first flick. Otherwise it stands where it last
+# stopped, because it moves only after an opposing flick. Off: as in the original.
+# How well it recovers could later follow the goalkeeping trait (T11).
+GOALKEEPER_RESETS_ON_TURNOVER = True
 
 TurnEventKind = Literal[
     "flick",
@@ -296,6 +307,13 @@ def _decide_attack(
             visited_ball_positions=ball_stops,
             kick_off_piece_id=kick_off_piece_id,
         )
+        if verified is not None and kick_off_piece_id is None:
+            # Phase 5: near goal, a flick that sets up a better next shot; otherwise
+            # one that is more likely to work with real flick error.
+            situation = (world, team, touch_counts, obstacles, ball_stops, verified)
+            verified = (
+                plan_chance_flick(*situation) or plan_odds_flick(*situation) or verified
+            )
         if verified is None and last_resort:
             verified = plan_last_resort_flick(
                 world,
@@ -303,6 +321,10 @@ def _decide_attack(
                 touch_counts,
                 obstacles,
                 kick_off_piece_id=kick_off_piece_id,
+            )
+        if verified is not None and kick_off_piece_id is None:
+            verified = (
+                firmest_goal(world, team, touch_counts, obstacles, verified) or verified
             )
         if (
             last_resort
@@ -342,8 +364,57 @@ def _decide_attack(
             return _AttackDecision(plan, "goalkeeper", play_out=play_out)
     if not plan_stuck_move:
         return _AttackDecision(plan, source)
-    move = plan_stuck_attacker_move(world, team, opposing_team(team))
+    move = _plan_stuck_move(world, team)
     return _AttackDecision(plan, source, move, stuck_planned=True)
+
+
+def _plan_stuck_move(world: PhysicsWorld, team: str) -> BlockPlan | None:
+    """Plan a stuck team's move: a block or, failing that, a piece nearer the ball.
+
+    Args:
+        world: The settled board; it is not modified.
+        team: The stuck team.
+
+    Returns:
+        BlockPlan | None: The move, or ``None`` if no legal move exists.
+    """
+    opponent = opposing_team(team)
+    return plan_stuck_attacker_move(world, team, opponent) or plan_approach_move(
+        world, team, opponent
+    )
+
+
+def _decide_block(
+    world: PhysicsWorld,
+    defending_team: str,
+    attacking_team: str,
+    last_touch_id: str | None,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle],
+) -> BlockPlan | None:
+    """Plan the defender's block-flick on a settled board.
+
+    Runs in step or on the background worker; it changes none of its arguments.
+
+    Args:
+        world: The settled board (a copy when planning in the background).
+        defending_team: The team making the block-flick.
+        attacking_team: The team in possession.
+        last_touch_id: The attacking piece that last touched the ball.
+        touch_counts: Touches used by each piece.
+        obstacles: Areas the attack's planner avoids.
+
+    Returns:
+        BlockPlan | None: The usual block; or near goal one that leaves the attack a
+            worse shot (``sim_ai_danger``); or, if switched on, a move back when too
+            few pieces are goal-side of the ball (``sim_ai_recovery``). ``None`` if no
+            legal move exists.
+    """
+    usual = plan_defender_block(world, defending_team, attacking_team, last_touch_id)
+    safer = plan_danger_block(
+        world, defending_team, attacking_team, touch_counts, obstacles, usual
+    )
+    return safer or plan_get_back(world, defending_team, attacking_team, usual) or usual
 
 
 @dataclass
@@ -664,6 +735,7 @@ class TurnController:
         self._pending_contacted = False
         self._pending_ball_start: Vector2 | None = None
         self._pending_pass_received_by: str | None = None
+        self._pending_ball_at_receiver: Vector2 | None = None
         self._pending_touch_reset_piece_id: str | None = None
         self._opponent_contact = False
         self._fouls: FoulTracker | None = None
@@ -759,6 +831,12 @@ class TurnController:
                 return events
 
             receiver_id = self._pending_pass_received_by
+            if receiver_id is not None and not pass_was_received(
+                self._pending_ball_start or self.world.ball.position,
+                self._pending_ball_at_receiver or self.world.ball.position,
+                self.world.ball.position,
+            ):
+                receiver_id = None
             if receiver_id is not None:
                 self.touch_counts[completed_piece_id] = 0
                 self.active_piece_id = receiver_id
@@ -809,37 +887,37 @@ class TurnController:
 
         if self._block_due:
             self._block_due = False
-            self._launch_block(events)
+            self._launch_block(obstacles or [], events)
             return events
 
         self._launch_next_flick(obstacles or [], events)
         return events
 
-    def _launch_block(self, events: list[TurnEvent]) -> None:
+    def _launch_block(
+        self, obstacles: list[Obstacle], events: list[TurnEvent]
+    ) -> None:
         """Plan and apply the defender's block-flick for the response window.
 
         If no legal block exists the defender does not move (Q28) and a
         ``block_none`` event is reported.
 
         Args:
+            obstacles: Areas the attack's planner avoids.
             events: The update's event list, extended in place.
         """
-        defending_team = opposing_team(self.attacking_team)
-        if self._start_planning(
-            self._finish_block_planning,
-            plan_defender_block,
-            defending_team,
+        situation = (
+            opposing_team(self.attacking_team),
             self.attacking_team,
             self.active_piece_id,
+            dict(self.touch_counts),
+            list(obstacles),
+        )
+        if self._start_planning(
+            self._finish_block_planning, _decide_block, *situation
         ):
             return
         started = perf_counter()
-        plan = plan_defender_block(
-            self.world,
-            defending_team,
-            self.attacking_team,
-            self.active_piece_id,
-        )
+        plan = _decide_block(self.world, *situation)
         self._finish_block_planning(plan, perf_counter() - started, events)
 
     def _start_planning(
@@ -984,16 +1062,14 @@ class TurnController:
 
         No flick can legally touch the ball, so the attacker moves one piece
         across the opponent's nearest route to the ball (rules, "Stuck
-        attacker"). Having missed the ball, it loses possession once the move
-        settles. If no legal move exists, possession changes at once.
+        attacker") or, with no block to make, closer to the ball. Having missed
+        the ball, it loses possession once the move settles. If no legal move
+        exists, possession changes at once.
 
         Args:
             events: The update's event list, extended in place.
         """
-        opponent = opposing_team(self.attacking_team)
-        move = plan_stuck_attacker_move(
-            self.world, self.attacking_team, opponent
-        )
+        move = _plan_stuck_move(self.world, self.attacking_team)
         self._apply_stuck_move(move, events)
 
     def _apply_stuck_move(
@@ -1258,18 +1334,16 @@ class TurnController:
             if body.team is not None and body.team != self.attacking_team:
                 self._opponent_contact = True
 
-        if (
-            self._pending_ball_start is not None
-            and self._pending_pass_received_by is None
-            and distance_between_mm(
-                self.world.ball.position,
-                self._pending_ball_start,
-            )
-            > PASS_MOVEMENT_THRESHOLD_MM
-        ):
-            for piece in self.attacking_pieces():
-                if piece.body_id != pending_id and piece.body_id in contacts:
-                    self._pending_pass_received_by = piece.body_id
+        if self._pending_pass_received_by is None:
+            teammates = {piece.body_id for piece in self.attacking_pieces()}
+            for contact in self.world.contact_log:
+                if (
+                    contact.kind == "ball"
+                    and contact.first_id != pending_id
+                    and contact.first_id in teammates
+                ):
+                    self._pending_pass_received_by = contact.first_id
+                    self._pending_ball_at_receiver = contact.ball_position
                     break
 
     def _world_is_settled(self) -> bool:
@@ -1293,7 +1367,16 @@ class TurnController:
         reason: PossessionLossReason,
         events: list[TurnEvent],
     ) -> None:
-        """End the sequence, or hand the attack over, after a lost ball."""
+        """End the sequence, or hand the attack over, after a lost ball.
+
+        On a hand-over the goalkeeper of the team that lost the ball is due a
+        slide into place (Q126), which the new attacker's first flick waits
+        for. It runs during the usual pause, so it takes no extra time.
+
+        Args:
+            reason: Why the ball was lost.
+            events: The update's event list, extended in place.
+        """
         event = TurnEvent(
             "possession_lost",
             self.attacking_team,
@@ -1309,6 +1392,7 @@ class TurnController:
         self.flicks_taken = flicks_taken
         self._dummy_slide = dummy_slide
         self._delay_remaining = self.flick_delay_seconds
+        self._keeper_due = GOALKEEPER_RESETS_ON_TURNOVER
 
     def _launch_next_flick(
         self,

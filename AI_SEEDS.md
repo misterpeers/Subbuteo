@@ -87,63 +87,58 @@ event.
 
 ## Match harness seeds 0 to 19
 
-**Code state:** 2026-12-21, after Q95 D (on a last touch, an aimed long
-pass that stops just short of a teammate replaces an unaimed hoof, an
-exploratory flick sending the ball over 200 mm). Earlier: Q109 (the
-"slow siege" stopped, and more open goal preferred near goal), Q106
-(play brought in from the wings, controlled flicks), Q104 (every
-play-out is a dummy goalkeeper flick) and Q103 (the goal lines hold the
-ball). Q95 D changes only seeds 0, 8, 16 and 17 below; the rest play as
-in the previous listing.
-**Settings:** the harness defaults: 5-a-side, line defence, goalkeepers,
-coin toss on, flick accuracy on, 2-minute halves.
-**Totals:** 14 goals in 20 matches (no own goals), 12 saves, 8
-goalkeeper play-outs (all dummy flicks), 3 illegal block-flicks, 6
-aimed long passes.
+**Code state:** 2026-12-24, the end of phase 5 of the new version, which replaced the
+original that day. Half the time, the attacker looks for flicks that set up a shot (Q129)
+and avoids flicks that seldom work (Q130), and the defender looks for the block that leaves
+the worst shot (Q131). The ball slows at 450 mm/s², the goalposts are round, pieces weigh
+2.1 g and the ball 1.5 g, and the goalkeeper reacts to shots in 0.25 seconds. The archived
+original plays different matches; its own list is in `archive/original/AI_SEEDS.md`.
+**Settings:** the harness defaults: 5-a-side, line defence, goalkeepers, coin
+toss on, flick accuracy on, 2-minute halves.
+**Totals:** 18 goals in 20 matches (no own goals), 13 saves, 11 dummy
+goalkeeper flicks and 3 illegal block-flicks.
 
 | Seed | Score (Home-Away) | Kicks off | Goals | Saves | Also |
 |---|---|---|---|---|---|
-| 0 | 1-0 | Home | 01:08 Home | | 00:57 Away long pass; 5 attacks blocked; 4 stuck attacks; 03:37 Home dummy flick; 03:49 foul by Home |
-| 1 | 0-0 | Away | | 01:26 Home keeper | 3 attacks blocked; 3 missed flicks; 00:30 foul by Home; 03:31 Home long pass |
-| 2 | 0-1 | Home | 02:25 Away | 00:56 Away keeper | Fouls by Away 00:25 and 03:13, by Home 03:41 |
-| 3 | 0-0 | Away | | 01:36 Home keeper | 01:01 illegal block-flick by Away, undone; 2 stuck attacks; 03:55 Home long pass |
-| 4 | 0-1 | Home | 01:14 Away | 00:24 Away keeper; 02:51 Home keeper | Away dummy flicks 00:30 and 00:37; 4 missed flicks |
-| 5 | 0-0 | Home | | | 02:45 illegal block-flick by Away, undone; 03:28 foul by Home |
-| 6 | 0-2 | Away | 01:20 Away, 03:03 Away | | 3 fouls |
-| 7 | 0-0 | Home | | 00:57, 02:32 Home keeper; 03:27 Away keeper | 3 missed flicks |
-| 8 | 1-1 | Home | 01:45 Away, 03:25 Home | | 00:18 Away dummy flick; 02:33 Away long pass; fouls by Away 00:53 and 02:58 |
-| 9 | 0-0 | Home | | | 3 attacks blocked; 03:48 foul by Away |
-| 10 | 0-1 | Away | 01:30 Away | | 3 missed flicks; fouls by Home 02:14 and 03:20 |
-| 11 | 0-1 | Away | 01:45 Away | | 4 fouls |
-| 12 | 0-0 | Away | | | 5 attacks blocked |
-| 13 | 1-1 | Home | 03:30 Home, 03:58 Away | | Fouls by Away 01:32 and 02:21 |
-| 14 | 0-1 | Home | 01:38 Away | | 2 goal-line transfers; 00:14 foul by Home |
-| 15 | 0-0 | Home | | | 2 stuck attacks; 02:44 foul by Home |
-| 16 | 0-0 | Home | | 03:18 Home keeper | 00:46 Home long pass; 5 attacks blocked; 02:50 illegal block-flick by Home, undone; Home dummy flicks 03:21 and 03:24; fouls by Home 00:19 and 03:06 |
-| 17 | 0-0 | Away | | | 01:11 Home long pass; 02:29 Away dummy flick; fouls by Away 01:02 and 03:04 |
-| 18 | 1-0 | Away | 01:50 Home | 02:46 Away keeper; 03:57 Home keeper | 7 attacks blocked; 02:48 Away dummy flick |
-| 19 | 0-1 | Home | 01:24 Away | 02:42 Away keeper | 02:11 foul by Away |
+| 0 | 1-0 | Home | 01:42 Home |  | 3 stuck attacks |
+| 1 | 0-0 | Away |  |  |  |
+| 2 | 0-0 | Home |  |  | 2 stuck attacks |
+| 3 | 1-0 | Away | 03:51 Home |  | 02:22 illegal block-flick by Home, undone; 4 attacks blocked |
+| 4 | 0-1 | Home | 02:43 Away | 01:08 Away keeper | Foul by Away 03:55 |
+| 5 | 3-2 | Home | 00:21 Home, 00:54 Away, 01:24 Home, 02:54 Home, 03:22 Away |  | Foul by Away 02:15 |
+| 6 | 1-0 | Away | 02:29 Home | 00:46 Away keeper | Away dummy flick 01:34; 4 stuck attacks |
+| 7 | 0-0 | Home |  |  | Away dummy flick 01:04; 5 attacks blocked |
+| 8 | 0-0 | Home |  |  | 03:41 illegal block-flick by Away, undone; 3 stuck attacks |
+| 9 | 1-0 | Home | 00:25 Home | 03:40 Away keeper | 2 stuck attacks |
+| 10 | 2-0 | Away | 01:00 Home, 01:53 Home |  | Away dummy flick 02:42; foul by Home 02:39; 4 attacks blocked |
+| 11 | 0-0 | Away |  | 01:17 Home keeper | 03:31 illegal block-flick by Home, undone; foul by Home 02:08; 3 missed flicks |
+| 12 | 0-0 | Away |  |  | Away dummy flick 01:21; 4 stuck attacks |
+| 13 | 1-0 | Home | 00:55 Home | 02:33 Home keeper | Home dummy flick 02:36 |
+| 14 | 2-2 | Home | 00:39 Home, 02:25 Away, 02:53 Home, 03:40 Away |  |  |
+| 15 | 0-0 | Home |  | 02:47 Home keeper | Home dummy flick 02:55; foul by Away 03:09; 4 attacks blocked; 2 stuck attacks |
+| 16 | 0-0 | Home |  | 03:22 Home keeper, 03:30 Home keeper, 03:35 Home keeper, 03:40 Home keeper | 5 stuck attacks |
+| 17 | 0-0 | Away |  | 02:42 Away keeper | Away dummy flicks 02:45 and 03:47; foul by Away 00:59; 2 stuck attacks |
+| 18 | 0-0 | Away |  | 02:36 Away keeper | Away dummy flicks 02:39, 02:42 and 03:26; foul by Home 00:25; 3 missed flicks; 4 stuck attacks |
+| 19 | 1-0 | Home | 00:25 Home | 01:44 Away keeper |  |
 
 ### Good seeds to start with
 
 | To see | Watch |
 |---|---|
-| Goals | 6 (01:20 and 03:03), 13 (03:30 and 03:58, two late goals), 8 (01:45 and 03:25) |
-| An aimed long pass on a last touch (Q95 D) | 8 (02:33, Away), 0 (00:57, Away), 16 (00:46, Home), 17 (01:11, Home) |
-| Play near goal without the slow siege (Q109) | 18 (Home scores at 01:50; the Home keeper saves at 03:57) |
-| Saves | 7 (three), 4 (00:24 and 02:51), 18 (02:46 and 03:57) |
-| The goalkeeper playing the ball out | 16 (Home dummy at 03:21 and 03:24), 4 (Away dummy at 00:30 and 00:37), 18 (a save at 02:46, then the dummy at 02:48) |
-| Missed flicks | 4 (four), 1, 7 and 10 (three each) |
-| Defenders blocking | 18 (seven attacks blocked), 0, 12 and 16 (five) |
-| Fouls | 11 (four), 2 and 6 (three) |
-| Illegal block-flicks | 3 (01:01), 5 (02:45), 16 (02:50) |
-| A goalless match | 12 (nothing but attacks and blocks) |
+| Goals | 5 (3-2: 00:21, 00:54, 01:24, 02:54 and 03:22), 14 (2-2: 00:39, 02:25, 02:53 and 03:40), 10 (01:00 and 01:53) |
+| Saves | 16 (four, from 03:22 to 03:40) |
+| The goalkeeper playing the ball out | 18 (02:39, 02:42 and 03:26), 17 (02:45 and 03:47), 6 (01:34) |
+| Defenders blocking | 7 (five attacks), 3, 10 and 15 (four each) |
+| Fouls | 5 (02:15), 10 (02:39), 11 (02:08) |
+| An illegal block-flick | 3 (02:22), 11 (03:31), 8 (03:41) |
+| A defender choosing the smarter block | 4 (01:35), 2 (03:51), 1 (01:43): after the usual block the attack would have scored about nine times in ten; after this one, never in the AI's tries |
+| A stuck team bringing a piece round to reach the ball | 12 (00:11, 01:17 and 02:49), 6 (00:21 and 03:32), 8 (01:12 and 03:11) |
 
 ## Keeping this file up to date
 
 Any change to the rules, the AI or the physics changes which match each
 seed plays, so after such a change the listing above is out of date until
-it is refreshed. The AI refreshes it after each change that alters matches
-(it plays seeds 0 to 19 with the harness settings), and updates the code
+it is refreshed. The AI refreshes it after each change that alters matches,
+with `python prototype/seed_catalogue.py 0 20 table`, and updates the code
 state line. When a report recommends seeds to watch, they refer to the code
 at the time of the report.

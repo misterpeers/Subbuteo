@@ -26,10 +26,19 @@ These files are imported so they are loaded at the start of every session:
 
 ## Commands
 
-- Tests: `python -m unittest discover -p "test_*.py"`
+- Tests: `python -m unittest discover -p "test_*.py"`, or the same tests in four
+  parallel parts with `bash prototype/run_suite.sh .`
 - Scenario harness: `python sim_scenarios.py --count 100 --seed 0 --team home`
+- Match harness: `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2`
 - Current baselines are recorded in the "Next task" section of
   [AI_NOTES.md](AI_NOTES.md).
+
+## The archive
+
+`archive/original/` holds the simulator as it was before the new physics engine
+(replaced on 2026-12-24), and `archive/OFFSHOOT.md` records how the two differed.
+Leave the archive as it is unless the user asks. Do not use its rules, module
+guide or seed list for the current version.
 
 ## Documentation and code changes
 

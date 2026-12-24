@@ -65,9 +65,11 @@ from typing import Literal
 from sim_physics import (
     AWAY,
     BALL_FRICTION_MM_S2,
+    BALL_MASS,
     BALL_RADIUS_MM,
     HOME,
     PIECE_FRICTION_MM_S2,
+    PIECE_MASS,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -105,8 +107,6 @@ MATCH_FLICK_DELAY_SECONDS = 2.0
 KICK_OFF_AREA_MARGIN_MM = 20.0
 KICK_OFF_TAKER_GAP_MM = 2.0
 CENTRE_CIRCLE_RADIUS_MM = 120.0
-PIECE_MASS = 22.0
-BALL_MASS = 2.7
 
 MatchPhase = Literal["play", "goal", "time_up", "half_time", "full_time"]
 MatchEventKind = Literal[

@@ -14,6 +14,8 @@ from sim_physics import (
     Body,
     PhysicsWorld,
     Vector2,
+    PIECE_MASS,
+    BALL_MASS,
 )
 from sim_scenarios import build_world, random_setup
 from sim_turns import TurnController
@@ -28,7 +30,7 @@ def _piece(body_id: str, team: str, position: Vector2) -> Body:
         body_id=body_id,
         position=position,
         radius_mm=PIECE_RADIUS_MM,
-        mass=22.0,
+        mass=PIECE_MASS,
         team=team,
     )
 
@@ -39,7 +41,7 @@ def _world(pieces: list[Body], ball_position: Vector2) -> PhysicsWorld:
         body_id="ball",
         position=ball_position,
         radius_mm=BALL_RADIUS_MM,
-        mass=2.7,
+        mass=BALL_MASS,
         kind="ball",
     )
     return PhysicsWorld(pieces, ball)
@@ -421,7 +423,8 @@ class TurnControllerTests(unittest.TestCase):
 
         with patch("sim_turns.plan_verified_team_flick", return_value=None), \
                 patch("sim_turns.plan_last_resort_flick", return_value=None), \
-                patch("sim_turns.plan_stuck_attacker_move", return_value=None):
+                patch("sim_turns.plan_stuck_attacker_move", return_value=None), \
+                patch("sim_turns.plan_approach_move", return_value=None):
             events = _run_until_finished(controller)
 
         self.assertEqual([event.kind for event in events], ["possession_lost"])
@@ -689,11 +692,10 @@ class BackgroundPlanningTests(unittest.TestCase):
     def test_same_play_as_planning_in_step(self) -> None:
         """Attacks, block-flicks and stuck moves match exactly, flick by flick.
 
-        3 v 2 seeds 0 and 7 score; seed 2 ends stuck with no legal move;
-        4 v 4 seed 7 ends with a stuck attacker's move (seed 1 until the
-        Q68 cap).
+        Three 3 v 2 seeds, and 4 v 4 seed 157, which ends with a stuck
+        attacker's move.
         """
-        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (7, 4, 4)):
+        for seed, pieces, defenders in ((0, 3, 2), (2, 3, 2), (7, 3, 2), (157, 4, 4)):
             with self.subTest(seed=seed, pieces=pieces, defenders=defenders):
                 sizes = {"pieces": pieces, "defenders": defenders}
                 in_step = self._controller(seed, **sizes)

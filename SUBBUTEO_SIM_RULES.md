@@ -4,9 +4,8 @@ This is the project's self-contained, canonical rules reference. It states
 decided rules and the current implementation status. Open questions are kept
 in [AI_QUERIES.md](AI_QUERIES.md), not here.
 
-It describes the original simulator. A second version with a new physics
-engine is being developed in `offshoot/`. It follows these rules except where
-[offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md) says otherwise.
+The simulator was rebuilt on a new physics engine in December 2026. The version
+before that is kept in `archive/original/`, with its own copy of these rules.
 
 # Subbuteo game
 
@@ -83,10 +82,15 @@ Use these terms consistently in project discussions, documentation, and code:
 | Penalty-area width × depth (default render) | 390 × 150 mm |
 | Goal-area width × depth | 240 × 60 mm |
 | Goal width × depth × height | 120 × 60 × 40 mm |
+| Goalposts | Round, 4 mm thick, fronts level with the goal line |
 | Center-circle radius | 120 mm |
 | Penalty-spot distance from goal line (default render) | 90 mm |
 | Ball radius | 11 mm |
+| Ball weight | 1.5 g |
+| How quickly the rolling ball slows | 450 mm/s² |
 | Player-piece base (OO scale, 1:76) | 18.5 mm diameter (9.25 mm radius) |
+| Player-piece weight | 2.1 g |
+| How quickly a sliding player piece slows | 1,200 mm/s² |
 | Goalkeeper footprint (width across × thickness along the pitch) | 21 × 8 mm rectangle |
 | Side-wall coefficient of restitution | 0.65 recommended |
 
@@ -95,6 +99,11 @@ spinning, and curling trajectories. The current simulator uses its existing
 friction model; spin and curling are future enhancements and are not currently
 simulated. These are qualitative physical specifications; no additional
 profile dimensions or spin parameters are defined.
+
+The weights come from the 1995 FISTF rules, which allow a figure of 1.4 to 2.8 g
+and give the ball 1.5 g. A ball that hits a resting player piece nudges it: about
+8 mm in a typical hit, and over 100 mm in a very hard one. Nothing moves the
+goalkeeper, because it is held on its rod.
 
 For collision calculations, model the ball and field player pieces as circles
 using their specified radii. Model the goalkeeper with a rectangular footprint,
@@ -250,6 +259,9 @@ or gameplay rules.
   ball (in the net, or in the frame beside it), in about half a second on the match clock, and slides
   back once play has stopped. The empty pitch design preview does not
   show it.
+- **Goalposts (match view):** Draw the four round posts to scale at the front
+  corners of the goals, at least 2 pixels in radius, with the opening always
+  at its true width. The empty pitch design preview does not show them.
 - **Scaling:** Convert all piece dimensions from millimeters using the same
   uniform pitch scale; render in screen pixels only at the drawing boundary.
 
@@ -276,6 +288,10 @@ or gameplay rules.
   the ball can cross the goal-line plane into the net without rebounding from
   the goal line. Passing through the goal mouth does not by itself count as a
   goal; see [Goals and shooting](#goals-and-shooting).
+- **Goalposts:** A round post stands at each side of the goal mouth. Only the
+  ball can touch it. The ball glances off along the true line of contact, so a
+  shot can go in off a post. A ball that comes back out off a post counts as
+  touching the goal line inside the goal-area span, so possession changes.
 - **Ineligible attempt:** A non-own-goal attempt that passes through the goal
   mouth from outside the shooting area enters the net but is not scored. It
   does not rebound from the goal-line plane; in the current simulation it is
@@ -456,7 +472,10 @@ match for both teams, with the line defence as the default.
   touch the ball, it does not give up. It makes a block-flick style move with
   one field piece instead, placed to obstruct the opponent's next move. The
   move follows the block-flick constraints below: capped strength, and no
-  contact with the ball or an opposing piece. Because the attacker did not
+  contact with the ball or an opposing piece. If it has no such move to make, it
+  brings a piece round to the nearest open spot, one with a clear way to the
+  ball, under the same limits, so that a ball neither team can reach does not
+  stay where it is. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
   The exception is a ball at rest inside the attacker's own goal area:
@@ -505,8 +524,8 @@ match for both teams, with the line defence as the default.
   reset to zero.
 - **Decision time:** The 0.10-second window is the defending player's time
   to decide. While the AI players are equal, it is not enforced on the AI's
-  planning time; the time is measured and reported. Enforcing it belongs to
-  a later decision-speed trait.
+  planning time; the time is measured and reported. (A decision-speed
+  trait was considered and dropped, Q136.)
 - A legal block-flicked piece stays where its block-flick leaves it for
   subsequent play.
 - The block-flick is a real flick, resolved until everything has stopped and
@@ -748,6 +767,14 @@ The figures are provisional, to tune in testing.
   the span the ball's center can pass through. A ball no deeper than the
   goalkeeper is matched across, as far as the posts allow. Otherwise it returns to the middle of its
   goal. This is to be reviewed in testing.
+- **During a shot:** it slides along its rod toward where the ball will pass,
+  starting **0.25 seconds** after the ball is struck, at the same 300 mm/s. It
+  never passes a post, and stops short of a piece in its way. If the ball is
+  deflected, it reacts to the new course after another 0.25 seconds. The AI
+  players allow for this when they plan.
+- **When the ball changes hands:** the goalkeeper of the team that lost the
+  ball slides into place before the new attackers' first flick. It fits in the
+  normal pause, so it takes no match time.
 
 ## AI objectives and decision priorities
 
@@ -770,7 +797,9 @@ Apply these priorities in order; a higher priority overrides a lower one.
    `X < 280 / L` toward decreasing X, where `L` is the playing-area length in
    millimeters) **and** there is a clear vector to the goal mouth, shoot.
    **Shoot hard:** a shot is struck firmly, not rolled in; among the shots
-   that score (as the AI judges them), the hardest is played. Shots are
+   that score (as the AI judges them), the hardest is played. Any other
+   flick that would score is also played the way that sends the ball over
+   the line fastest, so goals do not trickle in. Shots are
    not bound by the balanced advance rule, which covers moves.
 2. **Keep possession and avoid fouls:** Contact the ball before any defender.
    If a direct path risks illegal contact, choose another figure; consider a
@@ -864,6 +893,22 @@ shot-line blocks out of the goal area (rule 2) left scoring about the
 same over 120 matches but raised saves by two thirds (72 to 122), with
 somewhat more stuck attacks (117 to 156).
 
+### Thinking skills
+
+On top of the priorities above, each AI player has three skills. Each is a
+dial from 0 (never) to 1 (always): how often the player stops to think that
+way.
+
+| Skill | What it does |
+|---|---|
+| **Creating chances** | Near the opponent's goal with no scoring shot, the attacker looks for the flick that leads to the best shot after the defender's reply |
+| **Playing the odds** | Before a flick, the attacker tries it in simulation with real flick error. If it works less than 90% of the time, it looks for a clearly better one, with progress still counting |
+| **Reading the danger** | Near its own goal, the defender checks whether the attack could still score after its usual block. If so, it compares other legal blocks, including between an attacker and the ball, and plays the one that leaves the least danger. The strength limits on blocks are the same |
+
+Equal AI players are **average**: all three dials are at 0.5. Weak players are
+at 0.2 and experts at 1. Today the dials apply to both teams at once; setting
+them per team belongs to the player traits.
+
 ### Clear lanes and bank passes
 
 - **Clear lane:** A shot or pass has a clear lane if simulating the flick with
@@ -897,43 +942,46 @@ Resolve competing collision events in order of time of contact rather than by
 arbitrary processing order. If two events happen at exactly the same moment,
 a defending piece's touch takes precedence; for example, a defender touching
 the ball at the instant it reaches the goal line or goal mouth counts as a
-touch by the defender. The simulator orders contacts by physics sub-step
-(1/120 s) and applies this tie-break within a sub-step; exact time of
-contact within a sub-step is a future physics refinement.
+touch by the defender. The physics engine works out the exact time of every
+contact.
 
 ## Implementation status
 
 This section records what the code does today, so that rules above are not
 mistaken for implemented behavior. See [MODULES.md](MODULES.md) for the module
 guide. Core modules are named for their responsibility, not for a mode: the
-training demo and the future full match both use the same physics, planner and
-turn controller.
+AI tester and the match both use the same physics, planner and turn
+controller.
+
+Measurements below dated before 2026-12-22, or without a date, were made with the
+earlier physics engine unless they say otherwise. They explain why a rule was
+chosen; the current figures are under "Scenario harness" and "Match harness".
 
 ### Implemented
 
-- **Physics:** Headless circle physics for pieces and the ball, the
-  goalkeeper as an immovable 21 × 8 mm rectangle (circle-against-rectangle
-  collisions, with a corner hit rebounding diagonally), wall and net
-  rebounds, the goal lines holding the ball outside the goal mouth
-  whichever way it moves (Q103; before, a push could leave it up to
-  about 3.5 mm past the line), goal-line possession transfers, shooting-area goal eligibility
-  (judged from the ball center when the flick begins), and own goals.
-  The collision checks skip pairs of bodies that are clearly too far apart
-  to touch (pairs with a goalkeeper included), and pieces at rest are left
-  untouched in each step. This makes simulation two to four times faster
-  without changing any result; a further cut in 2026-12 (the quick test
-  run before any collision check is called) made each step about a third
-  faster again, also with identical results.
-  Contacts are recorded in the order they happen, by sub-step, with a
-  defending piece's touch first within a sub-step (see "Engine state
-  cycle"). The board can be saved and put back, which is how an illegal
-  block-flick is undone. For the goalkeeper's play-out, the goalkeeper
-  can slide along its rod at a set speed into the ball (it is still
-  never pushed; the ball rebounds with the keeper's speed added; no
-  longer used by the AI since Q104), and a
-  team's dummy goalkeeper can be put on the board as a circular figure
-  that may stand only behind its own goal line, in its net or beside it
-  within the goal-area width, then taken off again.
+- **Physics:** Headless circle physics for pieces and the ball, with the
+  goalkeeper as an immovable 21 × 8 mm rectangle (a corner hit rebounds
+  diagonally), round goalposts, wall and net rebounds, goal-line possession
+  transfers, shooting-area goal eligibility (judged from the ball center when
+  the flick begins), and own goals. Between contacts a body slides in a
+  straight line and slows at a steady rate, so its position at any moment is
+  a formula. The engine works out when the next contact, rebound or stop
+  will happen, jumps straight there, applies it, and looks for the next one.
+  Two things follow. The ball always leaves along the true line of contact.
+  And the frame rate cannot change the result, so with no flick error every
+  live flick ends exactly where the AI simulated it. A whole flick takes
+  about 0.3 ms to simulate, about 24 times faster than the earlier engine,
+  and agreed with a very fine run of it (0.07 mm at the median, over 557
+  recorded flicks).
+  Contacts are recorded in the order they happen, with a defending piece's
+  touch first in a true tie (see "Engine state cycle"). The board can be
+  saved and put back, which is how an illegal block-flick is undone. The
+  goalkeeper's reaction to a shot is part of the physics, so live play and
+  the AI's simulations share it. A team's dummy goalkeeper can be put on the
+  board as a circular figure that may stand only behind its own goal line,
+  in its net or beside it within the goal-area width, then taken off again.
+  The rod goalkeeper can also slide into the ball at a set speed (a knock);
+  the AI no longer uses this since Q104.
 - **Attack direction:** The home team attacks toward increasing X and the away
   team toward decreasing X. The planner accepts an attack direction and mirrors
   its calculations, so both teams get identical plans for mirrored positions.
@@ -1007,6 +1055,21 @@ turn controller.
   goals (94 to 112), but the extra goals came from close in (under
   100 mm out, 19 to 33), so it is off; kept as a named setting for later
   traits (intelligence, risk, composure).
+- **Creating chances (Q127 to Q129):** with the ball within 480 mm of the
+  goal line and no scoring flick chosen, the attacker plays out each
+  promising flick, the defender's reply and the goalkeeper's move, then
+  tries the shot it would have next with real flick error. The best flick is
+  played if it gives at least a 25% chance and beats the usual choice
+  (`sim_ai_chances.py`). Over 120 seeded matches: 86 goals with players who
+  never look, 126 at half and 152 with players who always look.
+- **Playing the odds (Q130):** built as described under "Thinking skills"
+  (`sim_ai_odds.py`): 12 tries of the chosen flick, then up to eight
+  others. Over 120 seeded matches at half, missed flicks fell from 135 to
+  105 and attacks blocked by a defender from 299 to 233, with goals 126 to
+  134.
+- **Firm goals:** an exploratory or last-resort flick that would score is
+  swapped for the one that sends the ball over the line fastest
+  (`FIRM_GOALS`). A typical goal crosses at about 850 mm/s.
 - **Simulation-verified flicks:** Before a flick is used, it is simulated on a
   copy of the world through the normal physics. Flicks that miss the ball,
   strike another piece before the ball, touch an opposing piece, lose
@@ -1098,6 +1161,14 @@ turn controller.
   touches nothing; the next attacking flick waits until it has stopped.
   The attacker's lookahead on a final touch plays the goalkeeper's move
   too. The response window is not enforced on planning time.
+- **Reading the danger (Q131):** built as described under "Thinking skills"
+  (`sim_ai_danger.py`). The attacker's lookahead still expects the usual
+  block. Over 32 full matches at half it took goals from 10.3 to 8.7 a
+  match, with as many saves.
+- **Getting back (built, switched off):** a defender whose pieces have all
+  been passed brings one back in front of its goal (`GETTING_BACK`). It
+  works, but the attack then scores round it, so goals did not fall (Q132).
+  Kept for a later defensive trait, or 11-a-side.
 - **Last-resort flick and stuck attacker move:** When no flick can keep
   the ball and the opponent has field pieces that respond, the attacker
   plays a last-resort flick: the planner's shots (planned without the
@@ -1111,7 +1182,12 @@ turn controller.
   the ball left nearest the opponent's goal). Only if none exists does
   the attacker move one piece across the opponent's nearest route to the
   ball under the same cap and legality rules, and possession then
-  changes. If no such move exists either, possession changes at once.
+  changes. If there is no such move, it brings a piece round to the nearest
+  spot from which it could play the ball, going round a crowd if it must
+  (`sim_ai_recovery.py`, Q131 to Q133). In 64 full matches no ball stayed
+  jammed: there were never more than two stuck attacks in a row with nobody
+  playing the ball between them. If no legal move exists at all, possession
+  changes at once.
 - **Goalkeeper playing the ball out:** Built as described under
   "Goalkeeper": when the team would otherwise make its stuck move and
   the ball is at rest in its own goal area (240 × 60 mm, the goal mouth
@@ -1164,32 +1240,27 @@ turn controller.
   last-resort flick or a goalkeeper play-out.
 - **Scenario harness:** Seeded random attacking scenarios run headlessly to
   report goal rate, flicks per goal, outcome counts, decision statistics and
-  reproducible failing seeds. Reference result, 100 seeds with three pieces:
-  100% goal rate (5.5 flicks per goal)
-  with verification, against 23% without it. With four pieces, as in a
-  5-a-side team: 100% (5.6 flicks per goal). For testing only, the harness
-  can add static opposing pieces between the ball and the goal; with two
-  of them the goal rate stays at 100% (5.7 flicks per goal with three
-  pieces, 5.6 with four), and bank passes are used in about 2% of
-  decisions. It can also add defending pieces on the 2-2 formation spots
-  that block-flick (and close in): 80% goals with three attackers
-  against two defenders, 91% with four against two, and 81% with four
-  against four (about 9.4 to 10.8 flicks per goal); failed attacks end
-  about equally with the attacker stuck or with the ball hitting a
-  defender. (These runs have no goalkeeper, and a field piece does not
-  block the shot line inside the goal area, so a ball worked that deep
-  is left open; with the goalkeeper the rate is far lower.) An option
-  adds the opposing goalkeeper (off by default): 100% with three pieces
-  and 100% with four (it stays central, as with no defenders there is
-  no response window), and 33% with four against four defenders and the
-  goalkeeper (11.5 flicks per goal), with 17 attacks ending in a save
-  and 25 stuck.
-  With perfect aim the attacker never chooses a shot it expects to be
-  saved while a better flick exists. The harness runs with exact flicks
-  unless asked for flick accuracy (`--variation`). These per-attack
-  rates are diagnostics, not match targets. As a guide, a realistic
-  full match has about 2 to 8 goals in total; this is not a requirement,
-  and the game is not restricted to keep scores in that range.
+  reproducible failing seeds. For testing only, it can add static opposing
+  pieces between the ball and the goal (blockers), defending pieces on the
+  2-2 formation spots that block-flick and close in, and the opposing
+  goalkeeper. Reference results, 100 seeds each:
+
+  | Attackers against | Goals | Flicks per goal |
+  |---|---|---|
+  | Nobody, 3 / 4 attackers | 100% / 100% | 5.0 / 4.8 |
+  | 2 blockers, 3 / 4 attackers | 100% / 100% | 5.7 / 5.4 |
+  | 2 defenders, 3 / 4 attackers | 85% / 93% | 7.6 / 6.9 |
+  | 4 defenders, 4 attackers | 87% | 6.6 |
+  | The goalkeeper, 3 / 4 attackers | 100% / 100% | 5.4 / 5.0 |
+  | 4 defenders and the goalkeeper, 4 attackers | 61% | 9.8 |
+
+  With the goalkeeper alone it stays central, as with no defenders there is
+  no response window. Failed attacks mostly end with the attacker stuck, or
+  in a save. The harness runs with exact flicks unless asked for flick
+  accuracy (`--variation`). These per-attack rates are diagnostics, not
+  match targets. As a guide, a realistic full match has about 2 to 8 goals
+  in total; this is not a requirement, and the game is not restricted to
+  keep scores in that range.
 - **Match flow (headless):** A match between two equal AI players runs
   without a window: the first 5-a-side match's goalkeeper and four field
   pieces per team (the goalkeepers back in the middle of their goals,
@@ -1234,48 +1305,18 @@ turn controller.
   watched in the match view's replay viewer, below), and
   matches can run on several processor cores with the same results.
   Every kick-off is the same board, but each real flick has its seeded
-  error, so matches differ from seed to seed. Reference result, ten
-  matches from seed 0 with 2-minute halves (4 minutes each): 7 goals
-  (0 to 2 a match, no own goal), about 5.2 per 30 minutes; 110 attacks,
-  ending blocked by a defender 25% of the time, time up 18%, a missed
-  flick 18%, a foul 11%, stuck 8%, a save 7%, a goal 6% and a goal-line
-  transfer 5%; four goalkeeper play-outs (all dummy flicks); no short
-  kick-off and two illegal block-flicks. Seeds 0 to 19 gave 14 goals,
-  about 5.2 per 30 minutes; ten short matches are only a rough guide.
-  Over 120 matches (seeds 0 to 119), the aimed long pass on a last
-  touch (Q95 D, 2026-12-21) took unaimed last-touch hoofs from 95 to 64
-  with scoring about the same (87 to 84 goals).
-  Over 120 matches (seeds 0 to 119), stopping the slow siege near goal
-  (Q109, 2026-12-20) took goals beginning under 100 mm from the goal
-  line from 19 to 15 and all goals from 94 to 87, with fewer stuck
-  attacks (141 to 131).
-  Over 120 matches (seeds 0 to 119), measuring progress toward the goal
-  mouth and preferring controlled flicks (Q106) gave a tenth more shots
-  (256 to 282) and a sixth fewer attacks entering the shooting area out
-  wide, with scoring about the same (91 to 94 goals). Over 120 matches (seeds 0 to 119), letting the dummy play out
-  a ball behind its keeper (Q99) left attacking goals at 82 and cut
-  stuck attacks from 207 to 137 and goal-line transfers from 119 to
-  75. Over 120 matches, playing the hardest scoring shot (Q97)
-  raised the median shot strength from 0.66 to 0.91 with scoring about
-  the same (78 to 82 attacking goals). Over 60 matches (seeds 0 to 59), refusing flicks off the
-  team's own goalkeeper took goals from 37 to 42 and stuck attacks
-  from 83 to 74. Over 120 matches, keeping shot-line blocks out of
-  the goal area left scoring about the same (87 to 80 goals) and raised
-  saves from 72 to 122. Over 120 matches (seeds 0 to 119), letting a lane guard block
-  the shot line near goal and counting only pass lanes within reach
-  took scoring from about 7.3 to 5.4 goals per 30 minutes, with fewer
-  saves (more shots meet a field piece first) and fewer stuck attacks.
-  Over 60 matches (seeds 0 to 59), the 2-second pause between
-  flicks brought scoring from about 11 to about 8 goals per 30 minutes
-  (it was 1 second), with how attacks end unchanged apart from more
-  ending at time up. Earlier steps: the near-goal shot-line order and
-  bonus took seeds 0 to 19 from 33 goals to 26 with more attacks
-  blocked; the larger flick error (1.5 degrees, 4.5%, was 1 degree,
-  3%) from 42 to 33, by ending more attacks with a miss or a foul; and
-  own goals fell from 12 to 1 in 30 matches once the attacker stopped
-  accepting flicks that its own simulation showed going into its own
-  goal. (With the earlier 20% to 60% block-flick cap: 43 goals, about
-  32 per 30 minutes.)
+  error, so matches differ from seed to seed. Reference results:
+  - **Ten matches from seed 0 with 2-minute halves:** 10 goals (0 to 5 a
+    match); 78 attacks, ending blocked by a defender 26% of the time, time
+    up 26%, stuck 22%, a goal 13%, a missed flick 8%, a save 4% and a foul
+    3%; two dummy goalkeeper flicks and two illegal block-flicks.
+  - **120 matches with 2-minute halves (seeds 0 to 119):** 102 goals (1 own
+    goal), 6.4 per 30 minutes, and 79 saves.
+  - **32 full 30-minute matches (seeds 0 to 31):** 8.4 goals each, from 4
+    to 15, with 6.5 saves, 10 stuck attacks and 6.6 missed flicks a match.
+    Short matches understate scoring, because goals are rarer just after a
+    kick-off.
+  - A full match takes about 25 seconds on LAPTOP with four running at once.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
 - **Match view:** A window shows a demo match between the two equal AI
   players. Before it starts, the formation for both teams is chosen (4-0
@@ -1285,7 +1326,7 @@ turn controller.
   the pieces in team colours (with a ring on the piece to play), the
   goalkeepers as rectangles in the same colours, each team's dummy
   goalkeeper resting in the frame beside its own goal (sliding into the
-  net and back when it plays the ball out), the
+  net and back when it plays the ball out), the goalposts, the
   ball, the score bug with its touch indicator (the team in possession
   and the touches its piece in play has left), the timer counting up
   through the match, the period, and a message line for kick-offs, goals, time up, half time,
@@ -1307,6 +1348,9 @@ turn controller.
   new match (START, RESTART or REMATCH) has a new seed, shown in the
   lower frame; with the real-time clock the same seed gives the same
   flicks but not exactly the same match.
+- **Trial options:** `python demo_match.py --ball 270` plays with a ball that
+  slows less (or more), and `--skill weak`, `average` or `expert` sets how
+  sharp both teams are. The window title names them.
 - **Replay viewer:** the match view can also show exactly the match the
   match harness plays for a seed (same settings, fixed decision clock),
   so a seed named in a harness report can be watched. On the setup
@@ -1339,45 +1383,34 @@ turn controller.
 
 ### Not yet implemented
 
-- **Spin and curl, and exact time-of-contact ordering within a physics
-  sub-step.** (The offshoot already orders contacts by exact time.)
+- **Spin and curl.**
 - **Kick-offs in formations with a middle or lone forward:** a defending
   figure inside the center circle is not moved back yet (see
   [Kick-off and restarts](#kick-off-and-restarts)), so a match in the
   4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 or 3-0-1 cannot start.
-- **Player traits:** Both AI players are equal. Per-player traits (for
-  example intelligence and risk, rated 0 to 100) are a later stage, after a
-  full match works; candidate traits are logged in
-  [AI_QUERIES.md](AI_QUERIES.md).
+- **Player traits:** Both AI players are equal. Decided on 2026-12-24 (Q136,
+  Q137) and not built yet: each AI player gets five ratings from 0 to 100
+  (Accuracy, Attack, Judgement, Defence and Goalkeeping), with 50 as today's
+  average player, and three styles (Risk, Passing and Formation). A team
+  rated 75 in everything should take about 70% of the points against a 50.
+  The plan is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Where this document says a
+  setting is kept for a later trait, these are the traits meant.
 - **Clear-lane logic:** The geometric planner assumes straight ball paths;
   simulation checks the real result, including wall rebounds and every
   piece's footprint. The attacker anticipates the defender's block-flick
-  only before a final touch or a flick that leaves a single route to the
-  ball (see "Defender lookahead"); otherwise it does not predict where
-  defenders will move.
-- **Tuning for realistic play:** Scoring is now about 5 to 6 goals per
-  30 minutes, within the 2 to 8 a realistic match usually has (a
-  guide, not a requirement; see "Match harness"). The attacker's
-  decision time was cut by about 40% without changing any result (over
-  60 harness matches: on average about 0.14 s a decision, the longest
-  about 1.5 s; it was 0.24 s and 3.6 s); cuts that would change play wait
-  for the 11-a-side step. Shooting at a likely save (chance-based
-  shooting) was built and measured on 2026-12-20 and left off, and the
-  slow siege near goal was stopped the same day (see "Attacking AI").
-  On 2026-12-21 stuck attacks after lone runs (about 1 attack in 10)
-  were accepted for equal players, to be revisited with formations and
-  traits; quick goals after a team loses the ball at its own goal (about
-  1 match in 20) were traced and left, as each came from a position with
-  no flick that keeps the ball or from flick error; and a last touch
-  now plays an aimed long pass instead of an unaimed hoof (see
-  "Attacking AI").
-  Illegal block-flicks (about 1 match in 10, all from
-  flick error) are accepted; the ball squeezed behind the goalkeeper
-  and the attacks that looped along a goal line were resolved on
-  2026-12-18 (the goal-line hold and the dummy goalkeeper playing out
-  a ball behind its keeper). Tuning is done at 5-a-side, where matches are quick
-  to measure; 11-a-side (10 field pieces) is a later step and the
-  target the tuning should work for.
+  before a final touch or a flick that leaves a single route to the
+  ball (see "Defender lookahead"), and when it looks for a chance near goal;
+  otherwise it does not predict where defenders will move.
+- **A support flick:** letting an attacker move a piece without playing the
+  ball was considered and left out for now (Q115).
+- **Tuning for realistic play:** Full matches average 8.4 goals, just above
+  the 2 to 8 a realistic match usually has (a guide, not a requirement; see
+  "Match harness"). Stuck attacks after lone runs are accepted for equal
+  players, to be revisited with formations and traits; in a short trial they
+  nearly vanished at 11-a-side. Illegal block-flicks, all from flick error,
+  are accepted too. Tuning is done at 5-a-side, where matches are quick to
+  measure; 11-a-side (10 field pieces) is a later step and the target the
+  tuning should work for.
 - **No-move outcome:** With no opposing field pieces on the pitch (the
   movement drill and the harness without defenders), a sequence still ends
   with a `no_plan` outcome if no safe flick exists, because a stuck
