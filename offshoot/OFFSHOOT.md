@@ -6,7 +6,7 @@ covers **only the differences**. Where it says nothing, the main
 [rules](../SUBBUTEO_SIM_RULES.md) and [module guide](../MODULES.md) apply to
 both versions.
 
-Last updated 2026-12-23, during phase 5 of the
+Last updated 2026-12-24, at the end of phase 5 of the
 [improvement plan](../IMPROVEMENT_PLAN.md).
 
 ## Which document to use
@@ -55,11 +55,14 @@ From the main folder:
 | Judging a flick | The AI plans as if every flick were perfect | Before a flick, the attacker tries it a dozen times with real flick error. If it works less than 90% of the time, it looks for a clearly better one, with progress still counting. An average player does so half the time (Q130) |
 | Goals that trickle in | An ordinary flick that would score is played at the gentlest strength found | The firmest flick that scores is played instead. Planned shots were already the hardest that score |
 | Choosing a block near goal | Fixed order: the shot line to the middle of the goal, then the pass lanes | The defender checks whether the attack could still score after its usual block. If so, it compares other legal blocks, including between an attacker and the ball, and plays the one that leaves the least danger. The strength limits are the same. An average player does so half the time (Q131) |
+| A stuck team with no block to make | Does not move, so a ball neither team can reach can stay put until half time | Brings a piece round to the nearest open spot, one with a clear way to the ball, within the usual strength limits and touching neither the ball nor an opponent. Possession then changes, as for any stuck move (Q131 to Q133) |
+| How far a planned move goes | Too far: a median 1.37 times the plan | Close to the plan from nearby. From far away the ball still runs long, because a 2% margin makes sure the piece reaches it (Q133) |
 | The AI's planned clearance round the goalkeeper | 16.5 mm along the pitch, 11 mm across | 11 mm both ways |
 
 The match view draws the posts, to scale, at the front corners of each goal.
 
-Still open: a support flick (Q115).
+A support flick, which would let an attacker move a piece off the ball, was left out for now
+(Q115).
 
 ## How the new engine works
 
@@ -78,10 +81,11 @@ the frame rate cannot change the result.
 | `sim_ai_chances.py` (new) | Near goal, finds the flick that sets up the best next shot: it plays the flick, the defender's reply and the goalkeeper's move, then tries the shot with real error. `CHANCE_SPOTTING` sets how often a player looks. Also `firmest_goal()`, which keeps goals from trickling in |
 | `sim_ai_odds.py` (new) | Tries the chosen flick with real error and swaps it for one that works more often. `ODDS_JUDGING` sets how often a player does so |
 | `sim_ai_danger.py` (new) | Near its own goal, finds the block that leaves the attack the worst next shot. `DANGER_READING` sets how often a player looks. The attacker's own lookahead still expects the usual block |
+| `sim_ai_recovery.py` (new) | `plan_approach_move()` is the stuck team's move round to where it can reach the ball. `plan_get_back()` brings a passed defender back in front of the goal; it is switched off (`GETTING_BACK`), because it did not lower the number of goals |
 | `sim_ai_verify.py` | Simulates whole flicks with `run_until_settled()`. `pass_was_received()` is new: it judges a pass by where the ball was at the touch, not by which frame noticed it. `goal_speed()` is new: a quick check of whether a flick scores, and how fast |
-| `sim_turns.py` | Uses the same `pass_was_received()` test, reading the contact record. The goalkeeper's move when the ball changes hands (`GOALKEEPER_RESETS_ON_TURNOVER`). The three new skills are called from `_decide_attack()` and `_decide_block()` |
+| `sim_turns.py` | Uses the same `pass_was_received()` test, reading the contact record. The goalkeeper's move when the ball changes hands (`GOALKEEPER_RESETS_ON_TURNOVER`). The three new skills are called from `_decide_attack()` and `_decide_block()`, and the stuck team's move is chosen in `_plan_stuck_move()` |
 | `sim_ai_defence.py`, `sim_ai_play_out.py` | Simulate whole flicks with `run_until_settled()`. The goalkeeper's speed and range moved from `sim_ai_defence.py` to `sim_physics.py` |
-| `sim_ai_brain.py` | Equal clearance round the goalkeeper (`Obstacle.contains`). `same_travel_strength()` is new: the AI's exploratory flicks and the dummy goalkeeper's flicks have fixed strengths, and it adjusts them so the ball runs as far as it did at 900 mm/s² with the original weights. `launch_share()` gives how fast a flick sends the ball against the original weights; planned flicks use it too |
+| `sim_ai_brain.py` | Equal clearance round the goalkeeper (`Obstacle.contains`). `same_travel_strength()` is new: the AI's exploratory flicks and the dummy goalkeeper's flicks have fixed strengths, and it adjusts them so the ball runs as far as it did at 900 mm/s² with the original weights. `launch_share()` gives how fast a flick sends the ball against the original weights; planned flicks use it too. `PLANNED_LAUNCH_RATIO` is corrected from 1.3 to 1.4251, and `PLANNED_STRENGTH_MARGIN` names the 2% margin (Q133) |
 | `sim_match.py`, `sim_scenarios.py` | Take the weights from `sim_physics.py` |
 | `demo_match.py`, `demo_ai_flick.py`, `sim_scorebug.py`, `sim_menu.py` | Font paths; window titles in the two demos; the trial `--ball` and `--skill` options and the drawn goalposts in `demo_match.py` |
 
@@ -93,31 +97,39 @@ stays at 700 mm.
 
 ### Tests
 
-There are 532 tests (the original has 469). `test_sim_motion.py` is new. Tests
-of the removed time-step code are gone, and a few others use a new seed or
-board because the matches changed.
+There are 539 tests (the original has 469), and all pass. `test_sim_motion.py` is new, and so
+is one test file for each new AI module. Tests of the removed time-step code are gone, and a
+few others use a new seed or board because the matches changed.
 
 ## Results so far
 
 **Matches** (seeds 0 to 119, 2-minute halves, normal flick error):
 
-| | Original | New engine only (phase 2) | Ball at 450, round posts (phase 3) | Reacting goalkeeper, 0.15 s (phase 4) | Lighter pieces, goalkeeper at 0.25 s (phase 4b) | Goalkeeper resets when the ball changes hands (Q126) | The AI creates chances (Q129) | Now: it also plays the odds, and defends more smartly (Q130, Q131) |
-|---|---|---|---|---|---|---|---|---|
-| Goals (own goals) | 84 (1) | 114 (1) | 126 (0) | 104 (0) | 96 (1) | 86 (1) | 126 (1) | 96 (1) |
-| Goals per 30 minutes | 5.3 | 7.1 | 7.9 | 6.5 | 6.0 | 5.4 | 7.9 | 6.0 |
-| Saves | 89 | 103 | 70 | 86 | 64 | 69 | 86 | 93 |
-| Attacks blocked by a defender | 369 | 358 | 405 | 403 | 309 | 309 | 299 | 226 |
-| Missed flicks | 129 | 167 | 285 | 284 | 164 | 166 | 135 | 112 |
-| Fouls | 134 | 120 | 102 | 114 | 108 | 107 | 89 | 84 |
-| Stuck attacks | 134 | 140 | 176 | 166 | 154 | 152 | 144 | 181 |
-| Ball over the goal line beside the goal | 81 | 62 | 69 | 62 | 20 | 23 | 34 | 40 |
-| Attacks | 1,254 | 1,296 | 1,465 | 1,454 | 1,148 | 1,146 | 1,147 | 1,067 |
+| | Original | New engine only (phase 2) | Ball at 450, round posts (phase 3) | Reacting goalkeeper, 0.15 s (phase 4) | Lighter pieces, goalkeeper at 0.25 s (phase 4b) | Goalkeeper resets when the ball changes hands (Q126) | The AI creates chances (Q129) | It also plays the odds, and defends more smartly (Q130, Q131) | Stuck teams bring a piece up, and passes are the right strength (Q132, Q133) |
+|---|---|---|---|---|---|---|---|---|---|
+| Goals (own goals) | 84 (1) | 114 (1) | 126 (0) | 104 (0) | 96 (1) | 86 (1) | 126 (1) | 96 (1) | 102 (1) |
+| Goals per 30 minutes | 5.3 | 7.1 | 7.9 | 6.5 | 6.0 | 5.4 | 7.9 | 6.0 | 6.4 |
+| Saves | 89 | 103 | 70 | 86 | 64 | 69 | 86 | 93 | 79 |
+| Attacks blocked by a defender | 369 | 358 | 405 | 403 | 309 | 309 | 299 | 226 | 226 |
+| Missed flicks | 129 | 167 | 285 | 284 | 164 | 166 | 135 | 112 | 119 |
+| Fouls | 134 | 120 | 102 | 114 | 108 | 107 | 89 | 84 | 76 |
+| Stuck attacks | 134 | 140 | 176 | 166 | 154 | 152 | 144 | 181 | 173 |
+| Ball over the goal line beside the goal | 81 | 62 | 69 | 62 | 20 | 23 | 34 | 40 | 40 |
+| Attacks | 1,254 | 1,296 | 1,465 | 1,454 | 1,148 | 1,146 | 1,147 | 1,067 | 1,050 |
 
+- **The table's last column is the current code.**
 - **Full 30-minute matches score more than the table suggests.** Two-minute halves
   understate scoring, because goals are rarer just after a kick-off. Over 32 full matches
-  there were 8.7 goals each, from 4 to 14.
-- **Goals now:** 17 began under 100 mm from the goal line, 46 from 100 to 200 mm
-  and 32 from 200 to 280 mm. 20 went in off a post. 53 of the 120 matches had no goal.
+  the current code has 8.4 goals each, from 4 to 15. The original has 6.1, from 1 to 10. Q134
+  compares the two versions in full.
+- **The pass strength (Q133):** over the same 32 matches, the correction took missed flicks
+  from 8.2 to 6.6 a match and planned shots from 14.8 to 16.5. Goals went from 8.2 to 8.4 and
+  fouls from 3.8 to 5.2, which may be chance.
+- **Jams (Q132, Q133):** none in 64 full matches with the better cure, and never more than two
+  stuck attacks in a row with nobody playing the ball between them. The first version had missed one kind of jam.
+- **Where its goals came from:** 17 began under 100 mm from the goal line, 49 from 100 to
+  200 mm and 35 from 200 to 280 mm. 18 went in off a post. 49 of the 120
+  matches had no goal.
 - **Smarter defending (Q131):** it took full matches from 10.3 goals to 8.7, with about the
   same number of saves. With experts who always look, the 120 short matches had 69 goals.
   About half of all goals still come with no defender behind the ball.
@@ -167,6 +179,7 @@ In [prototype/](prototype/), each with its usage at the top:
 | `odds.py` | Replays the AI's own choices with real flick error, to show how often they work and which shots it passes up |
 | `ball_pushes.py` | Measures how far the ball pushes the resting pieces it hits, and estimates it at other weights |
 | `full_matches.py` | Plays full 30-minute matches: goals a match, and how many defenders were behind the ball. Confirm changes to play here, because 2-minute halves understate scoring |
+| `compare_versions.py` | Plays full matches in either version and shows the totals side by side, measured the same way |
 | `goal_speeds.py` | Shows how fast the ball crosses the line for each goal, so that none trickle in |
 | `goals_from.py` | Shows where goals begin, and which go in off a post |
 | `try_set.py`, `sum_runs.py` | Try a setting over many matches, and total the results |

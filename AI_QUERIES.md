@@ -138,7 +138,7 @@ you. The last column says what is waiting on each one.
 | Q112 | A defending centre forward inside the centre circle at kick-off (4-3-3, W-M, other lone forwards) | Answered: A, moved straight back as in Q56; not built yet | First use of those formations |
 | Q113 | Approve the improvement plan (`IMPROVEMENT_PLAN.md`) and its order | Answered (session): take it forward as an offshoot, original kept | Nothing |
 | Q114 | May the goalkeeper move while a shot is in flight? | Answered: A, along its rod after a 0.10 s reaction | Offshoot phase 4 |
-| Q115 | A support flick: may an attacker move a piece off the ball? | Open: you will come back to it once the prototype is built | Offshoot phase 6 |
+| Q115 | A support flick: may an attacker move a piece off the ball? | Answered: E, left out for now 2026-12-24 | Perhaps 11-a-side |
 | Q116 | Measure how your real ball and pieces slow down | Answered: A and B; ball measured from your video, about 270 mm/s² | Offshoot phase 3 |
 | Q117 | Round goalposts in the offshoot | Answered: A; built, measured and kept (Q120) | Nothing |
 | Q118 | Phase 3, ball feel: go ahead as planned? | Answered: A, both suggestions; built and measured, see Q119 | Nothing |
@@ -155,9 +155,12 @@ you. The last column says what is waiting on each one.
 | Q129 | The quicker goalkeeper measured, and how sharp an average player is | Answered: goalkeeper stays at 0.25 seconds; an average player spots half the chances | Nothing |
 | Q130 | Play the odds measured: keep half, and what next? | Answered: A, kept at half; smarter defending next | Nothing |
 | Q131 | Smarter defending measured: keep half, and what next? | Answered: A, kept at half; getting back next | Offshoot phase 5 |
+| Q132 | The jam and getting back measured: what to keep? | Answered: A, the jam cure kept; getting back switched off | Nothing |
+| Q133 | The pass strength, and a better jam cure: keep both? | Answered: A, both kept 2026-12-24 | Nothing |
+| Q134 | Phase 7: which version carries on? | Open | Archiving the other version, then the next stage (Q111) |
 | T1 to T14, G1 to G4 | Player traits log | Later: review at the traits stage | Traits stage |
 
-Open: Q115 (support flick, to come back to once the prototype is built), Q70 (for later league work, nothing waits
+Open: Q134 (which version carries on), Q70 (for later league work, nothing waits
 on it now) and the traits log (T1 to T14, G1 to G4), which waits for the
 traits stage, after the full match.
 
@@ -5457,6 +5460,32 @@ slowing the game.
 > **AI note (2026-12-22):** Recorded: left open. I will raise it again before
 > phase 6.
 
+> **AI note (2026-12-24, raised again now that phase 5 is done):** In the offshoot, about one
+> attack in six still ends stuck: 173 of 1,050 over 120 short matches, or about ten in a full
+> match. But a quick check this morning suggests 11-a-side nearly cures this without a new rule.
+> Over an hour of play each:
+>
+> | | 5-a-side | 11-a-side, ten in a line | 11-a-side, 4-4-2 |
+> |---|---|---|---|
+> | Stuck attacks | 38 | 3 | 8 |
+> | Goals | 16 | 16 | 11 |
+>
+> With ten pieces, a teammate is usually close enough to play the ball next. That gives one more
+> option:
+>
+> - **E.** Leave the support flick out for now, and go straight to phase 7, where you choose a
+>   version. Look at it again if stuck attacks still bother you at 11-a-side. Until then,
+>   5-a-side keeps its ten or so a match.
+>
+> Suggested default now: **E**. The support flick would go beyond the official rules, to fix a
+> problem your target format hardly has.
+
+**Your response (given in the session on 2026-12-24):** Yes, skip the support flick and prepare
+the comparison.
+
+> **AI note (2026-12-24):** Recorded: E. Phase 6 is skipped, and the comparison for phase 7 is
+> being prepared. The support flick can come back if stuck attacks still bother you at 11-a-side.
+
 ### Q116 — Measure how your real ball and pieces slow down (2026-12-22)
 
 You said the ball seems to move like the pieces. It does here: it slows at
@@ -6245,6 +6274,139 @@ back next).
 
 > **AI note (2026-12-23):** Kept: `DANGER_READING = 0.5` in the offshoot. "Getting back" and
 > the cure for the jam are the next task.
+
+### Q132 — The jam and getting back measured: what to keep? (phase 5, 2026-12-24)
+
+Both parts of Q131 are built. Full 30-minute matches, seeds 0 to 31, figures per match:
+
+| | Before | Jam cure | Jam cure and getting back (always) |
+|---|---|---|---|
+| Goals | 8.7 | 7.6 | 8.2 |
+| Goals with no defender back | 4.0 (24 matches) | 3.8 | 2.5 |
+| Goals with one defender back | 3.3 (24 matches) | 3.0 | 4.9 |
+| Matches with more than 8 goals (of 32) | 16 | 13 | 14 |
+| Saves | 7.2 | 7.2 | 7.2 |
+| Stuck attacks | 18.2 (11.5 without the jammed match) | 12.5 | 11.2 |
+
+**The jam cure.** A stuck team with no block to make now brings a piece closer to the ball. On
+the jammed board, three such moves free the ball and Home gets a shot. It is used about once
+every two or three short matches, so it changed 31 of these 32. Goals fell by 1.1 a match
+(give or take 0.45), but 120 short matches had 96 goals either way, so do not count on that
+drop. No match jammed.
+
+**Getting back.** It works: a passed defender now gets back in front of the goal, where the old
+move left it on the wrong side of the ball. But the attack then scores round it. Goals with
+nobody back became goals with one back, and the total did not fall. Keeping two back near goal
+as well did no better (16 matches). So having nobody back was a sign of a good attack more than
+the cause of the goals.
+
+To watch the jam cure: `python offshoot/demo_match.py --replay 17`. Away brings a piece up at
+00:56, and Home at 03:33. Also seed 0 at 01:23, just before Home's goal at 01:26.
+
+Options:
+
+- **A.** Keep the jam cure. Leave getting back in the code, switched off, for a later
+  defensive trait (T6). Go on to correcting the pass strength, the last step of phase 5.
+- **B.** Keep both. Defenders would look more sensible, with scoring about the same.
+- **C.** Keep neither.
+
+Suggested default: **A**. Full matches now average 7.6 goals, inside your 2 to 8 guide.
+
+**Your response (given in the session on 2026-12-24):** Keep the jam cure.
+
+> **AI note (2026-12-24):** Kept (A). "Getting back" stays in the offshoot's code, switched off
+> (`GETTING_BACK = 0.0`), for a later defensive trait (T6). The pass strength is next.
+
+### Q133 — The pass strength, and a better jam cure: keep both? (phase 5, 2026-12-24)
+
+**The pass strength.** Planned moves ran too long: a 60 mm advance went 73 to 95 mm, and more
+the further away the piece started. The planner expected the ball to leave more slowly than it
+does. That is corrected, and the 2% of extra strength on top is kept, because without it 1 in
+10 advances from over 200 mm away missed the ball.
+
+**The jam cure.** The version you kept in Q132 missed a case: in one full match (seed 19) play
+stood still from 21:10 to full time, because the free piece drove at the back of a crowd. Stuck
+pieces now head for the nearest open spot, one with a clear way to the ball. Of 1,200 crowded
+test boards, 49 were jammed at first and all came free, most within five turns. In 64 full
+matches there was never a run of more than two stuck attacks.
+
+32 full matches each (seeds 0 to 31), figures per match, both with the better jam cure:
+
+| | Old pass strength | Corrected |
+|---|---|---|
+| Goals | 8.2 | 8.4 (difference 0.3, give or take 0.5) |
+| Matches with more than 8 goals (of 32) | 13 | 17 |
+| Planned shots | 14.8 | 16.5 |
+| Saves | 6.2 | 6.5 |
+| Missed flicks | 8.2 | 6.6 |
+| Fouls | 3.8 | 5.2 |
+| Attacks blocked by a defender | 13.7 | 11.6 |
+| Stuck attacks | 11.1 | 10.1 |
+
+The attack misses less and shoots a little more, for about the same score. Fouls rose here, but
+fell in 120 short matches (82 to 76), so that may be chance. Scoring is at the top of your 2 to
+8 guide.
+
+Options:
+
+- **A.** Keep both. That completes phase 5.
+- **B.** Keep the better jam cure only.
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-24):** Yes, keep both and finish phase 5.
+
+> **AI note (2026-12-24):** Kept (A), in the offshoot only: `PLANNED_LAUNCH_RATIO` is 1.4251 and
+> stuck pieces head for the nearest open spot. That was the last step of phase 5.
+
+### Q134 — Phase 7: which version carries on? (2026-12-24)
+
+You want to run whole seasons in bulk, so speed, reliability and teams of different quality
+matter most. Both versions played the same 32 full 30-minute matches (seeds 0 to 31), measured
+the same way:
+
+| | Original | Offshoot |
+|---|---|---|
+| Time a match on LAPTOP, four at once | 49 seconds | 25 seconds |
+| A season of 360 / 1,440 matches (Q70 A / B) | 4.9 / 19 hours | 2.5 / 10 hours |
+| Jams, where nobody can play the ball | 1 match in 32 | None in 64 |
+| Goals a match (give or take) | 6.1 (0.4) | 8.4 (0.4) |
+| Fewest and most goals | 1 and 10 | 4 and 15 |
+| Matches with 2 to 8 goals | 26 of 32 | 15 of 32 |
+| Saves | 7.5 | 6.5 |
+| Missed flicks | 10.2 | 6.6 |
+| Attacks blocked by a defender | 19.2 | 11.6 |
+| Stuck attacks | 14.9, leaving out the jammed match | 10.1 |
+| Fouls | 6.1 | 5.2 |
+| Goals that crossed the line slowly (under 400 mm/s) | 18% | 5% (8 matches) |
+
+- **The jam:** in the original's seed 14, neither team could play the ball for the last 13
+  minutes (359 stuck attacks in a row). One case is too few for a firm rate, but a long season
+  would probably have several. The offshoot has a cure for this (Q132, Q133).
+- **Teams of different quality:** the offshoot has three thinking skills that run from 0 to 1. In
+  short matches, one of them alone took goals from 86 to 152. The original has little beyond
+  flick accuracy. Neither can set skills per team yet.
+- **The offshoot's drawbacks:** it scores a little above your 2 to 8 guide, it is newer, and its
+  rules still have to be merged into the main documents.
+
+To watch, from the main folder:
+
+| | Original | Offshoot |
+|---|---|---|
+| Goals | `python demo_match.py --replay 8` (1-1) | `python offshoot/demo_match.py --replay 5` (3-2) |
+| Saves | `python demo_match.py --replay 18` (02:46 and 03:57) | `python offshoot/demo_match.py --replay 16` (four, from 03:22) |
+| The jam | `python demo_match.py --replay 14 --half-minutes 15` (from 16:43) | |
+
+Options:
+
+- **A.** The offshoot carries on, and the original goes into an archive.
+- **B.** The original carries on, and the offshoot goes into an archive.
+- **C.** Keep both for now.
+
+Suggested default: **A**. Whichever goes into the archive stays runnable, and I update the
+documents to match, as agreed in the session on 2026-12-24.
+
+**Your response: TBD**
 
 ## Player traits (later stage)
 

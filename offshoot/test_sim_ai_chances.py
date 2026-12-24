@@ -103,29 +103,29 @@ def _home_board() -> PhysicsWorld:
 
 
 def _away_board() -> PhysicsWorld:
-    """Return a board from seed 7: Away 366 mm out, outside the shooting area.
+    """Return a board from seed 40: Away 292 mm out, outside the shooting area.
 
     No flick can score yet, but one sets up a good shot.
     """
     return _board(
-        (366.2, 325.8),
+        (291.8, 465.5),
         {
-            "home-1": (300.0, 120.0),
-            "home-2": (298.4, 352.2),
-            "home-3": (347.3, 364.8),
-            "home-4": (300.0, 680.0),
-            "away-1": (900.0, 120.0),
-            "away-2": (461.2, 330.0),
-            "away-3": (900.0, 400.0),
-            "away-4": (540.3, 409.8),
+            "home-1": (186.6, 430.2),
+            "home-2": (402.3, 550.3),
+            "home-3": (442.5, 455.3),
+            "home-4": (484.6, 379.5),
+            "away-1": (351.0, 457.4),
+            "away-2": (645.3, 462.0),
+            "away-3": (388.1, 578.2),
+            "away-4": (611.4, 482.9),
         },
-        (394.4, 400.0),
+        (406.5, 400.0),
     )
 
 
 BOARDS = (
     (_home_board, HOME, {"home-2": 2}),
-    (_away_board, AWAY, {"away-2": 1}),
+    (_away_board, AWAY, {"away-1": 1}),
 )
 
 
@@ -202,13 +202,13 @@ class CreateChancesTests(unittest.TestCase):
 
     def test_how_often_a_player_looks(self) -> None:
         """Never at 0, always at 1, and between them the same flicks, less often."""
-        touches = {"away-2": 1}
+        touches = {"away-1": 1}
         found: dict[float, list] = {0.0: [], 0.5: [], 1.0: []}
         quick = {"CHANCE_SHOT_TRIES": 2, "CHANCE_FLICK_TRIES": 1, "CHANCE_FINALISTS": 1}
         for shift in range(10):
             world = _away_board()
             # A nudge of the ball too small to matter gives a new draw.
-            world.ball.position = _mm(366.2 + shift * 0.01, 325.8)
+            world.ball.position = _mm(291.8 + shift * 0.01, 465.5)
             chosen = plan_verified_team_flick(world, AWAY, touches)
             for share, flicks in found.items():
                 with patch.multiple(sim_ai_chances, CHANCE_SPOTTING=share, **quick):

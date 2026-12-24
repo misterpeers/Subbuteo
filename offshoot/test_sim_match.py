@@ -40,8 +40,8 @@ STEP = 1.0 / 60.0
 
 
 # A match (no coin toss, 120-second halves) with an early goal, not an own goal: Home at
-# about 16 s. Any change to play can move it, so then pick another seed.
-EARLY_GOAL_SEED = 57
+# about 15 s. Any change to play can move it, so then pick another seed.
+EARLY_GOAL_SEED = 34
 
 
 def _run_until(match: Match, kind: str, limit_seconds: float = 120.0) -> list:
@@ -404,7 +404,7 @@ class GoalResetTests(unittest.TestCase):
         """Once the ball stops, everything slides to its spot, then kick-off.
 
         The slide is parked (off by default), so it is switched on here.
-        Seed 6 (no coin toss, 120-second halves) scores at about 19 s.
+        The match scores early (``EARLY_GOAL_SEED``).
         The slide starts once everything has stopped and lasts
         ``GOAL_RESTART_SECONDS`` of match time; halfway, each body is
         halfway along its straight line; at the end the kick-off is taken

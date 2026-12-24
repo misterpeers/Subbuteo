@@ -81,6 +81,7 @@ from sim_ai_play_out import (
     plan_dummy_play_out,
     plan_goalkeeper_play_out,
 )
+from sim_ai_recovery import plan_approach_move, plan_get_back
 from sim_ai_verify import (
     CONTACT_TOLERANCE_MM,
     ball_wholly_in_opponent_half,
@@ -363,8 +364,24 @@ def _decide_attack(
             return _AttackDecision(plan, "goalkeeper", play_out=play_out)
     if not plan_stuck_move:
         return _AttackDecision(plan, source)
-    move = plan_stuck_attacker_move(world, team, opposing_team(team))
+    move = _plan_stuck_move(world, team)
     return _AttackDecision(plan, source, move, stuck_planned=True)
+
+
+def _plan_stuck_move(world: PhysicsWorld, team: str) -> BlockPlan | None:
+    """Plan a stuck team's move: a block or, failing that, a piece nearer the ball.
+
+    Args:
+        world: The settled board; it is not modified.
+        team: The stuck team.
+
+    Returns:
+        BlockPlan | None: The move, or ``None`` if no legal move exists.
+    """
+    opponent = opposing_team(team)
+    return plan_stuck_attacker_move(world, team, opponent) or plan_approach_move(
+        world, team, opponent
+    )
 
 
 def _decide_block(
@@ -388,14 +405,16 @@ def _decide_block(
         obstacles: Areas the attack's planner avoids.
 
     Returns:
-        BlockPlan | None: The usual block, or near goal one that leaves the attack a
-            worse shot (``sim_ai_danger``); ``None`` if no legal move exists.
+        BlockPlan | None: The usual block; or near goal one that leaves the attack a
+            worse shot (``sim_ai_danger``); or, if switched on, a move back when too
+            few pieces are goal-side of the ball (``sim_ai_recovery``). ``None`` if no
+            legal move exists.
     """
     usual = plan_defender_block(world, defending_team, attacking_team, last_touch_id)
     safer = plan_danger_block(
         world, defending_team, attacking_team, touch_counts, obstacles, usual
     )
-    return safer or usual
+    return safer or plan_get_back(world, defending_team, attacking_team, usual) or usual
 
 
 @dataclass
@@ -1043,16 +1062,14 @@ class TurnController:
 
         No flick can legally touch the ball, so the attacker moves one piece
         across the opponent's nearest route to the ball (rules, "Stuck
-        attacker"). Having missed the ball, it loses possession once the move
-        settles. If no legal move exists, possession changes at once.
+        attacker") or, with no block to make, closer to the ball. Having missed
+        the ball, it loses possession once the move settles. If no legal move
+        exists, possession changes at once.
 
         Args:
             events: The update's event list, extended in place.
         """
-        opponent = opposing_team(self.attacking_team)
-        move = plan_stuck_attacker_move(
-            self.world, self.attacking_team, opponent
-        )
+        move = _plan_stuck_move(self.world, self.attacking_team)
         self._apply_stuck_move(move, events)
 
     def _apply_stuck_move(

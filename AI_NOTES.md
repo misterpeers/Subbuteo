@@ -47,87 +47,79 @@ per 30 minutes), 89 saves, 134 stuck attacks, 64 unaimed last-touch
 hoofs (exploratory flicks moving the ball over 300 mm; 95 before Q95 D). Run harness
 commands with `run_in_background`, never as detached `&` jobs.
 
-**Baselines for the offshoot** (2026-12-23, after the smarter defending, Q131: ball at 450
-mm/s², round goalposts, 2.1 g pieces with a 1.5 g ball, a goalkeeper that reacts after
-0.25 s and resets when the ball changes hands, and average players who create chances, play
-the odds and read the danger half the time; run from inside `offshoot/`; same commands as
+**Baselines for the offshoot** (2026-12-24, second session, for the kept phase 5 code (Q133 A):
+ball at 450 mm/s², round goalposts, 2.1 g pieces with a 1.5 g ball, a goalkeeper that reacts
+after 0.25 s and resets when the ball changes hands, and average players who create chances,
+play the odds and read the danger half the time; run from inside `offshoot/`; same commands as
 above):
 
 | Run | Expected |
 |---|---|
-| Test suite, from the main folder: `bash offshoot/prototype/run_suite.sh offshoot` | 532 tests passing (about 40 s, four parallel parts) |
-| 3 pieces | 100%, 4.8 flicks per goal, 483 decisions (354 planned / 129 sampled) |
-| 4 pieces | 100%, 4.7, 468 (356 / 112) |
-| 3 pieces, 2 blockers | 100%, 5.7, 566 (417 / 149) |
-| 4 pieces, 2 blockers | 100%, 5.3, 535 (419 / 116) |
-| 3 v 2 defenders | 78%, 8.2, 817 (512 / 267 / 20 last resort, 18 no move), 18 `stuck`, 2 `opponent_contact`, 2 `possession_transfer`; 717 responses: 379 / 199 / 0 / 139 |
-| 4 v 2 | 93%, 7.0, 691 (471 / 206 / 9, 5 no move), 5 `stuck`, 1 `opponent_contact`, 1 `possession_transfer`; 591 responses: 337 / 149 / 0 / 105 |
-| 4 v 4 | 82%, 7.3, 763 (483 / 247 / 18, 15 no move), 15 `stuck`, 3 `possession_transfer`; 663 responses: 468 / 142 / 0 / 53 |
-| 3 pieces, goalkeeper | 100%, 5.3, 528 (388 / 140) |
-| 4 pieces, goalkeeper | 100%, 5.0, 502 (393 / 109) |
-| 4 v 4, goalkeeper | 45%, 10.3, 1290 (693 / 507 / 64, 26 no move), 15 `save`, 26 `stuck`, 4 `opponent_contact`, 4 `possession_transfer`, 6 `flick_limit`; 1190 responses: 733 / 264 / 0 / 193 |
-| Match harness, seeds 0 to 9 | **8 goals** (home 6, away 2); scores 1-0, 0-0, 0-0, 1-1, 0-0, 1-0, 0-1, 1-0, 1-0, 1-0; 86 attacks, 654 flicks; goal 8, save 6, blocked 17, missed 9, illegal contact 4, teammate contact 2, stuck 17, goal-line transfer 3, time up 20; 672 decisions (405 / 212 / 37 / 1 goalkeeper / 17 no move); 1 dummy flick; 603 responses (363 / 179 / 5 / 56) |
+| Test suite, from the main folder: `bash offshoot/prototype/run_suite.sh offshoot` | 539 tests passing (about 30 s, four parallel parts) |
+| 3 pieces | 100%, 5.0 flicks per goal, 504 decisions (373 planned / 131 sampled) |
+| 4 pieces | 100%, 4.8, 476 (361 / 115) |
+| 3 pieces, 2 blockers | 100%, 5.7, 571 (441 / 130) |
+| 4 pieces, 2 blockers | 100%, 5.4, 536 (426 / 110) |
+| 3 v 2 defenders | 85%, 7.6, 797 (484 / 284 / 16 last resort, 13 no move), 13 `stuck`, 2 `opponent_contact`; 697 responses: 370 / 187 / 0 / 140 |
+| 4 v 2 | 93%, 6.9, 695 (483 / 196 / 10, 6 no move), 6 `stuck`, 1 `opponent_contact`; 595 responses: 330 / 147 / 0 / 118 |
+| 4 v 4 | 87%, 6.6, 680 (448 / 209 / 12, 11 no move), 11 `stuck`, 1 `opponent_contact`, 1 `possession_transfer`; 580 responses: 415 / 145 / 0 / 20 |
+| 3 pieces, goalkeeper | 100%, 5.4, 541 (407 / 134) |
+| 4 pieces, goalkeeper | 100%, 5.0, 498 (385 / 113) |
+| 4 v 4, goalkeeper | 61%, 9.8, 1225 (697 / 460 / 49, 19 no move), 10 `save`, 19 `stuck`, 1 `opponent_contact`, 2 `possession_transfer`, 7 `flick_limit`; 1125 responses: 711 / 267 / 0 / 147 |
+| Match harness, seeds 0 to 9 | **10 goals** (home 7, away 3); scores 1-0, 0-0, 0-0, 1-0, 0-1, 3-2, 1-0, 0-0, 0-0, 1-0; 78 attacks, 658 flicks; goal 10, save 3, blocked 20, missed 6, illegal contact 2, stuck 17, time up 20; 677 decisions (397 / 233 / 28 / 2 goalkeeper / 17 no move); 2 dummy flicks; 614 responses (367 / 171 / 2 / 74) |
 | Quick check | 0-0 |
 | `prototype/check_live_vs_plan.py .` | 20 of 20 flicks exact at each of three frame rates |
 
-- **Seeds 0 to 119, 2-minute halves:** 96 goals (1 own; 6.0 per 30 minutes), 93 saves, 226
-  blocked, 112 missed, 84 fouls, 181 stuck, 40 goal-line transfers, 1,067 attacks, 53 goalless
-  matches, 197 planned shots; goals from under 100 mm 17, 100 to 200 mm 46, 200 to 280 mm 32.
-- **Full matches, seeds 0 to 31:** 8.7 goals each (give or take 0.4), from 4 to 14; saves 7.2 a
-  match. For seeds 8 to 31: 15.3 planned shots a match, and 96 of 193 goals with no defender
-  behind the ball.
-- Result files, in the 2026-12-23 scratchpad
-  (`C:\Users\peers\AppData\Local\Temp\claude\s\430867476221\scratchpad`, which may be
-  cleared): `dng50.jsonl` for the short matches, `fl_on.jsonl` and `g_on.jsonl` for the full
-  ones. To rebuild them, use the commands under "Measure" below.
+- **Seeds 0 to 119, 2-minute halves (`s_final.jsonl`):** 102 goals (1 own; 6.4 per 30 minutes),
+  79 saves, 226 blocked, 119 missed, 76 fouls, 173 stuck, 40 goal-line transfers, 49 goalless
+  matches, 201 planned shots, 1,050 attacks.
+- **Goal speeds, seeds 0 to 39:** 31 goals, middle 847 mm/s, one under 400 (seed 10 at 01:53,
+  357 mm/s, struck at full strength).
+- **Full matches, seeds 0 to 31, this code (`g_v1.jsonl`):** 8.4 goals each (give or take 0.4),
+  from 4 to 15, over 8 in 17; a match: saves 6.5, stuck 10.1, blocked 11.6, missed 6.6, fouls
+  5.2, planned shots 16.5; goals with nobody back 4.0, one back 3.3, two or more 1.0.
+- Result files are in the 2026-12-24 scratchpad
+  (`C:\Users\peers\AppData\Local\Temp\claude\s\997918425905\scratchpad`, which may be
+  cleared); `cmp2.py BASE NEW` there compares two full-match files seed by seed. To rebuild
+  them, use the commands under "Measure" below.
 - All fourteen baseline commands, four at a time, take about 5 minutes.
 
-**Task: phase 5 of the offshoot, "getting back" (Q131 A).** No sub-agents (user, 2026-12-23).
-Phases 1 to 4b of `IMPROVEMENT_PLAN.md` are done, and so are three steps of phase 5, all kept
-at half for equal players: "create chances" (Q128, Q129), "play the odds" (Q130) and the
-smarter defending (Q131). **The original (its code, tests, settings and `AI_SEEDS.md`, all
-outside `offshoot/`) stays frozen** unless the user asks. The user approved building both
-parts below; show the results before keeping them.
+**Phase 5 of the offshoot is done** (Q133 A, 2026-12-24). The original (its code, tests, settings
+and `AI_SEEDS.md`, all outside `offshoot/`) stays frozen unless the user asks. No sub-agents
+(user, 2026-12-23).
 
-1. **Getting back.** 96 of 193 goals in 24 full matches came with no defending piece behind the
-   ball, where no block helps (`sim_ai_danger` changed nothing there). When the usual block and
-   `plan_danger_block` have nothing useful, or nobody is behind the ball, bring the nearest
-   stranded piece back goal-side, within the usual strength cap and legality checks. Look
-   first: how far away those pieces are, and what the usual reply did just before such goals
-   (`full_matches.py show` counts the defenders behind the ball). A full capped flick moves a
-   distant piece about 290 mm, so it may take several replies.
-   - Hook: `sim_turns._decide_block`. The attacker's lookahead (`sim_ai_verify`,
-     `sim_ai_chances._play_reply`) uses `plan_defender_block`, so decide whether it should
-     expect the new move.
-   - Make it a dial from 0 to 1 with a weak, average and expert setting, like
-     `DANGER_READING`, and add it to `demo_match.use_skill`.
-2. **The jam.** `plan_stuck_attacker_move` only blocks, so a stuck team with no block to make
-   does not move at all. Let it bring a piece closer to the ball instead (Q21: a player always
-   makes a move). This is a rule being met, not a skill, so it needs no dial. Test board, in mm
-   (full match, seed 21, 07:06; Away to play, no touches used): ball 1176.4, 426.7; home-1
-   88.1, 553.5; home-2 320.1, 565.3; home-3 482.5, 511.2; home-4 1187.9, 542.2; away-1 437.9,
-   513.5; away-2 124.0, 552.1; away-3 1179.6, 449.0; away-4 47.2, 543.0; goalkeepers' Y 400.0
-   and 404.0. The dummy goalkeeper cannot help: it must stand directly behind the ball and
-   wholly behind the goal line, and the ball is 23.6 mm out.
-3. **Measure** one change at a time: 120 short matches with `prototype/compare_ball.py play OUT
-   450 0 120 4 module.NAME=VALUE` (about 6 minutes), then **32 full matches** with
-   `prototype/full_matches.py play OUT 0 32 4 module.NAME=VALUE` (about 13 minutes), because
-   short matches understate scoring. Compare with the figures above. Do not weaken the attack
-   (Q77). Watch saves, goalless matches, stuck attacks and goal speeds
-   (`prototype/goal_speeds.py 0 40 4`).
-4. **Then the pass strength,** the last step of phase 5: `PLANNED_LAUNCH_RATIO` is 1.3 against a
-   true 1.43, and there is a 1.02 margin in `_ball_contact_plan`. After it, perhaps the 270
-   ball again (`demo_match.py --ball 270`).
-5. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
-   sliding goalkeeper look in a window. Ask. Their real pieces weigh 2.0 g (ten weighed
-   together), so 2.1 g was left as it is.
-6. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
+**Task: phase 7, the user chooses a version (Q134).** Q115 answered E on 2026-12-24: the support
+flick is left out for now.
+
+1. **Get the answer to Q134** (suggested A, the offshoot). The comparison is there, weighed for the
+   user's aim of **running whole seasons in bulk** (2026-12-24): speed, no jams and teams that can
+   differ matter most.
+2. **After the choice, do the conversion** (user, 2026-12-24: one version goes into an archive,
+   not deleted, and the documents are updated to match). Ask the user to commit first. Keep the
+   archived version runnable, move the chosen one to the main folder, merge the documents
+   ("When one version is chosen" in `offshoot/OFFSHOOT.md` lists most of it), update the commands
+   in `CLAUDE.md` and `.github/copilot-instructions.md`, then run both suites and all baselines.
+   Matches must be identical before and after the move.
+3. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
+   measured with today's AI.
+4. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
+   sliding goalkeeper look in a window (asked four times by 2026-12-24). Their real pieces weigh
+   2.0 g (ten weighed together), so 2.1 g was left as it is.
+5. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
    weights change: the AI's fixed strengths were chosen at those weights.
+6. Housekeeping waiting for a quiet moment, both in `IMPROVEMENT_PLAN.md`: shortening these notes,
+   and tidying the offshoot's code.
+
+**Measure** changes with 120 short matches (`prototype/compare_ball.py play OUT 450 0 120 4
+module.NAME=VALUE`, about 6 minutes), then **32 full matches** (`prototype/full_matches.py play
+OUT 0 32 4 module.NAME=VALUE`, about 13 minutes), because short matches understate scoring. Look
+for runs of stuck attacks as well: a jam shows as hundreds in one match.
 
 Parked: Q111 (11-a-side, the full goalkeeper swap, traits) follows once
 the user chooses between the versions (phase 7). The 11-a-side trial plan
 is under Q74 and Q111 in `AI_QUERIES.md`; the 4-4-2 and `line_defence(10)`
-already build legal kick-offs. Older scratch scripts are listed in the
+already build legal kick-offs. Try "getting back" (`GETTING_BACK`) again at
+11-a-side: see the 2026-12-24 session entry. Older scratch scripts are listed in the
 2026-12-20 to 2026-12-22 session entries and may have been cleared.
 
 **Average players (user, 2026-12-23, Q129):** build each skill at its best, give equal
@@ -160,9 +152,8 @@ At the start of the session:
    the offshoot's harness from inside `offshoot/`, the original's from the
    main folder. Run the two versions one after the other, not at once.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: Q115 (support flick, the user will come back to it; raise it before
-   phase 6), Q70 (league), the traits log (G1 to G4, T1 to
-   T14). Next free question number: Q132.
+3. Open questions: Q134 (which version), Q70 (league), the traits log (G1 to G4, T1 to
+   T14). Next free question number: Q135.
 
 If the user gives a different instruction, follow it.
 
@@ -2842,6 +2833,118 @@ three new items:
   `IMPROVEMENT_PLAN.md`, `AI_QUERIES.md` and this file. `USER_NOTES.md` was edited by the user
   only; its three items are all answered (Q124, Q126, and the season timing under Q70).
 
+Session on 2026-12-24 (LAPTOP, versions unchanged; no outside code, HEAD `2cfd12f`):
+start-of-session runs matched both baselines exactly: offshoot 532 tests and 8 goals,
+original 469 tests and 7 goals. No new answers in `AI_QUERIES.md`; nothing new in
+`USER_NOTES.md`. Phase 5, "getting back" and the jam (Q131 A), started. Scratchpad:
+`C:\Users\peers\AppData\Local\Temp\claude\s\997918425905\scratchpad` (`trace_back.py`
+records every reply's board, `back.jsonl` holds seeds 8 to 19 as full matches,
+`ana_back.py` reads it, `cmp.py` compares full matches with last session's).
+- **Looked first** (12 full matches): 49 goals with nobody goal-side. The deepest defender
+  was usually 55 to 153 mm beyond the ball at the last reply, and the usual reply got a
+  piece goal-side once in 47. Cause: a closing move aims for the nearest point of the shot
+  line, which for a passed piece is beside the ball.
+- Last session's `g_on.jsonl` came from an older script that measured the ball from the
+  other end, so `full_matches.py show` prints a wrong "flicks" column for it. Its goals (96
+  of 193 with nobody back) are right. Properly counted, flicks from the area score 5.9%
+  with nobody back and 4.2% with one back.
+- **Jam cured** (built): new `offshoot/sim_ai_recovery.py`, `plan_approach_move`; used by
+  `sim_turns._plan_stuck_move` when there is no block to make. On the 07:06 board Away, Home
+  and Away each bring a piece up, then Home has a shot. Tests in `test_sim_ai_recovery.py`.
+  32 full matches, before / after: goals 8.7 / 7.6 (difference 1.1, give or take 0.45), stuck
+  18.2 (11.5 without seed 21) / 12.5, saves 7.2 / 7.2 (`f_jam.jsonl`). 120 short matches: goals
+  96 / 96, saves 93 / 90, stuck 181 / 187, goalless 53 / 54 (`s_jam.jsonl`). Typical goal 794
+  mm/s.
+- **Getting back built, off** (`plan_get_back`, `GETTING_BACK` = 0.0, `WANTED_BACK_NEAR` 1,
+  `WANTED_BACK_FAR` 2, `COVER_SHARE` 0.4). Always on, against the jam cure alone, 32 full
+  matches (`f_far2.jsonl`): goals 7.6 to 8.2 (give or take 0.6), with nobody back 3.8 to 2.5,
+  with one back 3.0 to 4.9. Two back near goal as well (`f_two.jsonl`, 16 matches): 8.0 to
+  8.4. A full shot-line block was made to rank above getting back after `f_far2.jsonl`, so that
+  exact combination is not measured. No dial was added to `use_skill`, since it is off.
+- `play_on.py` (scratchpad) plays recorded boards on with two settings; full matches turned
+  out to be the better test for the time they take.
+- **Q132 answered (session): keep the jam cure.** Getting back stays in the code, off. All
+  fourteen baselines rerun (the ten scenario runs, the quick check and live play against the
+  plan are unchanged); `offshoot/AI_SEEDS.md`, `offshoot/OFFSHOOT.md` and
+  `IMPROVEMENT_PLAN.md` refreshed. 538 tests pass. Not linted (no pyflakes).
+- **The user asked whether 11-a-side would leave more defenders back anyway.** Scratch
+  `eleven.py`, offshoot, six matches of 5-minute halves each (60 minutes), 5-a-side line / 11
+  in the 10-piece line / 11 in the 4-4-2: flicks from the shooting area with nobody goal-side
+  39 / 37 / 29%, with one 48 / 42 / 46%; goals 16 / 16 / 11, saves 18 / 9 / 11, stuck 38 / 3 / 8,
+  32 / 83 / 92 s a match on one job. So barely more cover, probably because the line starts 300
+  mm from its goal and the shooting area begins at 280 mm: the ball in the area has passed the
+  whole line. Stuck attacks nearly vanish. Goals too few to compare.
+
+- **Pass strength started (user: "Yes, start on the pass strength").** Measured with scratch
+  `lengths.py` / `show_lengths.py` (seeds 0 to 15): a planned 60 mm advance went 73, 80 or 95
+  mm with the piece under 60, 60 to 200 or over 200 mm away. `PLANNED_STRENGTH_MARGIN` (1.02)
+  is now a named setting. Ratio 1.4251 with the margin: misses of planned flicks 2.0 to 1.3%,
+  flicks that work 94.4 to 95.1%. Ratio corrected and no margin: accurate, but 10.7% of
+  advances from over 200 mm miss (2.6% overall). Margin 1.04: no better (1.35%).
+- 120 short matches with 1.4251 (`s_v1.jsonl`): goals 96 to 110, missed 120 to 127, fouls 82 to
+  76, stuck 187 to 167, last resort 443 to 352, saves 90 to 79, goalless 54 to 46. 32 full
+  matches (`f_v1.jsonl`): goals 7.6 to 8.8 (give or take 0.7).
+- **A second jam** turned up there (full match, seed 19, from 21:10, 242 stuck attacks): the
+  first jam cure drove at the back of a crowd and stopped. `plan_approach_move` now heads for
+  the nearest **open spot** (one with a clear way to the ball) and goes round. Both real jams end
+  in 3 moves. Scratch `jam_stress.py` (variants of the two jams, with flick error): 49 of 1,200
+  boards jammed at first, all free within 27 turns, most within 5; with the move switched off
+  nearly all stay jammed. This changes matches, so every figure above from before it
+  (`f_jam`, `s_jam`, the baselines) is for the first version of the cure.
+- **In the working copy:** ratio 1.4251 and the new cure, not yet kept. Tests that rely on a
+  seed scoring early (`EARLY_GOAL_SEED`, `test_demo_match` replay) and three chance-shot boards
+  need new seeds or boards.
+
+- **Measured on the final code:** 32 full matches each, old / corrected pass strength
+  (`g_old.jsonl`, `g_v1.jsonl`): goals 8.2 / 8.4 (difference 0.3, give or take 0.5; 0.7, give or
+  take 0.45, over both sets of 32), missed 8.2 / 6.6, fouls 3.8 / 5.2, blocked 13.7 / 11.6, saves
+  6.2 / 6.5, shots 14.8 / 16.5, stuck 11.1 / 10.1. No jam: never more than two stuck attacks in a
+  row. Asked **Q133**. The user then ended the session with nothing further to be started, so
+  the 11 tests were left for next time.
+- **Session ended with "EXECUTE ORDER 66"** (with the documents to be updated): the offshoot's
+  suite (539 tests, 11 failing as listed), all ten scenario runs, the match harness (10 goals),
+  the quick check, live play and the seed listing were run after the last code change and are
+  the baselines in "Next task". `check_live_vs_plan.py` first reported one flick 480 mm off: it
+  was struck just before half time and the ball was already back on the centre spot, so the
+  script now skips those. The original's code is the same as the last commit; its suite (469)
+  and match harness (7 goals) matched at the start of the session, and its `AI_SEEDS.md` is
+  current. The rules and `MODULES.md` describe the original and need no change; `CLAUDE.md` and
+  `.github/copilot-instructions.md` unchanged. Not linted (no pyflakes). None of the day's
+  changes has been seen in a window by the user.
+- **Files changed on 2026-12-24:** in `offshoot/`: new `sim_ai_recovery.py` and
+  `test_sim_ai_recovery.py`; changed `sim_turns.py`, `sim_ai_brain.py`, `test_sim_turns.py`,
+  `test_sim_ai_brain.py`, `prototype/check_live_vs_plan.py`, `AI_SEEDS.md`, `OFFSHOOT.md`; in
+  the main folder `IMPROVEMENT_PLAN.md`,
+  `AI_QUERIES.md` and this file. `USER_NOTES.md` was not changed.
+
+Second session on 2026-12-24 (LAPTOP, versions unchanged; no outside code, HEAD `2cfd12f`, the
+first session's work uncommitted): both versions matched their baselines (offshoot 539 tests with
+the 11 expected failures and 10 goals; original 469 tests and 7 goals).
+- **Q133 answered A (session): both kept.** Only tests changed after that, so the scenario runs,
+  the match harness, the quick check and the seed listing from the first session still stand.
+- **The 11 tests repaired:** `EARLY_GOAL_SEED` 57 to 34 (Home at about 15 s), the replay test's
+  seed 6 to 42 (Away at 15.9 s of a 20 s half), a new Away board in `test_sim_ai_chances` (seed 40:
+  the better flick leads to a goal 93% of the time, the usual one never), and a new
+  good-chance board in `test_sim_ai_verify`. Finders in the scratchpad: `find_seeds.py`,
+  `grab_boards.py`, `pick_away.py`, `pick_good.py`; `moments.py` lists the smarter blocks and the
+  stuck teams moving up.
+- **120 short matches** (`s_final.jsonl`), against the first jam cure with the old pass strength
+  (`s_jam.jsonl`): goals 96 to 102 (within chance), saves 90 to 79, blocked 242 to 226, missed 120
+  to 119, fouls 82 to 76, stuck 187 to 173. So the rise in fouls over full matches did not repeat.
+- `compare_ball.py show` merges files whose settings text is the same; total them separately.
+- **Both versions over 32 full matches** (new `offshoot/prototype/compare_versions.py`;
+  `v_original.jsonl`, `v_offshoot.jsonl` for seeds 0 to 7, `g_v1.jsonl`): original 6.1 goals each
+  (give or take 0.4), 49 s a match with four jobs; offshoot 8.4 (0.4), 25 s. The original
+  **jams in seed 14 from 16:43 to full time** (359 stuck attacks; ball at 34.1, 354.5 in front of
+  Home's goal, Home's four pieces, two of Away's and the goalkeeper round it). Left alone: the
+  original is frozen. The figures are in Q134.
+- Slow goals in the offshoot's full matches: 3 of 62 under 400 mm/s (seeds 0 at 10:54, 1 at 25:37
+  and 5 at 27:33). The first two were shots from 32 to 35 mm out, struck as hard as still scores.
+- The user wants the version not chosen **archived, not deleted**, and the documents updated.
+- Two ideas in the plan for phase 5 were not built as written, and the plan now says so: one
+  score for each position, and accepting a perfect-aim shot that goes in off the goalkeeper.
+- **Q115 raised again** with the current figures, and answered E: left out for now.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4535,20 +4638,20 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-23 (see the status table at the top of
+Open as of 2026-12-24 (see the status table at the top of
 `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
-| Q115 | A support flick off the ball (the user will come back to it) | Offshoot phase 6 |
+| Q134 | Which version carries on (suggested A, the offshoot) | Phase 7 |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 | G1 to G4, T1 to T14 | Player traits log | Traits stage (6) |
 
-All others (Q1 to Q69, Q71 to Q114 and Q116 to Q131; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q133; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q132 at the time of writing; trait ideas go in the traits log as T15
+number, Q135 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

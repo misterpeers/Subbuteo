@@ -9,6 +9,7 @@ from random import Random
 
 from sim_ai_brain import (
     REFERENCE_BALL_FRICTION_MM_S2,
+    PLANNED_STRENGTH_MARGIN,
     REFERENCE_BALL_MASS,
     REFERENCE_PIECE_MASS,
     MAX_ADVANCE_MM,
@@ -838,6 +839,27 @@ class SameTravelStrengthTests(unittest.TestCase):
                 after = self._launch_speed(piece, weaker) ** 2 / (2.0 * friction)
                 self.assertAlmostEqual(after, before, delta=0.01 * before)
 
+    def test_planned_moves_go_as_far_as_planned(self) -> None:
+        """Apart from the margin, the ball stops where the plan says (Q133)."""
+        for weights in (self.ORIGINAL, (PIECE_MASS, BALL_MASS)):
+            for slide, travel in ((5.0, 30.0), (60.0, 100.0), (250.0, 300.0)):
+                piece = Vector2(0.3 - (20.25 + slide) / PITCH_LENGTH_MM, 0.5)
+                target = Vector2(0.3 + travel / PITCH_LENGTH_MM, 0.5)
+                with (
+                    self.subTest(weights=weights, slide=slide, travel=travel),
+                    patch("sim_ai_brain.PIECE_MASS", weights[0]),
+                    patch("sim_ai_brain.BALL_MASS", weights[1]),
+                ):
+                    plan = _ball_contact_plan(piece, self.BALL, target, [])
+                    assert plan is not None
+                    speed = self._launch_speed(
+                        piece, plan.strength / PLANNED_STRENGTH_MARGIN, weights
+                    )
+                    went = speed**2 / (2.0 * BALL_FRICTION_MM_S2)
+                    # Aiming 1 mm short of the contact costs a little.
+                    self.assertLess(went, travel)
+                    self.assertGreater(went, travel - 6.0)
+
     def test_lighter_pieces_send_the_ball_as_far(self) -> None:
         """Exploratory and planned flicks both allow for the weights (Q124)."""
         piece = Vector2(0.3 - 80.25 / PITCH_LENGTH_MM, 0.5)
@@ -856,7 +878,9 @@ class SameTravelStrengthTests(unittest.TestCase):
                     share,
                     self._launch_speed(piece, explored, weights),
                     # The 2% margin on top counts for a little less.
-                    self._launch_speed(piece, planned.strength / 1.02, weights),
+                    self._launch_speed(
+                        piece, planned.strength / PLANNED_STRENGTH_MARGIN, weights
+                    ),
                 )
             )
         self.assertEqual(results[0][0], 1.0)

@@ -4,8 +4,8 @@ Written on 2026-12-22 after a review of the whole code base, and updated the
 same day: you chose to take the new simulation idea forward as an **offshoot**,
 keeping the original simulator as it is.
 
-**Progress:** phases 1 to 4 are done, and so are the lighter pieces you asked for (4b).
-Phase 5 is under way, step by step (Q123, Q127 to Q131).
+**Progress:** phases 1 to 5 are done, and so are the lighter pieces you asked for (4b).
+Phase 6 is skipped for now (Q115), so phase 7, your choice between the versions, is next.
 
 | Phase | Status |
 |---|---|
@@ -14,9 +14,9 @@ Phase 5 is under way, step by step (Q123, Q127 to Q131).
 | 3. Ball feel | Done, 2026-12-22 |
 | 4. A goalkeeper that reacts | Done, 2026-12-22 |
 | 4b. Lighter pieces | Done, 2026-12-22 |
-| 5. An AI that plays the odds | Under way: three steps built, two to go |
-| 6. Support for the lone attacker | Waiting on Q115 |
-| 7. You choose | Last |
+| 5. An AI that plays the odds | Done, 2026-12-24 |
+| 6. Support for the lone attacker | Skipped for now, 2026-12-24 (Q115) |
+| 7. You choose | Next: the comparison is in Q134 |
 
 What differs in the offshoot so far, with its results, is in
 [offshoot/OFFSHOOT.md](offshoot/OFFSHOOT.md).
@@ -191,24 +191,32 @@ less than 1 mm in 68% of hits, because each weighs 8.1 times as much as the ball
   long shot, which is why its reaction changed too.
 - A base weight per team is logged as a trait (T14).
 
-### Phase 5: An AI that plays the odds (under way)
+### Phase 5: An AI that plays the odds (done, 2026-12-24)
 
 | Step | Status |
 |---|---|
 | Create chances: look for the flick that sets up a shot (Q127 to Q129) | Built, 2026-12-23 |
 | Play the odds: prefer flicks that work with real flick error (Q130) | Built, 2026-12-23 |
 | Smarter defending: choose the block that leaves the worst shot (Q131) | Built, 2026-12-23 |
-| Getting back: bring a stranded defender behind the ball, which should also cure a rare jam (Q131) | Next |
-| Correct the pass strength | After that |
+| The jam: a stuck team with no block to make brings a piece round to reach the ball (Q131 to Q133) | Built, 2026-12-24. Improved the same day, after a second kind of jam turned up |
+| Getting back: bring a stranded defender behind the ball (Q131, Q132) | Built and measured, 2026-12-24. Switched off: the attack scores round it, so goals did not fall |
+| Correct the pass strength (Q133) | Built, 2026-12-24 |
 
 You also decided how skills work: each is built at its best, equal teams use it half the
 time (average), and traits will move a team up or down, in the end as FIFA-style ratings.
 
-**Results so far:** full 30-minute matches have about 8.7 goals. They had 10.3 before the
-smarter defending.
+**Results:** full 30-minute matches have about 8.4 goals, at the top of the 2 to 8 guide. They
+had 10.3 before the smarter defending.
+
+**Two ideas below were not built as written:**
+
+- **One score for each position.** The ranked preferences are still there. Creating chances,
+  playing the odds and the smarter defending work on top of them. Each could then be measured
+  and kept on its own, without replacing everything at once.
+- **Shots that go in off the goalkeeper.** They count when the AI works out a flick's chances
+  with real error, but its first check, with perfect aim, still rejects them.
 
 What the phase set out to do:
-
 
 - Simulate each promising flick several times with real flick error, and choose
   by how often it works.
@@ -231,12 +239,15 @@ the phase around that.
 on the inaccurate contacts and with few simulations, so they are worth another
 try, but success is not certain. Your rule stands: do not weaken the attack.
 
-### Phase 6: Support for the lone attacker (1 to 2 hours)
+### Phase 6: Support for the lone attacker (skipped for now)
+
+You chose to leave this out on 2026-12-24 (Q115). In a short trial, stuck attacks nearly
+vanished at 11-a-side, because a teammate is usually close enough. It can come back if they
+still bother you there. The idea was:
 
 Your "lone wolf" note is still the main reason attacks end stuck. Five
 AI-only fixes failed because teammates are too far away and may not move.
-Allow a limited **support flick**, based on the official tick-flick (Q115, which
-you will come back to).
+Allow a limited **support flick**, based on the official tick-flick.
 
 ### Phase 7: You choose
 
@@ -259,7 +270,8 @@ attacks end and speed. Then decide which one carries on to the existing plan:
 | Goalkeeper during a shot | Stays still | Slides, 0.25 seconds after the ball is struck | Built (Q122, Q125) |
 | Goalkeeper when the ball changes hands | Stays where it was until the next response | Slides into place before the new attackers' first flick | Built (Q126) |
 | How much a piece weighs | 8.1 times the ball | 1.4 times the ball (2.1 g and 1.5 g), so the ball nudges it | Built (Q125) |
-| Moving a piece off the ball | Not allowed | Perhaps a limited support flick | Waiting on Q115 |
+| A stuck team with no block to make | Does not move | Brings a piece round to where it can reach the ball | Built (Q132, Q133) |
+| Moving a piece off the ball | Not allowed | Not allowed | Support flick left out for now (Q115) |
 
 ## Where the scripts are
 
@@ -290,7 +302,7 @@ They are in [AI_QUERIES.md](AI_QUERIES.md). The answered ones are there too.
 
 | Question | Needed for |
 |---|---|
-| Q115: allow a support flick? | Phase 6 |
+| Q134: which version carries on? | Phase 7 |
 
 ## Sources
 

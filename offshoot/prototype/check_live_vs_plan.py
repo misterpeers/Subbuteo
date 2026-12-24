@@ -21,6 +21,7 @@ for label,frame in (("60 fps",lambda r:1/60),("25 fps",lambda r:1/25),("uneven",
         for e in ev:
             t=e.turn
             if t and t.kind=="flick" and plans and plans[-1] and plans[-1].plan is t.plan: pend=plans[-1].outcome
+        if any(e.kind=="kick_off" for e in ev): pend=None  # the board has just been reset
         if pend and m.world.ball.velocity.length==0 and all(b.velocity.length==0 for b in m.world.pieces):
             if not pend.goal: q=m.world.ball.position; diffs.append(hypot((q.x-pend.ball_position.x)*1200,(q.y-pend.ball_position.y)*800))
             pend=None

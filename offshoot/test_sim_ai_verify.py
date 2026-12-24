@@ -2070,11 +2070,11 @@ class ChanceShotTests(unittest.TestCase):
         """Return a board whose best shot scores at least half the time."""
         world = _world(
             [
-                _piece("home-1", HOME, Vector2(0.752, 0.469)),
-                _piece("away-1", AWAY, Vector2(0.868, 0.592)),
-                goalkeeper_body(AWAY, y=0.478),
+                _piece("home-1", HOME, Vector2(0.762, 0.428)),
+                _piece("away-1", AWAY, Vector2(0.920, 0.465)),
+                goalkeeper_body(AWAY, y=0.495),
             ],
-            Vector2(0.811, 0.432),
+            Vector2(0.809, 0.419),
         )
         world.possession = HOME
         return world

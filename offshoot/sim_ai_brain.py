@@ -56,10 +56,14 @@ SAMPLE_MIN_STRENGTH = 0.1
 # as it did then, whatever ``BALL_FRICTION_MM_S2`` and the weights are.
 EXPLORE_BY_BALL_TRAVEL = True
 REFERENCE_BALL_FRICTION_MM_S2 = 900.0
-# How many times the piece's speed the planner expects the ball to leave a square
-# hit at, with the original weights below. The physics gives 1.43, so planned
-# passes run long (Q123, step 3). ``launch_share`` adjusts it to other weights.
-PLANNED_LAUNCH_RATIO = 1.3
+# How many times the piece's speed the ball leaves a square hit at, with the original
+# weights below: ``(1 + restitution) * m / (m + b)``. ``launch_share`` adjusts it to other
+# weights. It was 1.3, which sent planned moves about a fifth too far (Q123, Q133).
+PLANNED_LAUNCH_RATIO = 1.4251
+# A little more strength than the plan needs, so that a soft flick from far away still
+# reaches the ball. Without it, planned moves from over 200 mm away missed the ball 11% of
+# the time instead of 3%.
+PLANNED_STRENGTH_MARGIN = 1.02
 REFERENCE_PIECE_MASS = 22.0
 REFERENCE_BALL_MASS = 2.7
 
@@ -636,7 +640,9 @@ def _ball_contact_plan(
         desired_piece_impact_speed_mm_s**2
         + 2.0 * PIECE_FRICTION_MM_S2 * piece_travel_mm
     )
-    strength = 1.02 * required_piece_speed_mm_s / MAX_FLICK_SPEED_MM_S
+    strength = (
+        PLANNED_STRENGTH_MARGIN * required_piece_speed_mm_s / MAX_FLICK_SPEED_MM_S
+    )
     if strength > 1.0:
         return None
 
