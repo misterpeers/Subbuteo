@@ -15,7 +15,13 @@ from sim_ai_defence import (
     play_block_flick,
 )
 from sim_ai_flick import distance_between_mm
-from sim_ai_recovery import _goal_side_mm, cover_spot, plan_approach_move, plan_get_back
+from sim_ai_recovery import (
+    _goal_side_mm,
+    cover_spot,
+    plan_approach_move,
+    plan_get_back,
+    plan_make_way,
+)
 from sim_physics import AWAY, HOME, PhysicsWorld, Vector2, opposing_team
 from sim_turns import _decide_attack, _decide_block
 from test_sim_ai_chances import _board
@@ -53,6 +59,24 @@ JAMS = (
         },
         (400.0, 399.3),
     ),
+)
+
+# Seed 8 with a weak Away defence, 03:46: Home's goalkeeper and three of its own pieces box
+# the ball in. Home may only send it off its own goalkeeper, and no gap is wide enough for
+# anyone else, so it could never be played again.
+BOXED_IN = (
+    (37.161, 426.461),
+    {
+        "home-1": (100.949, 417.11),
+        "home-2": (42.807, 402.836),
+        "home-3": (49.344, 448.156),
+        "home-4": (61.142, 418.34),
+        "away-1": (79.498, 422.147),
+        "away-2": (109.697, 445.252),
+        "away-3": (900.0, 400.0),
+        "away-4": (71.049, 541.304),
+    },
+    (429.877, 400.0),
 )
 
 # Full matches, seeds 10 (07:55) and 8 (10:19): the last replies but one before goals
@@ -193,9 +217,38 @@ class ApproachMoveTests(unittest.TestCase):
 
     def test_jams_end_within_a_few_turns(self) -> None:
         """Taking turns as in a match, one of the teams can soon play the ball."""
-        for number, jam in enumerate(JAMS):
+        for number, jam in enumerate((*JAMS, BOXED_IN)):
             with self.subTest(jam=number):
                 self.assertLessEqual(self._turns_until_played(_board(*jam)), 6)
+
+    def test_a_boxed_in_ball_is_let_out(self) -> None:
+        """With no block to make and nowhere to go, a piece moves away from the ball."""
+        world = _board(*BOXED_IN)
+        self.assertIsNone(self._decide(world, HOME).plan)
+        self.assertIsNone(plan_stuck_attacker_move(world, HOME, AWAY))
+        self.assertIsNone(plan_approach_move(world, HOME, AWAY))
+
+        move = plan_make_way(world, HOME, AWAY)
+
+        self.assertEqual(self._decide(world, HOME).stuck_move, move)
+        self.assertTrue(move.piece_id.startswith(HOME))
+        gap = _gap_mm(world, move.piece_id)
+        self.assertLessEqual(move.strength, block_flick_cap(gap) + 1e-9)
+        ball = world.ball.position
+        self.assertTrue(play_block_flick(world, move, AWAY))
+        self.assertEqual(world.ball.position, ball)
+        self.assertGreaterEqual(_gap_mm(world, move.piece_id), gap + MIN_CLOSING_GAIN_MM)
+        # Away, which had no way in, can now play it.
+        self.assertIsNotNone(self._decide(world, AWAY).plan)
+
+    def test_only_pieces_beside_the_ball_make_way(self) -> None:
+        """A team with nobody near the ball has no such move."""
+        ball, spots, keepers = BOXED_IN
+        far = {
+            name: ((1000.0, 100.0 * int(name[-1])) if name.startswith(HOME) else spot)
+            for name, spot in spots.items()
+        }
+        self.assertIsNone(plan_make_way(_board(ball, far, keepers), HOME, AWAY))
 
     def _turns_until_played(self, world: PhysicsWorld) -> int:
         """Return how many stuck moves are made before a team can play the ball."""

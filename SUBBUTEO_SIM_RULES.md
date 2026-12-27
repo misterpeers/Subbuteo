@@ -475,7 +475,8 @@ match for both teams, with the line defence as the default.
   contact with the ball or an opposing piece. If it has no such move to make, it
   brings a piece round to the nearest open spot, one with a clear way to the
   ball, under the same limits, so that a ball neither team can reach does not
-  stay where it is. Because the attacker did not
+  stay where it is. If there is nowhere to go either, because the ball is boxed
+  in, a piece beside the ball moves out of the way. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
   The exception is a ball at rest inside the attacker's own goal area:
@@ -490,9 +491,8 @@ match for both teams, with the line defence as the default.
   and the defender's block-flick, no attacking piece could legally reach
   the ball, the flick ranks with the dead ends, last of all. It is not
   forbidden. This stops a piece advancing ahead of its support into a
-  single lane the defender can cut. Equal AI players always make this
-  check (up to four times per decision); how often or how deeply a
-  player looks ahead is to be linked to the intelligence trait later.
+  single lane the defender can cut. Every AI player always makes this
+  check (up to four times per decision), whatever its ratings.
 
 ### Defensive block-flicks
 
@@ -505,8 +505,11 @@ match for both teams, with the line defence as the default.
   the goal mouth, but never into the net (see
   [Boundaries and ball-out behavior](#boundaries-and-ball-out-behavior)). The
   formation and scoring-area restrictions apply only at kick-off.
-- **Equal AI players:** Until player traits are introduced, the defending
-  player never chooses to skip; it always makes a block-flick. If a piece
+- **Missed blocks:** A team with a Defence rating below 50 sometimes misses its
+  chance to block, and play goes on (see [Team ratings](#team-ratings)). Its
+  goalkeeper still moves.
+- **Always a move otherwise:** The defending player never chooses to skip; it
+  makes a block-flick whenever it can. If a piece
   already blocks the route it would protect, it blocks the next most useful
   route with a different piece. If no piece can reach across any route
   this turn, it **closes in**: it makes a legal capped block-flick that
@@ -523,9 +526,9 @@ match for both teams, with the line defence as the default.
   to the attacking player, and all attacking field-piece touch counters
   reset to zero.
 - **Decision time:** The 0.10-second window is the defending player's time
-  to decide. While the AI players are equal, it is not enforced on the AI's
-  planning time; the time is measured and reported. (A decision-speed
-  trait was considered and dropped, Q136.)
+  to decide. It is not enforced on the AI's planning time; the time is
+  measured and reported. (A decision-speed trait was considered and
+  dropped, Q136.)
 - A legal block-flicked piece stays where its block-flick leaves it for
   subsequent play.
 - The block-flick is a real flick, resolved until everything has stopped and
@@ -595,8 +598,8 @@ with a small random error:
   on the pitch varies. An error can therefore turn a planned flick into a
   miss, a foul, a save, a ball over the goal line, an illegal block-flick
   or a kick-off that falls short, each ruled in the normal way.
-- Both equal AI players have the same error. Later, player traits may set
-  its size per team.
+- These figures are for an average player. A team's Accuracy rating makes
+  its own error smaller or larger (see [Team ratings](#team-ratings)).
 - Each match has its own seeded random generator, so the same seed replays
   the same match.
 
@@ -770,8 +773,10 @@ The figures are provisional, to tune in testing.
 - **During a shot:** it slides along its rod toward where the ball will pass,
   starting **0.25 seconds** after the ball is struck, at the same 300 mm/s. It
   never passes a post, and stops short of a piece in its way. If the ball is
-  deflected, it reacts to the new course after another 0.25 seconds. The AI
-  players allow for this when they plan.
+  deflected, it reacts to the new course after another 0.25 seconds. That is
+  an average goalkeeper; a team's Goalkeeping rating makes its own quicker or
+  slower (see [Team ratings](#team-ratings)). The AI players allow for this
+  when they plan.
 - **When the ball changes hands:** the goalkeeper of the team that lost the
   ball slides into place before the new attackers' first flick. It fits in the
   normal pause, so it takes no match time.
@@ -905,9 +910,34 @@ way.
 | **Playing the odds** | Before a flick, the attacker tries it in simulation with real flick error. If it works less than 90% of the time, it looks for a clearly better one, with progress still counting |
 | **Reading the danger** | Near its own goal, the defender checks whether the attack could still score after its usual block. If so, it compares other legal blocks, including between an attacker and the ball, and plays the one that leaves the least danger. The strength limits on blocks are the same |
 
-Equal AI players are **average**: all three dials are at 0.5. Weak players are
-at 0.2 and experts at 1. Today the dials apply to both teams at once; setting
-them per team belongs to the player traits.
+An average player has all three dials at 0.5. Each team's Attack, Judgement and
+Defence ratings set its own dials (see [Team ratings](#team-ratings)).
+
+### Team ratings
+
+Each AI player has five ratings from 0 to 100, which cover all of its pieces. **50 is
+the average player**, and everything else in this document describes play between
+average players unless it says otherwise.
+
+| Rating | What it sets | At 0 | At 50 | At 100 |
+|---|---|---|---|---|
+| **Accuracy** | The size of the error on every real flick (see [Flick accuracy](#flick-accuracy)) | 1.5 times average | Average | Half of average |
+| **Attack** | How often the player looks for a chance to create | Never | Half the time | Always |
+| **Judgement** | How often it plays the odds | Never | Half the time | Always |
+| **Defence** | How often it reads the danger | Never | Half the time | Always |
+| | How often it misses its block altogether | One in ten | Never | Never |
+| **Goalkeeping** | How soon its goalkeeper reacts to a shot | 0.35 seconds | 0.25 seconds | 0.15 seconds |
+
+- In between, each figure changes in even steps. Defence has been tuned (Q138). The
+  other figures at 0 and 100 are first guesses, to be tuned one rating at a time.
+- **Overall rating:** the average of the five.
+- **What a player knows:** it allows for its own accuracy when it weighs up a flick,
+  and it knows how quickly the opposing goalkeeper reacts. Otherwise it expects an
+  average opponent.
+- **How much they should matter:** a team better by 10, 25 or 50 points in every
+  rating should take about 57%, 70% or 85% of the points, counting a draw as half
+  (Q137). The ratings look stronger than that so far, and will be balanced together
+  once each has been tuned.
 
 ### Clear lanes and bank passes
 
@@ -1165,6 +1195,16 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   (`sim_ai_danger.py`). The attacker's lookahead still expects the usual
   block. Over 32 full matches at half it took goals from 10.3 to 8.7 a
   match, with as many saves.
+- **Team ratings (Q136):** built as described under "Team ratings"
+  (`sim_traits.py`), one set for each team. Two teams rated 50 play exactly the
+  matches they played before the ratings were built. `--home` and `--away` choose
+  the ratings in the match view and the match harness: one number for everything
+  (`--home 80`), or named ratings with the rest at 50
+  (`--away attack=80,defence=30`).
+- **The Defence rating, measured (Q138):** over full matches against an average
+  team, a defence rated 100 took 74% of the points (+1.4 goals a match, 64
+  matches) and one rated 0 took 22% (-2.2 goals, 32 matches). Missing half its
+  blocks, a 0 took only 5%, so the share was cut to one in ten.
 - **Getting back (built, switched off):** a defender whose pieces have all
   been passed brings one back in front of its goal (`GETTING_BACK`). It
   works, but the attack then scores round it, so goals did not fall (Q132).
@@ -1184,10 +1224,13 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   ball under the same cap and legality rules, and possession then
   changes. If there is no such move, it brings a piece round to the nearest
   spot from which it could play the ball, going round a crowd if it must
-  (`sim_ai_recovery.py`, Q131 to Q133). In 64 full matches no ball stayed
-  jammed: there were never more than two stuck attacks in a row with nobody
-  playing the ball between them. If no legal move exists at all, possession
-  changes at once.
+  (`sim_ai_recovery.py`, Q131 to Q133). If there is nowhere to go either, a
+  piece within 100 mm of the ball moves away from it: the gentlest move that
+  gives a piece of either team a clear way to the ball, or else the one that
+  ends furthest from it. That was added on 2026-12-27, after a ball boxed in by a
+  goalkeeper and three of its own pieces could never have been played again. It
+  freed all 120 test boards like it, and changed none of 120 seeded matches. If no
+  legal move exists at all, possession changes at once.
 - **Goalkeeper playing the ball out:** Built as described under
   "Goalkeeper": when the team would otherwise make its stuck move and
   the ball is at rest in its own goal area (240 × 60 mm, the goal mouth
@@ -1261,8 +1304,8 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   match targets. As a guide, a realistic full match has about 2 to 8 goals
   in total; this is not a requirement, and the game is not restricted to
   keep scores in that range.
-- **Match flow (headless):** A match between two equal AI players runs
-  without a window: the first 5-a-side match's goalkeeper and four field
+- **Match flow (headless):** A match between two AI players, average unless
+  they are given ratings, runs without a window: the first 5-a-side match's goalkeeper and four field
   pieces per team (the goalkeepers back in the middle of their goals,
   22 mm out, at every kick-off), the field pieces in the 4-0 line defence by default, or in the 2-2 (even `Y` spacing),
   any line inside the shooting area moved out of it at kick-off as
@@ -1292,8 +1335,8 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   have stopped, then the pieces go back to their kick-off spots and the
   kick-off is taken. (Sliding the pieces back over a longer pause, as a
   player would, is built but switched off until tuning is finished.)
-- **Match harness:** Seeded headless matches between the two equal AI
-  players, with the full-match settings (coin toss, line defence,
+- **Match harness:** Seeded headless matches between two AI players, average
+  unless they are given ratings, with the full-match settings (coin toss, line defence,
   goalkeepers, flick accuracy, the fixed per-decision clock
   allowance), run from the command line, by default ten matches with
   2-minute halves. It reports each match and the totals: the score,
@@ -1318,20 +1361,22 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
     kick-off.
   - A full match takes about 25 seconds on LAPTOP with four running at once.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
-- **Match view:** A window shows a demo match between the two equal AI
-  players. Before it starts, the formation for both teams is chosen (4-0
-  line defence, the default, or 2-2) and the half length: 1, 2, 5 or 15
-  minutes (default 2); the full match keeps its 15-minute halves. There
-  is no coin toss: home kicks off attacking left to right. The view shows
+- **Match view:** A window shows a demo match between two AI players,
+  average unless they are given ratings. Before it starts, the setup screen
+  offers the formation for both teams (4-0 line defence, the default, or
+  2-2), the half length (1, 2, 5 or 15 minutes, default 2; the full match
+  keeps its 15-minute halves) and each team's ratings (see "Choosing a
+  pairing"). There is no coin toss: home kicks off attacking left to right. The view shows
   the pieces in team colours (with a ring on the piece to play), the
   goalkeepers as rectangles in the same colours, each team's dummy
   goalkeeper resting in the frame beside its own goal (sliding into the
   net and back when it plays the ball out), the goalposts, the
   ball, the score bug with its touch indicator (the team in possession
   and the touches its piece in play has left), the timer counting up
-  through the match, the period, and a message line for kick-offs, goals, time up, half time,
-  full time, possession changes (including saves), fouls and the
-  goalkeeper playing the ball out. After a goal a GOAL! banner (a
+  through the match, the period, both overall ratings beside it (such as
+  "RATED 80 v 40") if a team is not average, and a message line for kick-offs, goals, time up, half time,
+  full time, possession changes (including saves), fouls, a weak defence
+  missing its block, and the goalkeeper playing the ball out. After a goal a GOAL! banner (a
   translucent dark-green band across the middle of the pitch with yellow
   edges, a yellow "GOAL!" and the scorer and score below) fades in,
   stays through the goal pause and fades out before the kick-off; a ball
@@ -1348,15 +1393,26 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   new match (START, RESTART or REMATCH) has a new seed, shown in the
   lower frame; with the real-time clock the same seed gives the same
   flicks but not exactly the same match.
+- **Choosing a pairing:** the setup screen has a row of bars for each team:
+  one for each of the five ratings, and OVERALL, which shows their average and
+  sets all five at once. Every bar runs from 0 to 100 and starts at 50,
+  average. A click or drag moves it in steps of 5, and the mouse wheel in
+  steps of 1. START, REPLAY, UNSEEDED, RESTART and REMATCH all use the ratings
+  chosen, and they stay as they are on returning to the setup screen. The
+  command line sets what the screen opens with, such as `python demo_match.py
+  --home 80 --away 40`; add `--replay 2` to go straight to seed 2 played by
+  those teams. The window title names the ratings if a team is not average.
 - **Trial options:** `python demo_match.py --ball 270` plays with a ball that
-  slows less (or more), and `--skill weak`, `average` or `expert` sets how
-  sharp both teams are. The window title names them.
+  slows less (or more), and the window title says so. `--skill weak`,
+  `average` or `expert` is a short way to open with both teams at 20, 50 or 100
+  for Attack, Judgement and Defence; it cannot be combined with `--home` or
+  `--away`.
 - **Replay viewer:** the match view can also show exactly the match the
   match harness plays for a seed (same settings, fixed decision clock),
   so a seed named in a harness report can be watched. On the setup
   screen, type the seed into the REPLAY SEED box and press REPLAY; the
-  formation and half length chosen above are used (the harness default
-  is the line defence with 2-minute halves). `python demo_match.py
+  formation, half length and ratings chosen above are used (the harness
+  default is the line defence, 2-minute halves and average teams). `python demo_match.py
   --replay SEED` opens it directly. The match is recorded in the
   background while it plays. Controls: pause, next flick (stop just
   before the next attacking flick), next event (jump to just before the
@@ -1369,7 +1425,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   (exact) match instead: no flick error and no coin toss (home kicks off
   attacking left to right), so the AI and physics with no randomness at
   all. Every seed then plays the same match, so there is one unseeded
-  match for each formation and half length. The replay viewer shows the
+  match for each formation, half length and pairing. The replay viewer shows the
   score bug's touch indicator and the GOAL! banner too.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
@@ -1388,13 +1444,12 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   figure inside the center circle is not moved back yet (see
   [Kick-off and restarts](#kick-off-and-restarts)), so a match in the
   4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 or 3-0-1 cannot start.
-- **Player traits:** Both AI players are equal. Decided on 2026-12-24 (Q136,
-  Q137) and not built yet: each AI player gets five ratings from 0 to 100
-  (Accuracy, Attack, Judgement, Defence and Goalkeeping), with 50 as today's
-  average player, and three styles (Risk, Passing and Formation). A team
-  rated 75 in everything should take about 70% of the points against a 50.
-  The plan is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Where this document says a
-  setting is kept for a later trait, these are the traits meant.
+- **The rest of the player traits:** The five ratings are built, but only Defence
+  is tuned, they are not balanced together yet, and Goalkeeping does not cover how
+  well a goalkeeper gets back into place. Three styles are decided (Q136) and not built: Risk, Passing and
+  Formation, which change how a team plays rather than how good it is. The plan
+  is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Where this document says a setting is
+  kept for a later trait, these are the traits meant.
 - **Clear-lane logic:** The geometric planner assumes straight ball paths;
   simulation checks the real result, including wall rebounds and every
   piece's footprint. The attacker anticipates the defender's block-flick

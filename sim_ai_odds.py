@@ -12,9 +12,8 @@ Shots that score with perfect aim are left alone: the verifier plays the hardest
 goals never trickle in (Q97). Choosing among firm shots by their odds was tried on
 2026-12-23 and changed one shot in twelve matches, for no gain.
 
-``PLAY_THE_ODDS`` switches it on, and ``ODDS_JUDGING`` sets how often a player weighs
-the odds at all. The settings are named so that an intelligence or risk trait can set
-them per team later (T1, T2).
+``PLAY_THE_ODDS`` switches it on. A team's judgement rating sets how often it weighs the
+odds at all, and its accuracy sets the flick error it allows for (``sim_traits``).
 """
 
 from collections.abc import Sequence
@@ -34,12 +33,13 @@ from sim_ai_verify import (
     _ShotChecker,
 )
 from sim_physics import PhysicsWorld, Vector2
+from sim_traits import AVERAGE_TEAM, TeamRatings
+from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 
+# On (Q130). Over 120 matches between equal players, weighing the odds never, half the
+# time (the average) and always gave 135, 105 and 88 missed flicks, and 299, 233 and 178
+# attacks blocked by a defender.
 PLAY_THE_ODDS = True
-# How often a player weighs the odds, from 0 (never) to 1 (always, an expert). Equal
-# players are average (Q129, Q130). Over 120 matches, 0, 0.5 and 1 gave 135, 105 and 88
-# missed flicks, and 299, 233 and 178 attacks blocked by a defender.
-ODDS_JUDGING = 0.5
 # A flick that works at least this often is played without looking further.
 ODDS_HAPPY = 0.9
 # How much more another flick must be worth.
@@ -56,6 +56,7 @@ def flick_odds(
     touch_counts: dict[str, int],
     rng: Random,
     tries: int = ODDS_TRIES,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> float:
     """Return how often a flick works with real error.
 
@@ -65,13 +66,15 @@ def flick_odds(
         touch_counts: Consecutive touches already used by each piece.
         rng: The decision's generator; it is advanced.
         tries: How often to try it.
+        variation: The size of the flicking team's error (an average player's by
+            default).
 
     Returns:
         float: The share of tries that score, or keep the ball with a next contact.
     """
     works = 0
     for _ in range(tries):
-        outcome, _ = _varied_run(world, plan, touch_counts, rng)
+        outcome, _ = _varied_run(world, plan, touch_counts, rng, variation)
         works += outcome.goal or (
             outcome.keeps_possession and outcome.next_contact_available
         )
@@ -159,6 +162,7 @@ def plan_odds_flick(
     obstacles: list[Obstacle] | None,
     visited_ball_positions: Sequence[Vector2],
     chosen: VerifiedFlick,
+    ratings: TeamRatings = AVERAGE_TEAM,
 ) -> VerifiedFlick | None:
     """Return a flick with clearly better odds than the chosen one.
 
@@ -169,22 +173,24 @@ def plan_odds_flick(
         obstacles: Areas the planner should avoid.
         visited_ball_positions: Where the ball stopped earlier in this attack.
         chosen: The verifier's flick.
+        ratings: The attacking team's ratings.
 
     Returns:
         VerifiedFlick | None: The better flick, with how often it works as its
             ``chance``; or ``None`` to keep the chosen one: the feature is off, the
-            player does not weigh the odds this time (``ODDS_JUDGING``), the flick
-            scores or is good enough, or nothing is clearly better.
+            player does not weigh the odds this time (its judgement rating), the
+            flick scores or is good enough, or nothing is clearly better.
     """
     if not PLAY_THE_ODDS or chosen.outcome.goal:
         return None
     ball = world.ball.position
     # Seeded from the board, as in ``sim_ai_chances``, so matches still repeat exactly.
     board = f"{team}:{ball.x!r}:{ball.y!r}"
-    if Random(f"judge-odds:{board}").random() >= ODDS_JUDGING:
+    if Random(f"judge-odds:{board}").random() >= ratings.odds_judging:
         return None
+    variation = ratings.flick_variation()
     rng = Random(f"play-odds:{board}")
-    works = flick_odds(world, chosen.plan, touch_counts, rng)
+    works = flick_odds(world, chosen.plan, touch_counts, rng, variation=variation)
     if works >= ODDS_HAPPY:
         return None
     best = _value(works, chosen.outcome) + ODDS_GAIN
@@ -192,7 +198,7 @@ def plan_odds_flick(
     for plan, outcome, source in _alternatives(
         world, team, touch_counts, obstacles, visited_ball_positions, chosen
     ):
-        works = flick_odds(world, plan, touch_counts, rng)
+        works = flick_odds(world, plan, touch_counts, rng, variation=variation)
         value = _value(works, outcome)
         if value > best:
             best = value

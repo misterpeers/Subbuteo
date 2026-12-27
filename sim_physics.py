@@ -608,6 +608,9 @@ class PhysicsWorld:
         self._goal_this_flick = False
         # When the current flick was made, for the goalkeeper's reaction.
         self._flicked_at_s = 0.0
+        # How long each team's goalkeeper takes to react, in seconds, if not the usual
+        # ``GOALKEEPER_REACTION_S`` (a team's goalkeeping rating sets it).
+        self.goalkeeper_reactions: dict[str, float] = {}
         # The motion under way (``None`` when everything is at rest), its
         # clock, and the board as it was last left, to notice changes.
         self._motion: Motion | None = None
@@ -682,6 +685,7 @@ class PhysicsWorld:
         clone._shot_start_x = self._shot_start_x
         clone._goal_this_flick = self._goal_this_flick
         clone._flicked_at_s = self._flicked_at_s
+        clone.goalkeeper_reactions = self.goalkeeper_reactions
         clone._motion = None
         clone._motion_clock = 0.0
         clone._motion_origin_s = 0.0
@@ -985,7 +989,11 @@ class PhysicsWorld:
         self._motion_clock = 0.0
         self._motion = None
         if any(mover.speed != 0.0 for mover in movers):
-            watching = GOALKEEPER_REACTS and self._reacting_goalkeeper() is not None
+            keeper = self._reacting_goalkeeper() if GOALKEEPER_REACTS else None
+            reaction = GOALKEEPER_REACTION_S
+            if keeper is not None:
+                team = self.pieces[keeper].team
+                reaction = self.goalkeeper_reactions.get(team, reaction)
             self._motion = Motion(
                 movers,
                 length=PITCH_LENGTH_MM,
@@ -994,10 +1002,10 @@ class PhysicsWorld:
                 wall_restitution=WALL_RESTITUTION,
                 net_restitution=NET_RESTITUTION,
                 defenders=defenders,
-                watched=len(movers) - 1 if watching else None,
-                reaction=GOALKEEPER_REACTION_S,
+                watched=None if keeper is None else len(movers) - 1,
+                reaction=reaction,
                 first_look=(
-                    self._flicked_at_s - self.time_s + GOALKEEPER_REACTION_S
+                    self._flicked_at_s - self.time_s + reaction
                     if GOALKEEPER_SEES_THE_FLICK
                     else None
                 ),

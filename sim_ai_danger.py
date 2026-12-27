@@ -16,8 +16,9 @@ afterwards. This module does (phase 5, Q130), as ``sim_ai_chances`` does for the
 The block with the least danger is played. The attacker's own lookahead still expects
 the usual block, so a sharp defender can surprise it.
 
-``READ_DANGER`` switches it on, and ``DANGER_READING`` sets how often a player looks at
-all. The settings are named so that a defensive trait can set them per team later (T6).
+``READ_DANGER`` switches it on. A team's defence rating sets how often it looks at all,
+and its accuracy sets the error it allows for on its own block-flick (``sim_traits``). It
+expects an average attacker, whatever the other team's ratings.
 """
 
 from dataclasses import replace
@@ -53,14 +54,17 @@ from sim_ai_defence import (
 from sim_ai_flick import distance_between_mm
 from sim_ai_verify import MAX_CONSECUTIVE_TOUCHES
 from sim_physics import PITCH_WIDTH_MM, PhysicsWorld, Vector2
-from sim_variation import EQUAL_PLAYER_VARIATION, apply_flick_error, draw_flick_error
+from sim_traits import AVERAGE_TEAM, TeamRatings
+from sim_variation import (
+    EQUAL_PLAYER_VARIATION,
+    FlickVariation,
+    apply_flick_error,
+    draw_flick_error,
+)
 
-# On at half for both equal players (Q131).
+# On (Q131). Over 120 matches between equal players, looking never, half the time (the
+# average, Q129) and always gave 134, 96 and 69 goals, and 94, 93 and 76 saves.
 READ_DANGER = True
-# How often a player looks, from 0 (never) to 1 (always, an expert). Equal players are
-# average (Q129). Over 120 matches, 0, 0.5 and 1 gave 134, 96 and 69 goals, and 94, 93
-# and 76 saves.
-DANGER_READING = 0.5
 # How much less danger another block must leave, so that chance alone does not decide.
 DANGER_GAIN = 0.1
 # Tries of the attack's scoring flick when every block is first compared.
@@ -195,6 +199,7 @@ def _danger_with_error(
     touch_counts: dict[str, int],
     obstacles: list[Obstacle] | None,
     rng: Random,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> float:
     """Return the average danger a block leaves when its flick is not perfect.
 
@@ -206,6 +211,8 @@ def _danger_with_error(
         touch_counts: Consecutive touches already used by each attacking piece.
         obstacles: Areas the attack's planner avoids.
         rng: The decision's generator; it is advanced.
+        variation: The size of the defending team's own error (an average player's
+            by default).
 
     Returns:
         float: The average over ``DANGER_BLOCK_TRIES`` tries.
@@ -222,7 +229,7 @@ def _danger_with_error(
                 piece.position,
                 plan.spot,
                 plan.strength,
-                draw_flick_error(EQUAL_PLAYER_VARIATION, rng),
+                draw_flick_error(variation, rng),
                 max(cap, plan.strength),
             )
             varied = replace(plan, spot=spot, strength=strength)
@@ -245,6 +252,7 @@ def plan_danger_block(
     touch_counts: dict[str, int],
     obstacles: list[Obstacle] | None,
     usual: BlockPlan | None,
+    ratings: TeamRatings = AVERAGE_TEAM,
 ) -> BlockPlan | None:
     """Return a block-flick that leaves less danger than the usual one.
 
@@ -255,11 +263,12 @@ def plan_danger_block(
         touch_counts: Consecutive touches already used by each attacking piece.
         obstacles: Areas the attack's planner avoids.
         usual: The usual choice (``plan_defender_block``); ``None`` if it found none.
+        ratings: The defending team's ratings.
 
     Returns:
         BlockPlan | None: The better block; or ``None`` to keep the usual choice: the
             feature is off, the ball is not near the goal, the player does not look
-            this time (``DANGER_READING``), the usual choice leaves no danger, or
+            this time (its defence rating), the usual choice leaves no danger, or
             nothing leaves less.
     """
     ball = world.ball.position
@@ -267,8 +276,9 @@ def plan_danger_block(
         return None
     # Seeded from the board, as in ``sim_ai_chances``, so matches still repeat exactly.
     board = f"{defending_team}:{ball.x!r}:{ball.y!r}"
-    if Random(f"spot-danger:{board}").random() >= DANGER_READING:
+    if Random(f"spot-danger:{board}").random() >= ratings.danger_reading:
         return None
+    variation = ratings.flick_variation()
     rng = Random(f"read-danger:{board}")
     trial, legal = _after_reply(world, usual, defending_team, attacking_team)
     left = danger(
@@ -297,7 +307,14 @@ def plan_danger_block(
     best, least = None, 1.0
     for plan in finalists:
         score = _danger_with_error(
-            world, plan, defending_team, attacking_team, touch_counts, obstacles, rng
+            world,
+            plan,
+            defending_team,
+            attacking_team,
+            touch_counts,
+            obstacles,
+            rng,
+            variation,
         )
         # A tie keeps the usual choice, then the earlier finalist.
         if plan is usual:

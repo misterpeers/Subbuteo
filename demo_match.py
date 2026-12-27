@@ -1,15 +1,18 @@
-"""Match view: watch two equal AI players play a match (step 5.3).
+"""Match view: watch two AI players play a match (step 5.3).
 
 The view draws a ``sim_match.Match`` and forwards nothing but time to it; all
 rules, the clock, kick-offs and the score live in ``sim_match``. It has two
 screens:
 
 - **Setup:** choose the formation (LINE DEFENCE, the default, or 2-2; both
-  teams use it), the half length (1, 2, 5 or 15 minutes, default 2; Q53)
-  and START. Or type a seed (digits go straight into the REPLAY SEED box;
-  BACKSPACE deletes) and press REPLAY or ENTER to watch that seed's
-  harness match with the formation and half length chosen. The demo match does not toss a coin: home kicks off attacking
-  left to right (Q48).
+  teams use it), the half length (1, 2, 5 or 15 minutes, default 2; Q53),
+  each team's ratings (Q136; click or drag a bar for steps of 5, or turn the
+  mouse wheel over it for steps of 1; OVERALL sets all five) and START. Or
+  type a seed (digits go straight into the REPLAY SEED box; BACKSPACE
+  deletes) and press REPLAY or ENTER to watch that seed's harness match with
+  the same choices. ``--home`` and ``--away`` set the ratings it opens with.
+  The demo match does not toss a coin: home kicks off attacking left to
+  right (Q48).
 - **Match:** the pitch, the pieces in team colours, the ball, the score bug
   with the timer counting up through the match (Q51), and a message line.
   MENU returns to setup, PAUSE stops and restarts the match, RESTART plays
@@ -51,15 +54,13 @@ gives the same flicks but not exactly the same match.
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 from random import SystemRandom
 
 import pygame
 
 import sim_ai_brain
-import sim_ai_chances
-import sim_ai_danger
-import sim_ai_odds
 import sim_match
 import sim_physics
 from sim_match import (
@@ -85,6 +86,8 @@ from sim_pitch import FRAME_BORDER_MM, PITCH_LENGTH_MM, draw_pitch
 from sim_match_harness import FORMATIONS, MatchSettings
 from sim_replay import MatchRecording, ReplayFrame
 from sim_scorebug import MAX_TOUCHES, draw_match_timer, draw_scorebug
+from sim_traits import AVERAGE_TEAM, MAX_RATING, TeamRatings, parse_ratings
+from sim_turns import MISSED_BLOCK
 
 WINDOW_SIZE = (1280, 900)
 MIN_WINDOW_SIZE = (640, 480)
@@ -97,8 +100,8 @@ MAX_MATCH_SEED = 99_999
 
 HALF_LENGTH_CHOICES_MINUTES = (1, 2, 5, 15)
 DEFAULT_HALF_LENGTH_MINUTES = 2
-# How often a player uses each thinking skill at a level, for the ``--skill`` trial.
-SKILL_LEVELS = {"weak": 0.2, "average": 0.5, "expert": 1.0}
+# The attack, judgement and defence ratings of both teams for the ``--skill`` trial.
+SKILL_LEVELS = {"weak": 20.0, "average": 50.0, "expert": 100.0}
 FORMATION_CHOICES: tuple[tuple[str, str, Formation], ...] = (
     ("line", "LINE DEFENCE", FORMATION_LINE_DEFENCE),
     ("2-2", "2-2", FORMATION_2_2),
@@ -132,8 +135,14 @@ FONT_DIRECTORY = Path(__file__).resolve().parent / "assets" / "fonts"
 UI_FONT_PATH = FONT_DIRECTORY / "BarlowCondensed-Medium.ttf"
 TITLE_FONT_PATH = FONT_DIRECTORY / "Barlow-Black.ttf"
 
-SETUP_CONTENT_HEIGHT = 452
-SETUP_TITLE_OFFSET = 100
+SETUP_CONTENT_HEIGHT = 424
+SETUP_CONTENT_WIDTH = 900
+SETUP_TITLE_OFFSET = 86
+# The setup screen's rating bars, left to right: all five at once, then each on its own.
+OVERALL = "overall"
+RATING_COLUMNS = (OVERALL, *(name for name, _ in AVERAGE_TEAM.items()))
+# A click or drag on a rating bar goes to the nearest multiple of this.
+RATING_STEP = 5
 REPLAY_LABEL_WIDTH = 150
 MAX_SEED_DIGITS = 6
 DISABLED_GREEN = (32, 74, 52)
@@ -255,8 +264,9 @@ def event_message(event: MatchEvent, match: Match) -> str | None:
     """Return the message line for a match event, if it deserves one.
 
     Kick-offs, goals, the end of each half, hand-overs, possession changes,
-    fouls and undone block-flicks get a message; ordinary flicks, passes and
-    legal block-flicks do not, so the line is not constantly changing.
+    fouls, undone block-flicks and blocks a weak defence missed get a message;
+    ordinary flicks, passes and legal block-flicks do not, so the line is not
+    constantly changing.
 
     Args:
         event: An event from ``Match.update``.
@@ -291,6 +301,8 @@ def event_message(event: MatchEvent, match: Match) -> str | None:
             team=TEAM_NAMES[turn.team],
             other=TEAM_NAMES[opposing_team(turn.team)],
         )
+    if turn.kind == "block_none" and turn.reason == MISSED_BLOCK:
+        return f"{TEAM_NAMES[turn.team]} miss their block"
     if turn.kind == "block_illegal":
         return f"Illegal block by {TEAM_NAMES[turn.team]} - undone"
     if turn.kind in ("goalkeeper_knock", "dummy_flick"):
@@ -317,55 +329,67 @@ def half_label(match: Match) -> str:
 
 
 def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
-    """Return the setup screen's buttons for a window size.
+    """Return the setup screen's buttons and rating bars for a window size.
 
     Args:
         size: Window width and height in pixels.
 
     Returns:
         dict[str, pygame.Rect]: ``"formation-<key>"`` for each formation
-            choice in a row, ``"half-<minutes>"`` for each half-length
-            choice in the row below, ``"start"`` under them, and the replay
-            row at the bottom: the ``"seed"`` box, ``"replay"`` and
-            ``"exact"`` (the exact match, no randomness).
+            choice and, to their right in the same row, ``"half-<minutes>"``
+            for each half length; ``"rating-<team>-<column>"`` for each of
+            ``RATING_COLUMNS``, home above away; ``"start"`` under them; and
+            the replay row at the bottom: the ``"seed"`` box, ``"replay"``
+            and ``"exact"`` (the exact match, no randomness).
     """
     width, height = size
-    button_width = min(120, max(80, width // 9))
-    button_height = 44
-    gap = 14
-    label_gap = 40
-    formation_width = min(180, max(120, width // 6))
-    formation_count = len(FORMATION_CHOICES)
-    formation_row = formation_count * formation_width + (formation_count - 1) * gap
-    # Everything from the title (100 px above the formation row) to the
-    # replay hint is about 450 px tall; centre it, keeping the title on screen.
-    formation_top = max(
-        SETUP_TITLE_OFFSET + 22, (height - SETUP_CONTENT_HEIGHT) // 2 + SETUP_TITLE_OFFSET
+    content_width = min(SETUP_CONTENT_WIDTH, width - 40)
+    left = (width - content_width) // 2
+    gap = 8 if content_width < SETUP_CONTENT_WIDTH else 14
+    # Everything from the title to the replay hint; centre it, keeping the
+    # title on screen.
+    top = (
+        max(8, (height - SETUP_CONTENT_HEIGHT) // 2) + SETUP_TITLE_OFFSET
     )
+    choice_height = 38
+    formation_count = len(FORMATION_CHOICES)
+    formation_width = content_width // 5 - gap // 2
     rects = {
         f"formation-{key}": pygame.Rect(
-            (width - formation_row) // 2 + index * (formation_width + gap),
-            formation_top,
-            formation_width,
-            button_height,
+            left + index * (formation_width + gap), top, formation_width, choice_height
         )
         for index, (key, _, _) in enumerate(FORMATION_CHOICES)
     }
     count = len(HALF_LENGTH_CHOICES_MINUTES)
-    row_width = count * button_width + (count - 1) * gap
-    left = (width - row_width) // 2
-    top = formation_top + button_height + label_gap
+    halves_left = left + formation_count * (formation_width + gap) + 2 * gap
+    half_width = (left + content_width - halves_left - (count - 1) * gap) // count
     rects.update({
         f"half-{minutes}": pygame.Rect(
-            left + index * (button_width + gap), top, button_width, button_height
+            halves_left + index * (half_width + gap), top, half_width, choice_height
         )
         for index, minutes in enumerate(HALF_LENGTH_CHOICES_MINUTES)
     })
+    team_label_width = content_width // 9
+    bar_height = 30
+    bar_width = (
+        content_width - team_label_width - len(RATING_COLUMNS) * gap
+    ) // len(RATING_COLUMNS)
+    bars_top = top + choice_height + 40
+    for row, team in enumerate((HOME, AWAY)):
+        for index, column in enumerate(RATING_COLUMNS):
+            # OVERALL stands a little apart from the five ratings it sets.
+            offset = 0 if column == OVERALL else gap
+            rects[f"rating-{team}-{column}"] = pygame.Rect(
+                left + team_label_width + index * (bar_width + gap) + offset,
+                bars_top + row * (bar_height + 8),
+                bar_width,
+                bar_height,
+            )
     start_width = min(280, max(180, width // 3))
     rects["start"] = pygame.Rect(
-        (width - start_width) // 2, top + button_height + 40, start_width, 60
+        (width - start_width) // 2, bars_top + 2 * bar_height + 8 + 38, start_width, 52
     )
-    replay_top = rects["start"].bottom + 58
+    replay_top = rects["start"].bottom + 42
     seed_width, replay_width, replay_height = 150, 130, 40
     row_width = seed_width + 2 * (gap + replay_width)
     left = (width - row_width) // 2 + REPLAY_LABEL_WIDTH // 2
@@ -377,6 +401,57 @@ def setup_button_rects(size: tuple[int, int]) -> dict[str, pygame.Rect]:
         rects["replay"].right + gap, replay_top, replay_width, replay_height
     )
     return rects
+
+
+def rating_bar_at(
+    rects: dict[str, pygame.Rect], position: tuple[int, int]
+) -> tuple[str, str] | None:
+    """Return which rating bar of the setup screen is at a position.
+
+    Args:
+        rects: The setup screen's rectangles.
+        position: A position in the window, in pixels.
+
+    Returns:
+        tuple[str, str] | None: The team and one of ``RATING_COLUMNS``, or
+            ``None`` if no bar is there.
+    """
+    for team in (HOME, AWAY):
+        for column in RATING_COLUMNS:
+            if rects[f"rating-{team}-{column}"].collidepoint(position):
+                return team, column
+    return None
+
+
+def rating_from_bar(rect: pygame.Rect, x: int) -> float:
+    """Return the rating a click or drag on a bar sets.
+
+    Args:
+        rect: The bar, 0 at its left end and 100 at its right.
+        x: The cursor's horizontal position; beyond an end counts as the end.
+
+    Returns:
+        float: The rating, to the nearest ``RATING_STEP``.
+    """
+    share = min(1.0, max(0.0, (x - rect.left) / (rect.width - 1)))
+    return float(RATING_STEP * round(share * MAX_RATING / RATING_STEP))
+
+
+def with_rating(ratings: TeamRatings, column: str, rating: float) -> TeamRatings:
+    """Return a team with one bar of the setup screen set.
+
+    Args:
+        ratings: The team's ratings so far.
+        column: One of ``RATING_COLUMNS``; ``OVERALL`` sets all five.
+        rating: The new rating; one below 0 or above 100 counts as 0 or 100.
+
+    Returns:
+        TeamRatings: The new ratings.
+    """
+    rating = min(MAX_RATING, max(0.0, rating))
+    if column == OVERALL:
+        return TeamRatings.level(rating)
+    return replace(ratings, **{column: rating})
 
 
 def match_button_rects(
@@ -661,9 +736,11 @@ def draw_setup(
     mouse_position: tuple[int, int],
     formation_key: str = DEFAULT_FORMATION_KEY,
     seed_text: str = "",
+    home_ratings: TeamRatings = AVERAGE_TEAM,
+    away_ratings: TeamRatings = AVERAGE_TEAM,
 ) -> dict[str, pygame.Rect]:
-    """Draw the setup screen: title, formation and half-length choices, START,
-    and the replay row (a seed box and REPLAY, Q79).
+    """Draw the setup screen: title, formation and half-length choices, both
+    teams' ratings, START, and the replay row (a seed box and REPLAY, Q79).
 
     Args:
         surface: The surface to draw on.
@@ -671,63 +748,109 @@ def draw_setup(
         mouse_position: Cursor position, for hover highlights.
         formation_key: The chosen formation (a key of ``FORMATION_CHOICES``).
         seed_text: The digits typed into the seed box so far.
+        home_ratings: The home team's ratings so far.
+        away_ratings: The away team's ratings so far.
 
     Returns:
-        dict[str, pygame.Rect]: The button rectangles.
+        dict[str, pygame.Rect]: The button and bar rectangles.
     """
     surface.fill(BACKGROUND)
     width, height = surface.get_size()
     rects = setup_button_rects((width, height))
-    first_formation = rects[f"formation-{FORMATION_CHOICES[0][0]}"]
+    formations = [rects[f"formation-{key}"] for key, _, _ in FORMATION_CHOICES]
+    halves = [rects[f"half-{minutes}"] for minutes in HALF_LENGTH_CHOICES_MINUTES]
+    top = formations[0].top
     title_font = pygame.font.Font(
         str(TITLE_FONT_PATH), min(56, max(30, width // 18))
     )
     title = title_font.render("MATCH DEMO", True, TEXT_COLOR)
-    surface.blit(
-        title, title.get_rect(center=(width // 2, first_formation.top - SETUP_TITLE_OFFSET))
+    surface.blit(title, title.get_rect(midbottom=(width // 2, top - 54)))
+    subtitle = _ui_font(20).render(
+        "5-a-side. Home kicks off, attacking left to right.", True, TEXT_COLOR
     )
-    subtitle = _ui_font(22).render(
-        "5-a-side, equal AI players. Home kicks off, attacking left to right.",
-        True,
-        TEXT_COLOR,
-    )
-    surface.blit(
-        subtitle, subtitle.get_rect(center=(width // 2, first_formation.top - 56))
-    )
-    label_font = _ui_font(20)
-    label = label_font.render("FORMATION (BOTH TEAMS)", True, TEXT_COLOR)
-    surface.blit(label, label.get_rect(center=(width // 2, first_formation.top - 18)))
-    for key, text, _ in FORMATION_CHOICES:
+    surface.blit(subtitle, subtitle.get_rect(center=(width // 2, top - 43)))
+    label_font = _ui_font(18)
+    for text, row in (("FORMATION (BOTH TEAMS)", formations), ("HALF LENGTH", halves)):
+        label = label_font.render(text, True, TEXT_COLOR)
+        middle = (row[0].left + row[-1].right) // 2
+        surface.blit(label, label.get_rect(center=(middle, top - 14)))
+    for (key, text, _), rect in zip(FORMATION_CHOICES, formations):
         _draw_button(
-            surface,
-            rects[f"formation-{key}"],
-            text,
-            mouse_position,
-            selected=key == formation_key,
-            font_size=18,
+            surface, rect, text, mouse_position, selected=key == formation_key, font_size=18
         )
-    label = label_font.render("HALF LENGTH", True, TEXT_COLOR)
-    first = rects[f"half-{HALF_LENGTH_CHOICES_MINUTES[0]}"]
-    surface.blit(label, label.get_rect(center=(width // 2, first.top - 18)))
-    for minutes in HALF_LENGTH_CHOICES_MINUTES:
+    for minutes, rect in zip(HALF_LENGTH_CHOICES_MINUTES, halves):
         _draw_button(
             surface,
-            rects[f"half-{minutes}"],
+            rect,
             f"{minutes} MIN",
             mouse_position,
             selected=minutes == half_minutes,
             font_size=18,
         )
+    _draw_ratings(surface, rects, {HOME: home_ratings, AWAY: away_ratings}, mouse_position)
     _draw_button(surface, rects["start"], "START", mouse_position, font_size=26)
-    note = _ui_font(16).render(
+    note = _ui_font(15).render(
         f"A full match is two {round(HALF_SECONDS / 60)}-minute halves. "
         "SPACE pauses, ESC returns here.",
         True,
         TEXT_COLOR,
     )
-    surface.blit(note, note.get_rect(center=(width // 2, rects["start"].bottom + 24)))
+    surface.blit(note, note.get_rect(center=(width // 2, rects["start"].bottom + 20)))
     _draw_replay_row(surface, rects, seed_text, mouse_position)
     return rects
+
+
+def _draw_ratings(
+    surface: pygame.Surface,
+    rects: dict[str, pygame.Rect],
+    ratings: dict[str, TeamRatings],
+    mouse_position: tuple[int, int],
+) -> None:
+    """Draw the setup screen's ratings: a row of bars for each team, and a hint.
+
+    Args:
+        surface: The surface to draw on.
+        rects: The setup screen's rectangles.
+        ratings: Each team's ratings.
+        mouse_position: Cursor position, for the hover highlight.
+    """
+    heading_font, font = _ui_font(14), _ui_font(20)
+    for column in RATING_COLUMNS:
+        bar = rects[f"rating-{HOME}-{column}"]
+        heading = heading_font.render(column.upper(), True, TEXT_COLOR)
+        surface.blit(heading, heading.get_rect(center=(bar.centerx, bar.top - 12)))
+    content_left = rects[f"formation-{FORMATION_CHOICES[0][0]}"].left
+    for team in (HOME, AWAY):
+        values = {OVERALL: ratings[team].overall, **dict(ratings[team].items())}
+        row = rects[f"rating-{team}-{OVERALL}"]
+        center_color, border_color = TEAM_COLORS[team]
+        pygame.draw.circle(surface, border_color, (content_left + 9, row.centery), 9)
+        pygame.draw.circle(surface, center_color, (content_left + 9, row.centery), 7)
+        name = font.render(TEAM_NAMES[team].upper(), True, TEXT_COLOR)
+        surface.blit(name, name.get_rect(midleft=(content_left + 24, row.centery)))
+        for column, rating in values.items():
+            bar = rects[f"rating-{team}-{column}"]
+            hovered = bar.collidepoint(mouse_position)
+            pygame.draw.rect(surface, DISABLED_GREEN, bar, border_radius=8)
+            filled = bar.copy()
+            filled.width = round(bar.width * rating / MAX_RATING)
+            surface.set_clip(filled)
+            pygame.draw.rect(
+                surface, BUTTON_ACTIVE_GREEN if hovered else BUTTON_GREEN, bar, border_radius=8
+            )
+            surface.set_clip(None)
+            if hovered:
+                pygame.draw.rect(surface, SELECTED_COLOR, bar, width=2, border_radius=8)
+            number = font.render(f"{rating:.0f}", True, TEXT_COLOR)
+            surface.blit(number, number.get_rect(center=bar.center))
+    hint = _ui_font(15).render(
+        "Click or drag a bar, or turn the mouse wheel over it. "
+        "OVERALL sets all five. 50 is average.",
+        True,
+        TEXT_COLOR,
+    )
+    below = rects[f"rating-{AWAY}-{OVERALL}"].bottom
+    surface.blit(hint, hint.get_rect(center=(surface.get_width() // 2, below + 16)))
 
 
 def _draw_replay_row(
@@ -768,7 +891,7 @@ def _draw_replay_row(
     _draw_button(surface, rects["exact"], "UNSEEDED", mouse_position, font_size=20)
     hint = _ui_font(15).render(
         "REPLAY: a seed's harness match. UNSEEDED: no randomness. "
-        "Both use the formation and half length above.",
+        "Both use the choices above.",
         True,
         TEXT_COLOR,
     )
@@ -1095,7 +1218,16 @@ def draw_match(
     period = _ui_font(max(12, min(18, row_height // 2))).render(
         half_label(match), True, TEXT_COLOR
     )
-    surface.blit(period, period.get_rect(midright=(field.right, row_top + row_height // 2)))
+    period_rect = period.get_rect(midright=(field.right, row_top + row_height // 2))
+    surface.blit(period, period_rect)
+    pairing = ratings_label(match.ratings[HOME], match.ratings[AWAY])
+    if pairing:
+        rated = _ui_font(max(11, min(15, row_height // 2 - 2))).render(
+            pairing, True, TEXT_COLOR
+        )
+        surface.blit(
+            rated, rated.get_rect(midright=(period_rect.left - 14, period_rect.centery))
+        )
 
     labels = dict(
         buttons
@@ -1156,6 +1288,21 @@ def seed_label(match: Match) -> str:
     return f"Seed {match.seed}"
 
 
+def ratings_label(home: TeamRatings, away: TeamRatings) -> str:
+    """Return both teams' overall ratings for the upper frame, home first.
+
+    Args:
+        home: The home team's ratings.
+        away: The away team's ratings.
+
+    Returns:
+        str: For example ``"RATED 80 v 40"``; empty if both teams are average.
+    """
+    if home == away == AVERAGE_TEAM:
+        return ""
+    return f"RATED {home.overall:.0f} v {away.overall:.0f}"
+
+
 def new_match_seed() -> int:
     """Pick a fresh seed for a match in the view (Q63).
 
@@ -1170,6 +1317,8 @@ def _new_match(
     half_minutes: int,
     formation_key: str,
     seed: int | None = None,
+    home_ratings: TeamRatings = AVERAGE_TEAM,
+    away_ratings: TeamRatings = AVERAGE_TEAM,
 ) -> Match:
     """Create the demo match: no coin toss, the chosen formation and halves.
 
@@ -1181,6 +1330,8 @@ def _new_match(
         half_minutes: Length of each half in minutes.
         formation_key: The formation both teams use.
         seed: The match seed; ``None`` picks a new one.
+        home_ratings: The home team's ratings.
+        away_ratings: The away team's ratings.
 
     Returns:
         Match: A match ready to kick off.
@@ -1194,6 +1345,8 @@ def _new_match(
         away_formation=formation,
         half_time_break=True,
         background_planning=True,
+        home_ratings=home_ratings,
+        away_ratings=away_ratings,
     )
 
 
@@ -1561,7 +1714,12 @@ EXACT_SEED = 0
 
 
 def new_replay(
-    seed: int, half_minutes: float, formation_key: str, exact: bool = False
+    seed: int,
+    half_minutes: float,
+    formation_key: str,
+    exact: bool = False,
+    home_ratings: TeamRatings = AVERAGE_TEAM,
+    away_ratings: TeamRatings = AVERAGE_TEAM,
 ) -> ReplayPlayer:
     """Start recording a harness match and return a player for it (Q79).
 
@@ -1577,6 +1735,8 @@ def new_replay(
         half_minutes: Length of each half in minutes.
         formation_key: ``"line"`` or ``"2-2"``.
         exact: Whether to play the exact match, with no randomness.
+        home_ratings: The home team's ratings.
+        away_ratings: The away team's ratings.
 
     Returns:
         ReplayPlayer: A player at the first frame.
@@ -1588,6 +1748,7 @@ def new_replay(
         settings = MatchSettings(
             half_seconds=half_minutes * 60.0, formation=formation_key
         )
+    settings = replace(settings, home_ratings=home_ratings, away_ratings=away_ratings)
     recording = MatchRecording(seed, settings)
     recording.start()
     return ReplayPlayer(recording)
@@ -1608,8 +1769,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     Returns:
         argparse.Namespace: ``replay`` (a seed or ``None``),
             ``half_minutes``, ``formation``, ``exact``, ``ball`` (a trial
-            ball friction in mm/s², or ``None``) and ``skill`` (a trial
-            skill level for both teams, or ``None``).
+            ball friction in mm/s², or ``None``), ``skill`` (a trial
+            skill level for both teams, or ``None``), and ``home`` and
+            ``away`` (each team's ``TeamRatings``, from ``skill`` if given).
     """
     parser = argparse.ArgumentParser(description="Subbuteo match view.")
     parser.add_argument(
@@ -1654,25 +1816,39 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         choices=tuple(SKILL_LEVELS),
         help="trial: how sharp both teams are (default average, as in a normal match)",
     )
+    for team in ("home", "away"):
+        parser.add_argument(
+            f"--{team}",
+            type=parse_ratings,
+            metavar="RATINGS",
+            help=(
+                f"the {team} team's ratings, 0 to 100 (default 50, average): one number "
+                "for everything, such as 80, or named, such as attack=80,defence=30 "
+                "(accuracy, attack, judgement, defence, goalkeeping)"
+            ),
+        )
     arguments = parser.parse_args(argv)
     if arguments.ball is not None and arguments.ball <= 0.0:
         parser.error("--ball must be greater than zero")
+    if arguments.skill is not None and (arguments.home or arguments.away):
+        parser.error("use --skill for both teams, or --home and --away, not both")
+    both = skill_ratings(arguments.skill or "average")
+    arguments.home = arguments.home or both
+    arguments.away = arguments.away or both
     return arguments
 
 
-def use_skill(level: str) -> None:
-    """Give both teams in this window a trial skill level (Q129 to Q131).
+def skill_ratings(level: str) -> TeamRatings:
+    """Return the ratings of a team at a trial skill level (Q129 to Q131).
 
     Args:
         level: A key of ``SKILL_LEVELS``.
 
-    Side effects:
-        Sets how often players spot a chance (``sim_ai_chances``), weigh the
-        odds (``sim_ai_odds``) and read the danger (``sim_ai_danger``).
+    Returns:
+        TeamRatings: The level as attack, judgement and defence; the rest average.
     """
-    share = SKILL_LEVELS[level]
-    sim_ai_chances.CHANCE_SPOTTING = sim_ai_odds.ODDS_JUDGING = share
-    sim_ai_danger.DANGER_READING = share
+    rating = SKILL_LEVELS[level]
+    return TeamRatings(attack=rating, judgement=rating, defence=rating)
 
 
 def use_ball_friction(mm_s2: float) -> None:
@@ -1689,10 +1865,65 @@ def use_ball_friction(mm_s2: float) -> None:
         module.BALL_FRICTION_MM_S2 = mm_s2
 
 
+def window_title(
+    ball: float | None, home_ratings: TeamRatings, away_ratings: TeamRatings
+) -> str:
+    """Return the window's title, naming any setting that is not the usual one.
+
+    Args:
+        ball: The trial ball friction in mm/s², or ``None``.
+        home_ratings: The home team's ratings.
+        away_ratings: The away team's ratings.
+
+    Returns:
+        str: The title.
+    """
+    title = "Subbuteo Simulator - Match Demo"
+    if ball is not None:
+        title += f", ball slows at {ball:g} mm/s²"
+    if ratings_label(home_ratings, away_ratings):
+        title += f", Home {home_ratings.describe()} v Away {away_ratings.describe()}"
+    return title
+
+
 def _close(match: Match | None) -> None:
     """Close a match that is being left, if there is one."""
     if match is not None:
         match.close()
+
+
+def _rating_change(
+    event: pygame.event.Event,
+    rects: dict[str, pygame.Rect],
+    dragged: tuple[str, str] | None,
+    mouse_position: tuple[int, int],
+    ratings: dict[str, TeamRatings],
+) -> dict[str, TeamRatings] | None:
+    """Return what a mouse event does to the ratings on the setup screen.
+
+    Args:
+        event: A press, a movement or a turn of the wheel.
+        rects: The setup screen's rectangles.
+        dragged: The bar being dragged (see ``rating_bar_at``), or ``None``.
+        mouse_position: Where the cursor is; the wheel turns the bar there.
+        ratings: ``"home_ratings"`` and ``"away_ratings"``.
+
+    Returns:
+        dict[str, TeamRatings] | None: The changed team's entry of ``ratings``,
+            or ``None`` if the event changes nothing.
+    """
+    wheel = event.type == pygame.MOUSEWHEEL
+    bar = rating_bar_at(rects, mouse_position) if wheel else dragged
+    if bar is None:
+        return None
+    team, column = bar
+    before = ratings[f"{team}_ratings"]
+    if wheel:
+        now = before.overall if column == OVERALL else getattr(before, column)
+        rating = round(now) + event.y
+    else:
+        rating = rating_from_bar(rects[f"rating-{team}-{column}"], event.pos[0])
+    return {f"{team}_ratings": with_rating(before, column, float(rating))}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1700,8 +1931,9 @@ def main(argv: list[str] | None = None) -> None:
 
     With ``--replay SEED`` it opens on the replay screen for that seed
     (see ``parse_arguments``); MENU then leads to the usual setup screen.
-    With ``--ball`` or ``--skill`` every match uses that trial setting,
-    named in the window title.
+    ``--skill``, ``--home`` and ``--away`` set the ratings the setup screen
+    opens with; with ``--ball`` every match uses that setting. The window title
+    names both.
 
     Args:
         argv: Command-line arguments (default: ``sys.argv[1:]``).
@@ -1715,14 +1947,11 @@ def main(argv: list[str] | None = None) -> None:
     sys.setswitchinterval(THREAD_SWITCH_INTERVAL_SECONDS)
     pygame.init()
     screen = pygame.display.set_mode(WINDOW_SIZE, pygame.RESIZABLE)
-    title = "Subbuteo Simulator - Match Demo"
     if arguments.ball is not None:
         use_ball_friction(arguments.ball)
-        title += f", ball slows at {arguments.ball:g} mm/s²"
-    if arguments.skill is not None:
-        use_skill(arguments.skill)
-        title += f", {arguments.skill} players"
-    pygame.display.set_caption(title)
+    ratings = {"home_ratings": arguments.home, "away_ratings": arguments.away}
+    dragged: tuple[str, str] | None = None
+    pygame.display.set_caption(window_title(arguments.ball, **ratings))
     clock = pygame.time.Clock()
     screen_mode = SETUP_SCREEN
     half_minutes = DEFAULT_HALF_LENGTH_MINUTES
@@ -1739,6 +1968,7 @@ def main(argv: list[str] | None = None) -> None:
             arguments.half_minutes,
             arguments.formation,
             exact=arguments.exact,
+            **ratings,
         )
         screen_mode = REPLAY_SCREEN
 
@@ -1765,9 +1995,21 @@ def main(argv: list[str] | None = None) -> None:
                     match = None
                     _stop_replay(replay)
                     replay = None
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                dragged = None
+            elif screen_mode == SETUP_SCREEN and event.type in (
+                pygame.MOUSEMOTION, pygame.MOUSEWHEEL
+            ):
+                rects = setup_button_rects(screen.get_size())
+                change = _rating_change(event, rects, dragged, mouse_position, ratings)
+                if change is not None:
+                    ratings.update(change)
+                    pygame.display.set_caption(window_title(arguments.ball, **ratings))
             elif screen_mode == SETUP_SCREEN and event.type == pygame.KEYDOWN:
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and seed_text:
-                    replay = new_replay(int(seed_text), half_minutes, formation_key)
+                    replay = new_replay(
+                        int(seed_text), half_minutes, formation_key, **ratings
+                    )
                     screen_mode = REPLAY_SCREEN
                     clock.tick(60)
                 else:
@@ -1803,7 +2045,7 @@ def main(argv: list[str] | None = None) -> None:
                 and match.finished
             ):
                 _close(match)
-                match = _new_match(half_minutes, formation_key)
+                match = _new_match(half_minutes, formation_key, **ratings)
                 message, paused = "", False
             elif (
                 event.type == pygame.KEYDOWN
@@ -1814,6 +2056,11 @@ def main(argv: list[str] | None = None) -> None:
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if screen_mode == SETUP_SCREEN:
                     rects = setup_button_rects(screen.get_size())
+                    dragged = rating_bar_at(rects, event.pos)
+                    change = _rating_change(event, rects, dragged, event.pos, ratings)
+                    if change is not None:
+                        ratings.update(change)
+                        pygame.display.set_caption(window_title(arguments.ball, **ratings))
                     for key, _, _ in FORMATION_CHOICES:
                         if rects[f"formation-{key}"].collidepoint(event.pos):
                             formation_key = key
@@ -1821,18 +2068,24 @@ def main(argv: list[str] | None = None) -> None:
                         if rects[f"half-{minutes}"].collidepoint(event.pos):
                             half_minutes = minutes
                     if rects["replay"].collidepoint(event.pos) and seed_text:
-                        replay = new_replay(int(seed_text), half_minutes, formation_key)
+                        replay = new_replay(
+                            int(seed_text), half_minutes, formation_key, **ratings
+                        )
                         screen_mode = REPLAY_SCREEN
                         clock.tick(60)
                     elif rects["exact"].collidepoint(event.pos):
                         replay = new_replay(
-                            EXACT_SEED, half_minutes, formation_key, exact=True
+                            EXACT_SEED,
+                            half_minutes,
+                            formation_key,
+                            exact=True,
+                            **ratings,
                         )
                         screen_mode = REPLAY_SCREEN
                         clock.tick(60)
                     if rects["start"].collidepoint(event.pos):
                         _close(match)
-                        match = _new_match(half_minutes, formation_key)
+                        match = _new_match(half_minutes, formation_key, **ratings)
                         message, paused = "", False
                         screen_mode = MATCH_SCREEN
                         clock.tick(60)
@@ -1857,7 +2110,7 @@ def main(argv: list[str] | None = None) -> None:
                         and full_time["rematch"].collidepoint(event.pos)
                     ):
                         _close(match)
-                        match = _new_match(half_minutes, formation_key)
+                        match = _new_match(half_minutes, formation_key, **ratings)
                         message, paused = "", False
                     elif (
                         at_break
@@ -1890,7 +2143,9 @@ def main(argv: list[str] | None = None) -> None:
                         message = text
             draw_match(screen, match, message, paused, mouse_position)
         else:
-            draw_setup(screen, half_minutes, mouse_position, formation_key, seed_text)
+            draw_setup(
+                screen, half_minutes, mouse_position, formation_key, seed_text, **ratings
+            )
         pygame.display.flip()
 
     _close(match)

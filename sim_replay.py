@@ -40,6 +40,7 @@ from sim_physics import (
     Vector2,
     dummy_goalkeeper_id,
 )
+from sim_traits import TeamRatings
 from sim_turns import DummySlide
 
 # Per-frame values kept in ``MatchRecording._meta``, in this order.
@@ -218,6 +219,7 @@ class ReplayFrame:
         goals: The goals scored so far.
         finished: Whether it is the full-time frame.
         seed: The match seed.
+        ratings: Each team's ratings.
         at_half_time: Always ``False``: the harness match has no break.
         goal_banner_alpha: Opacity of the view's GOAL! banner (Q93 B).
     """
@@ -234,6 +236,7 @@ class ReplayFrame:
     goals: list
     finished: bool
     seed: int
+    ratings: dict[str, TeamRatings]
     at_half_time: bool = False
     goal_banner_alpha: float = 0.0
 
@@ -433,6 +436,7 @@ class MatchRecording:
             goals=self.match.goals[:goal_count],
             finished=meta[_FINISHED] > 0.5,
             seed=self.seed,
+            ratings=self.match.ratings,
             goal_banner_alpha=meta[_BANNER],
         )
 

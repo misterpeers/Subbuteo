@@ -16,14 +16,14 @@ kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
 **Commands and baselines** (2026-12-24, the end of phase 5 (Q133 A); unchanged by the move to the
-main folder; scenario runs 100 seeds from 0, home team). Average players create chances, play the
-odds and read the danger half the time. The short names stand for
+main folder and by the team ratings of 2026-12-27; scenario runs 100 seeds from 0, home team).
+Average players (rated 50) create chances, play the odds and read the danger half the time. The short names stand for
 `python sim_scenarios.py --count 100 --seed 0 --team home` with `--pieces 4`, `--blockers 2`,
 `--defenders N` and `--goalkeeper` as named:
 
 | Run | Expected |
 |---|---|
-| Test suite: `bash prototype/run_suite.sh .` | 539 tests passing (about 30 s, four parallel parts) |
+| Test suite: `bash prototype/run_suite.sh .` | 565 tests passing, 23 files OK (about 40 s; one process per test file, four at a time) |
 | 3 pieces | 100%, 5.0 flicks per goal, 504 decisions (373 planned / 131 sampled) |
 | 4 pieces | 100%, 4.8, 476 (361 / 115) |
 | 3 pieces, 2 blockers | 100%, 5.7, 571 (441 / 130) |
@@ -67,32 +67,40 @@ user's request. Running whole seasons in bulk is the **long-term** aim, not the 
 
 1. **Act on the user's viewing feedback first** (chat or `USER_NOTES.md`). Any change to average play
    moves every baseline, so it comes before the traits.
-2. **Then build step 2 of the plan: a set of ratings for each team.** The user agreed the plan, the
-   five ratings and three styles (Q136 A) and the target (Q137 B: better by 10, 25 or 50 points in
-   everything gives about 57, 70 or 85% of the points). Stop for their review after each step, with
-   seeds to watch. Include a way to watch any pairing, such as Home at 80 against Away at 40.
-   - The dials `sim_ai_chances.CHANCE_SPOTTING`, `sim_ai_odds.ODDS_JUDGING` and
-     `sim_ai_danger.DANGER_READING` are module settings, read when a decision is made. Each planner
-     already knows which team it plans for.
-   - `Match` and `TurnController` have one `flick_variation` for both teams (`_vary`), and the
-     planners judge odds with `EQUAL_PLAYER_VARIATION`; both need the flicking team's.
-   - `sim_physics.GOALKEEPER_REACTION_S` is read in `_current_motion`, so a rating has to live on the
-     board and be copied by `clone()`.
-   - 50 must give today's matches exactly.
+2. **Steps 2 and 3 of the plan, so far (2026-12-27):** each team has its own ratings
+   (`python demo_match.py --home 80 --away 40 --replay 2`, or named: `--home attack=80,defence=30`, the rest
+   50), and **Defence is tuned** (Q138): 100 gets 74% of the points against an average team (+1.4 goals), 0 gets
+   22% (-2.2), and a 0 misses one block in ten. The user has not yet said how Defence looks. The ratings can
+   also be picked on the setup screen (a bar for each rating and one for all five), which the user asked for;
+   they have not yet said how that looks in a window either.
+3. **Next is Attack, when the user says so,** then Judgement, Goalkeeping and Accuracy, one at a time. The user
+   agreed the five ratings and three styles (Q136 A) and the target (Q137 B: better by 10, 25 or 50 points in
+   everything gives about 57, 70 or 85% of the points). Stop for their review after each, with seeds to watch.
+   - Measure over full matches, in the background: `python prototype/pairing.py play OUT attack=100 50 0 32 2`
+     and the same with `attack=0`, side by side (about 55 minutes for both), then `show`. Judge strength only over
+     full matches: the user's 1-0 over 4 minutes was 14-1 over 30.
+   - Then check how it looks. `pairing.py show` now also gives the goal speeds and the longest run of stuck attacks
+     with nobody playing the ball (more than a few is a jam). Check too that average teams still play the same
+     matches (the match harness baseline above).
+   - Each rating should end up worth only about half a goal at 100 for Q137, so all will need toning down in
+     step 4. For now, aim for 0 to be about as bad as 100 is good.
+   - Every figure behind a rating is in `sim_traits.py`; the figures at 0 and 100 are first guesses.
+   - Goalkeeping covers only the reaction time so far. How well a goalkeeper gets back into place (the
+     user's idea, T11) is still to be built, in its turn.
    - Luck between equal teams: the winning margin has a spread of 2.35 goals a full match, so 32
      matches give it within 0.4 and 64 within 0.3. No home advantage found (120 short matches 51-51;
      older runs swing both ways), though `g_v1.jsonl` alone had 150-120.
-3. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
+4. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
    measured with today's AI.
-4. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
+5. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
    sliding goalkeeper look in a window (asked four times by 2026-12-24). Their real pieces weigh
    2.0 g (ten weighed together), so 2.1 g was left as it is.
-5. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
+6. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
    weights change: the AI's fixed strengths were chosen at those weights.
-6. Housekeeping waiting for a quiet moment, both in `IMPROVEMENT_PLAN.md`: shortening these notes,
+7. Housekeeping waiting for a quiet moment, both in `IMPROVEMENT_PLAN.md`: shortening these notes,
    and tidying the code (switched-off experiments, two very long functions).
 
-**Measure** changes with 120 short matches (`prototype/compare_ball.py play OUT 450 0 120 4
+**Measure** changes to average play with 120 short matches (`prototype/compare_ball.py play OUT 450 0 120 4
 module.NAME=VALUE`, about 6 minutes), then **32 full matches** (`prototype/full_matches.py play
 OUT 0 32 4 module.NAME=VALUE`, about 13 minutes), because short matches understate scoring. Look
 for runs of stuck attacks as well: a jam shows as hundreds in one match.
@@ -129,7 +137,7 @@ At the start of the session:
 1. Start the test suite and the match harness in the background and say whether they match (Q80
    A). The archived original needs no checking.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: only Q70 (league, long term). Next free question number: Q138.
+3. Open questions: only Q70 (league, long term). Next free question number: Q139.
 
 If the user gives a different instruction, follow it.
 
@@ -2936,6 +2944,131 @@ the 11 expected failures and 10 goals; original 469 tests and 7 goals).
   `prototype/compare_versions.py` and `TRAITS_PLAN.md`; and all the documents except `NOTES.md`,
   `SCENARIO_TEMPLATE.md`, `USER_NOTES.md` and the expert's goalkeeper spec.
 
+Session on 2026-12-27 (LAPTOP, versions unchanged; no outside code, HEAD `75c2dfb`, so the move to the
+main folder is committed): suite (539) and match harness (10 goals) matched the baselines. No new
+answers in `AI_QUERIES.md` and nothing new in `USER_NOTES.md`.
+- **Traits, step 2: each team has its own ratings.** New `sim_traits.py`: `TeamRatings` (accuracy,
+  attack, judgement, defence, goalkeeping, 0 to 100, 50 average; `overall` is their average),
+  `AVERAGE_TEAM`, `parse_ratings`. It turns them into figures: error 1.5 / 1 / 0.5 times average, each
+  thinking skill never / half / always, goalkeeper 0.35 / 0.25 / 0.15 s.
+- The module settings `CHANCE_SPOTTING`, `ODDS_JUDGING` and `DANGER_READING` are **gone**. The planners take
+  a `ratings` argument instead (`plan_chance_flick`, `plan_odds_flick`, `plan_danger_block`,
+  `_decide_attack`, `_decide_block`), so `module.NAME=VALUE` in the measuring scripts no longer reaches them:
+  use `pairing.py`. `CREATE_CHANCES`, `PLAY_THE_ODDS` and `READ_DANGER` still switch each skill off.
+- `TurnController(ratings=)` and `Match(home_ratings=, away_ratings=)`. `_vary` takes the flicking team.
+  `PhysicsWorld.goalkeeper_reactions` holds each team's reaction time and is copied by `clone()`.
+- As the plan says, a player allows for its own accuracy and knows the opposing goalkeeper's reaction. It
+  expects an average opponent otherwise: the defender, for example, tries the attack's shots with average error.
+- `--home` and `--away` in `demo_match.py` and `sim_match_harness.py`. The match view shows `RATED 80 v 40`
+  beside the half label, only when a team is not average (`ReplayFrame.ratings` added). `--skill` stays as
+  a shorthand (attack, judgement and defence at 20, 50 or 100) and cannot be mixed with them.
+- **Checked:** with both teams at 50, 12 matches (seeds 0 to 11) are identical to the committed code
+  event for event at full float precision; `--skill weak` and `expert` play as before (three short matches
+  each); all thirteen baseline commands above match, and 554 tests pass (469 in the archive, with the new
+  `run_suite.sh`). Matches between average teams are unchanged, so `AI_SEEDS.md` stands. Pyflakes clean
+  apart from the old `demo_physics.py` import. The rating label has not been seen in a window by the user.
+- **First look, not a measurement:** 80 against 40, seeds 0 to 9 both ways, 2-minute halves: won 12, drew 6,
+  lost 2, 1.1 goals to 0.4 a match, shots 1.5 to 0.4, missed flicks 0.3 to 0.8.
+- Seeds to watch, 2-minute halves: `--home 80 --away 40` seed 2 (2-0: 00:45, 02:48) and seed 4 (2-1: 01:00,
+  03:28, 03:59); `--home 40 --away 80` seed 8 (0-3: 00:54, 02:42, 03:44).
+- New `prototype/pairing.py` (one set of ratings against another, both ways round). `run_suite.sh` now runs
+  one process per test file, four at a time: about 38 s against 60.
+- Trap: a test that draws the score bug must call `start_pygame()` in `test_demo_match.py`. Fonts cached
+  before a `pygame.quit()` can crash the whole run without an "OK" or "FAILED" line.
+- Line endings: `sim_replay.py` is CRLF; the other modules edited today are LF.
+- **Documents updated at the user's request the same day:** the rules (new "Team ratings" section; flick
+  accuracy, the goalkeeper's reaction, thinking skills, the match view, choosing a pairing, "Not yet
+  implemented"), `MODULES.md` (`sim_traits.py`, the `ratings` arguments, imports, tests, `pairing.py`) and
+  `TRAITS_PLAN.md` (step 2 done). The rules now say a defender never skips its block-flick whatever its
+  ratings, which is what the code does (skipping is in no rating, Q136).
+- The user is watching seeds before step 3 starts: **wait for their feedback or go-ahead.**
+- **User feedback:** seed 8, Home 100 v Away 10, 2-minute halves, finished only 1-0, and "attacks seem to get
+  clogged a lot". Traced: from 01:32 to 01:58 up to seven pieces crowd beside Away's post, three of them
+  Away's, and Home is stuck at 01:35. Home's only goal (03:15) took 14 flicks from 02:27.
+- Over seeds 0 to 9 both ways (20 short matches), 100 beat 10 in 18, drew 2, lost 0, 31 goals to 0.
+- **Cause: a weak defence is not weak.** The Defence rating only sets how often a player looks for the most
+  dangerous shot. Every team still makes the usual block after every flick, at full skill. Ball within 380 mm
+  of goal, seeds 0 to 7 both ways, 16 short matches each (scratch `clog.py`; small samples):
+
+  | Attack v defence | Shot line blocked by a piece | Flicks a spell near goal | Spells that score | Goals |
+  |---|---|---|---|---|
+  | 50 v 50 | 59% | 5.0 | 20% | 9 |
+  | 50 v defence 0 | 59% | 4.0 | 27% | 14 |
+  | 50 v defence 100 | 61% | 4.6 | 11% | 5 |
+  | 100 v 10 | 57% | 3.7 | 45% | 25 |
+  | 100 v 10, trial: B leaves out half its blocks | 25% | 3.0 | 56% | 35 |
+  | 100 v 10, trial: B makes a random legal block half the time | 43% | 3.0 | 60% | 34 |
+
+- **Full matches** (seeds 8 and 9 both ways, four each): 100 v 10 won all four, 14-1 (the user's seed 8), 9-0,
+  16-1, 13-0; 80 v 40 won all four, 10-3, 6-3, 6-4, 8-1. So the ratings look **too strong** for Q137 already
+  (a gap of 40 should give roughly 80% of the points). Judge strength only over full matches.
+- Asked **Q138** (suggested A: below 50, a defence sometimes leaves its block out; tune Defence first).
+  **Answered A.** Built: `TeamRatings.block_missing` (`BLOCKS_MISSED_AT_ZERO`, falling evenly from 0 to never at
+  50), used by `sim_turns._misses_block`, seeded from the board. It is reported as `block_none` with the reason
+  `missed` (`MISSED_BLOCK`), and the match view says "Away miss their block". The goalkeeper still moves.
+  12 average matches still identical to the committed code.
+- **Defence measured** against an average team, 64 full matches each (seeds 0 to 31 both ways; `def0.jsonl`,
+  `def100.jsonl` in the scratchpad `C:\Users\peers\AppData\Local\Temp\claude\s\602860967243\scratchpad`):
+
+  | Defence | Won / drew / lost | Points | Margin | Conceded | Scored |
+  |---|---|---|---|---|---|
+  | 0 (missing half its blocks) | 1 / 5 / 58 | 5% | -4.89 (0.39) | 8.8 | 3.9 |
+  | 100 | 41 / 13 / 10 | 74% | +1.38 (0.24) | 2.6 | 4.0 |
+
+  So the weak end is over three times too strong next to the top end. For Q137, each rating alone should be worth
+  only about half a goal at 100 (85% needs a margin of roughly 2.3 to 2.5, shared by five ratings), so even
+  the top end will need toning down in step 4.
+- Clogging (`clog.py`, 100 v 10, 16 short matches each) by the share missed at 0: none 57% of shots with a piece
+  in the way and 45% of spells scoring; 0.1 44% and 54%; 0.2 41% and 56%; 0.5 31% and 68%.
+- **Missed blocks set to a tenth at 0** (`BLOCKS_MISSED_AT_ZERO` = 0.1). `defence=0` against 50, seeds 0 to 15 both
+  ways: 0.1 gave -2.19 (4 / 6 / 22, 6.2 conceded), 0.2 gave -2.28 (5 / 3 / 24, 6.5 conceded). A line through all
+  three shares puts goals conceded at 5.35 + 6.8 times the share, against about 4 for an average team. So a 0
+  that never missed would already mirror the top end (-1.4). `pairing.py` now takes `module.NAME=VALUE` as its
+  last argument.
+- Looks right: typical goal 836 to 842 mm/s; the one slow goal in 40 (270 mm/s) was struck at full strength.
+- **A permanent jam found and cured** (seed 8, Away `defence=0`, from 03:46): the ball boxed in by Home's
+  goalkeeper and three of Home's pieces, nobody with a block, an open spot or a gap to go through. It does not
+  depend on ratings. New `sim_ai_recovery.plan_make_way`, tried last in `sim_turns._plan_stuck_move`: a piece
+  within 100 mm of the ball moves off, the gentlest move that gives somebody a clear way first. Scratch
+  `stress.py`, 120 variants of the three known jams with flick error: 9 never came free before, none now, at
+  most 4 turns. The 200 full matches played today had no such jam (at most 26 stuck attacks in a match).
+  **Average play is unchanged:** 120 short matches (seeds 0 to 119) are the same as `s_final.jsonl` of 2026-12-24 in
+  every figure, and the four defender scenario runs match, so the baselines and `AI_SEEDS.md` stand. 559 tests.
+- **Defence is ready for the user's review.** Seeds, 15-minute halves: `--away defence=0` seed 1 (10-1: 01:46, 03:07,
+  03:58), `--home defence=100` seed 2 (5-0: 03:05, 03:56), `--away defence=100` seed 6 (0-4: 02:01, 03:46). 2-minute
+  halves, `--home 100 --away 10`: seed 0 (3-0: 00:15, 01:16, 03:39; misses 01:05, 03:11, 03:28) and seed 2 (2-0: 00:40, 01:43,
+  the first straight after a miss at 00:38). The user's seed 8 is now 0-0.
+- **Next: Attack**, the same way, in the next session.
+- **Documents updated again at the user's request** (rules, `MODULES.md`, `TRAITS_PLAN.md`) for the missed blocks,
+  the Defence results and `plan_make_way`.
+- **Ratings on the setup screen (user's request, at the end of the session):** `demo_match.py` now has a row of bars
+  for each team: OVERALL, which sets all five, and one for each rating. Click or drag for steps of 5; the mouse
+  wheel moves 1. START, REPLAY, UNSEEDED, RESTART and REMATCH all use them, and they stay set on returning to the
+  menu. `--home`, `--away` and `--skill` set what the screen opens with. The window title follows the ratings.
+  Formation and half length now share one row, so everything still fits at 640 x 480. New functions:
+  `rating_bar_at`, `rating_from_bar`, `with_rating`, `window_title`, `_draw_ratings`, `_rating_change`. Six tests; one
+  drives the real window loop with scripted mouse events. Drawn at 1280 x 900 and 640 x 480, but **not yet seen in a
+  window by the user**.
+- `prototype/pairing.py show` now reports goal speeds and the longest run of stuck attacks, so the next rating needs
+  no scratch scripts. It still reads the older result files.
+- **Session ended with "EXECUTE ORDER 66".** The suite, all ten scenario runs, the match harness, the quick check and
+  live play against the plan were run after the last change to the simulator, and all match the baselines above. The
+  setup screen came after that and changes only the match view, so only the suite was run again (565 tests, 23
+  files). Average matches are unchanged, so `AI_SEEDS.md`'s listing stands. Pyflakes clean on the files changed last.
+- **Documents updated for the setup screen at the user's request, after the session's close:** the rules ("Match view",
+  "Choosing a pairing", "Trial options" and "Replay viewer"), `MODULES.md` (the `demo_match.py`, `test_demo_match.py`
+  and `pairing.py` rows) and `TRAITS_PLAN.md`. All are up to date. At the user's request a checklist, "THINGS TO CHECK",
+  was added to `USER_NOTES.md`: the setup screen, a weak and a strong defence, clogging, and the lighter pieces,
+  goalposts and sliding goalkeeper. Its seeds and times were confirmed on this code. **Read the ticks and notes there
+  first next session.**
+- **Nothing from this session was committed when it ended** (HEAD `75c2dfb`), so the next session should check that it
+  has been.
+- **Files changed on 2026-12-27:** new `sim_traits.py`, `test_sim_traits.py` and `prototype/pairing.py`; changed
+  `sim_ai_chances.py`, `sim_ai_danger.py`, `sim_ai_odds.py`, `sim_ai_recovery.py`, `sim_match.py`,
+  `sim_match_harness.py`, `sim_physics.py`, `sim_replay.py`, `sim_turns.py`, `demo_match.py`,
+  `prototype/run_suite.sh` and six test files; the rules, `MODULES.md`, `TRAITS_PLAN.md`, `AI_QUERIES.md` (Q138),
+  `AI_SEEDS.md`, `USER_NOTES.md` (the checklist) and this file.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4631,18 +4764,18 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-24 (see the status table at the top of
+Open as of 2026-12-27 (see the status table at the top of
 `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 
-All others (Q1 to Q69, Q71 to Q137, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q138, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q138 at the time of writing; trait ideas go in the traits log as T15
+number, Q139 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.

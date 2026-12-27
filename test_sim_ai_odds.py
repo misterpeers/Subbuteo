@@ -9,8 +9,12 @@ import sim_ai_odds
 from sim_ai_odds import flick_odds, plan_odds_flick
 from sim_ai_verify import plan_verified_team_flick
 from sim_physics import AWAY, HOME
+from sim_traits import TeamRatings
 from sim_turns import _decide_attack
 from test_sim_ai_chances import _board
+
+# A player that always weighs the odds.
+CAREFUL = TeamRatings(judgement=100)
 
 # Boards from seeds 10 and 2, where the verifier's flick works less than a quarter of
 # the time with real error.
@@ -58,8 +62,8 @@ class PlayTheOddsTests(unittest.TestCase):
         team, ball, spots, keepers, touches = case
         world = _board(ball, spots, keepers)
         chosen = plan_verified_team_flick(world, team, touches)
-        with patch.multiple(sim_ai_odds, PLAY_THE_ODDS=True, ODDS_JUDGING=1.0):
-            better = plan_odds_flick(world, team, touches, None, [], chosen)
+        with patch.object(sim_ai_odds, "PLAY_THE_ODDS", True):
+            better = plan_odds_flick(world, team, touches, None, [], chosen, CAREFUL)
         return world, team, touches, chosen, better
 
     def test_replaces_a_flick_that_seldom_works(self) -> None:
@@ -84,21 +88,26 @@ class PlayTheOddsTests(unittest.TestCase):
         world = _board(ball, spots, keepers)
         chosen = plan_verified_team_flick(world, team, touches)
         arguments = (world, team, touches, None, [], chosen)
-        for settings in (
-            {"PLAY_THE_ODDS": False},
-            {"PLAY_THE_ODDS": True, "ODDS_JUDGING": 0.0},
-            {"PLAY_THE_ODDS": True, "ODDS_JUDGING": 1.0, "ODDS_HAPPY": 0.0},
+        for ratings, settings in (
+            (CAREFUL, {"PLAY_THE_ODDS": False}),
+            (TeamRatings(judgement=0), {"PLAY_THE_ODDS": True}),
+            (CAREFUL, {"PLAY_THE_ODDS": True, "ODDS_HAPPY": 0.0}),
         ):
-            with self.subTest(**settings), patch.multiple(sim_ai_odds, **settings):
-                self.assertIsNone(plan_odds_flick(*arguments))
+            with (
+                self.subTest(judgement=ratings.judgement, **settings),
+                patch.multiple(sim_ai_odds, **settings),
+            ):
+                self.assertIsNone(plan_odds_flick(*arguments, ratings))
         open_goal = _board((1000.0, 400.0), {"home-1": (960.0, 400.0)}, (400.0, 350.5))
         shot = plan_verified_team_flick(open_goal, HOME, {})
         self.assertTrue(shot.outcome.goal)
         with (
-            patch.multiple(sim_ai_odds, PLAY_THE_ODDS=True, ODDS_JUDGING=1.0),
+            patch.object(sim_ai_odds, "PLAY_THE_ODDS", True),
             patch.object(sim_ai_odds, "flick_odds", side_effect=AssertionError),
         ):
-            self.assertIsNone(plan_odds_flick(open_goal, HOME, {}, None, [], shot))
+            self.assertIsNone(
+                plan_odds_flick(open_goal, HOME, {}, None, [], shot, CAREFUL)
+            )
 
     def test_the_match_decision_uses_it(self) -> None:
         """The turn controller plays the better flick when no chance is on."""
@@ -107,10 +116,10 @@ class PlayTheOddsTests(unittest.TestCase):
             with (
                 self.subTest(on=on),
                 patch.object(sim_ai_chances, "CREATE_CHANCES", False),
-                patch.multiple(sim_ai_odds, PLAY_THE_ODDS=on, ODDS_JUDGING=1.0),
+                patch.object(sim_ai_odds, "PLAY_THE_ODDS", on),
             ):
                 decision = _decide_attack(
-                    world, team, touches, [], [], None, True, False, True
+                    world, team, touches, [], [], None, True, False, True, CAREFUL
                 )
                 self.assertEqual(decision.plan, expected)
 

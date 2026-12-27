@@ -424,7 +424,8 @@ class TurnControllerTests(unittest.TestCase):
         with patch("sim_turns.plan_verified_team_flick", return_value=None), \
                 patch("sim_turns.plan_last_resort_flick", return_value=None), \
                 patch("sim_turns.plan_stuck_attacker_move", return_value=None), \
-                patch("sim_turns.plan_approach_move", return_value=None):
+                patch("sim_turns.plan_approach_move", return_value=None), \
+                patch("sim_turns.plan_make_way", return_value=None):
             events = _run_until_finished(controller)
 
         self.assertEqual([event.kind for event in events], ["possession_lost"])

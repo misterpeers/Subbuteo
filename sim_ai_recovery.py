@@ -5,6 +5,9 @@ Its usual move blocks the opponent's way to the ball. When there is no block to 
 it brings a piece round to where it can reach the ball, because a player always makes a
 move. Without this, a ball that neither team can reach stays where it is until half time.
 
+``plan_make_way`` comes after that, for a ball boxed in so tightly that no piece has
+anywhere to go: a piece beside the ball moves out of the way.
+
 ``plan_get_back`` is for the defender, and is switched off (Q132). Half of all goals came
 with no defending piece between the ball and the goal, though the pieces were often only 50
 to 150 mm too far up the pitch. The usual closing move (``sim_ai_defence``) heads for the
@@ -34,6 +37,7 @@ from sim_ai_defence import (
     _to_mm,
     ball_near_shooting_area,
     defended_goal_centre,
+    play_block_flick,
     simulate_block_flick,
 )
 from sim_ai_flick import distance_between_mm
@@ -67,6 +71,10 @@ APPROACH_GAPS_MM = (60.0, 120.0, 200.0, 300.0)
 APPROACH_TURN_DEG = 15.0
 # How many of the nearest spots each piece tries.
 APPROACH_SPOTS_PER_PIECE = 6
+# Making way: a piece this close to the ball (centre to centre) moves off, at one of these
+# turns from the way that leads straight away from it.
+MAKE_WAY_WITHIN_MM = 100.0
+MAKE_WAY_TURNS_DEG = (0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0)
 
 
 def _goal_side_mm(world: PhysicsWorld, position: Vector2, team: str) -> float:
@@ -307,3 +315,83 @@ def plan_approach_move(
         if best is not None:
             return best[1]
     return None
+
+
+def _with_a_clear_way(world: PhysicsWorld) -> set[str]:
+    """Return the field pieces, of either team, with a clear way to the ball."""
+    return {
+        body.body_id
+        for body in world.pieces
+        if body.movable and body.kind == "piece" and has_next_contact(world, [body.body_id])
+    }
+
+
+def plan_make_way(
+    world: PhysicsWorld, team: str, opponent_team: str
+) -> BlockPlan | None:
+    """Move a stuck team's piece out of the way of a boxed-in ball.
+
+    For a stuck team with no block to make and no open spot to head for. Left alone, a
+    ball shut in by a team's own pieces and goalkeeper can never be played again, because
+    nobody ever has a reason to move (found on 2026-12-27, seed 8 with a weak Away
+    defence). The gentlest move that gives a piece of either team a clear way to the ball
+    wins; if none does, the one that ends furthest from the ball, so that the crowd
+    thins out turn by turn. The usual rules and strength cap apply.
+
+    Args:
+        world: The settled board; it is not modified.
+        team: The stuck team.
+        opponent_team: The team about to take possession.
+
+    Returns:
+        BlockPlan | None: The move, or ``None`` if no piece near the ball can legally
+            get at least ``MIN_CLOSING_GAIN_MM`` further from it.
+    """
+    ball = world.ball.position
+    ball_x, ball_y = _to_mm(ball)
+    protected_ids = _protected_ids(world, opponent_team)
+    before = _with_a_clear_way(world)
+    best: tuple[tuple[int, float], BlockPlan] | None = None
+    simulations = 0
+    for piece in _field_pieces(world, team):
+        start_gap = distance_between_mm(piece.position, ball)
+        if start_gap > MAKE_WAY_WITHIN_MM:
+            continue
+        x, y = _to_mm(piece.position)
+        for turn in MAKE_WAY_TURNS_DEG:
+            c, s = cos(radians(turn)), sin(radians(turn))
+            dx, dy = (x - ball_x) / start_gap, (y - ball_y) / start_gap
+            end = (
+                x + MAKE_WAY_WITHIN_MM * (dx * c - dy * s),
+                y + MAKE_WAY_WITHIN_MM * (dx * s + dy * c),
+            )
+            if not _on_pitch(*end):
+                continue
+            target = _capped_step(piece, _from_mm(*end), block_flick_cap(start_gap))
+            strength = waypoint_flick_strength(
+                piece.position, target, touches_remaining=1
+            )
+            if strength <= 0.0 or not _path_clear(world, piece, target, protected_ids):
+                continue
+            simulations += 1
+            trial = world.clone()
+            plan = BlockPlan(
+                piece.body_id,
+                target,
+                strength,
+                BlockRoute("pass", ball, piece.position, piece.body_id),
+                simulations,
+                closing=True,
+            )
+            if not play_block_flick(trial, plan, opponent_team):
+                continue
+            end_gap = distance_between_mm(
+                next(b.position for b in trial.pieces if b.body_id == piece.body_id), ball
+            )
+            if end_gap - start_gap < MIN_CLOSING_GAIN_MM:
+                continue
+            opens = bool(_with_a_clear_way(trial) - before)
+            rank = (0, strength) if opens else (1, -end_gap)
+            if best is None or rank < best[0]:
+                best = rank, plan
+    return None if best is None else best[1]

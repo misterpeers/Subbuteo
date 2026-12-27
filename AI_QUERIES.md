@@ -161,6 +161,7 @@ you. The last column says what is waiting on each one.
 | Q135 | What comes next, now that the new version is in place? | Answered: C, fine-tune the traits first; seasons are long term | Nothing |
 | Q136 | Which traits to build (`TRAITS_PLAN.md`) | Answered: A, five ratings and three styles | Traits, step 2 |
 | Q137 | How often should the better team win? | Answered: B, 70% of the points for a 75 against a 50 | Traits, step 4 |
+| Q138 | A weak defence still defends well: should it sometimes miss its block? | Answered: A; built 2026-12-27, one block in ten missed at 0 | Nothing |
 | T1 to T14, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
 
 Open: only Q70, for later league work. Nothing waits on it now.
@@ -6485,6 +6486,56 @@ Suggested default: **B**.
 
 > **AI note (2026-12-24):** Recorded: B. Better in every rating by 10, 25 or 50 points should mean about
 > 57%, 70% or 85% of the points. The ratings are balanced to this in step 4 of the plan.
+
+### Q138 — Should a weak defence sometimes miss its block? (your note on 100 against 10, 2026-12-27)
+
+You watched Home at 100 beat Away at 10 by only 1-0 (seed 8, 2-minute halves) and saw attacks getting
+clogged. Two things came out of it.
+
+**The score was down to the short match.** The same seed over a full 30 minutes ends 14-1. Four full
+matches ended 14-1, 9-0, 16-1 and 13-0 to the team rated 100.
+
+**The clogging is real.** The Defence rating only decides how often a team looks for the most dangerous
+shot. Every team, even at 0, still makes the usual block after every flick, and makes it well. So a weak
+defence crowds the goal as much as a good one. With the ball near goal, over 16 short matches each:
+
+| | Shot line blocked by a defender | Attacks near goal that score |
+|---|---|---|
+| 50 against 50 | 59% | 20% |
+| 100 against 10, as now | 57% | 45% |
+| 100 against 10, missing half its blocks (trial) | 25% | 56% |
+| 100 against 10, making a random legal block half the time (trial) | 43% | 60% |
+
+Options:
+
+- **A. A weak defence sometimes misses its block.** Never at 50 or above, rising to half the time at 0.
+  You suggested this in Q9: not moving would be "a forced trait of a lower skilled team". The rules
+  would change, because they now say a defender always moves.
+- **B. A weak defence sometimes makes a poor block instead.** It still always moves, but pieces still
+  crowd round the ball.
+- **C. Leave it.**
+
+**Either change makes the gap between teams bigger, and it may already be too big.** In four full matches,
+80 beat 40 every time, by nearly five goals on average. Your target (Q137) would have the 40 taking about
+one point in five. Four matches are too few to be sure, but the ratings will probably need toning down
+when they are balanced in step 4.
+
+Suggested default: **A**, tuning Defence first instead of Attack. Matches between average teams would not
+change.
+
+**Your response (given in the session on 2026-12-27):** Yes, build the missed blocks and start with Defence.
+
+> **AI note (2026-12-27):** Recorded: A, built and measured over full matches against an average team:
+>
+> | Defence rating | Blocks missed at 0 | Matches | Share of points | Average margin | Goals let in |
+> |---|---|---|---|---|---|
+> | 0 | 50% | 64 | 5% | -4.9 | 8.8 |
+> | 0 | 20% | 32 | 20% | -2.3 | 6.5 |
+> | 0 | **10% (kept)** | 32 | 22% | -2.2 | 6.2 |
+> | 100 | | 64 | 74% | +1.4 | 2.6 |
+>
+> Half was far too many, so a defence rated 0 now misses one block in ten, falling evenly to none at 50.
+> That already opens the goal up: in 100 against 10, shots with a piece in the way went from 57% to 44%.
 
 ## Player traits (later stage)
 

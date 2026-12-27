@@ -38,7 +38,11 @@ from sim_physics import (
     goalkeeper_body,
 )
 from sim_match import build_match_world
+from sim_traits import TeamRatings
 from sim_turns import _decide_attack
+
+# A player that always looks for a chance.
+SHARP = TeamRatings(attack=100)
 
 
 def _mm(x_mm: float, y_mm: float) -> Vector2:
@@ -149,8 +153,8 @@ class CreateChancesTests(unittest.TestCase):
         world = build()
         chosen = plan_verified_team_flick(world, team, touches)
         self.assertIsNotNone(chosen)
-        with patch.multiple(sim_ai_chances, CREATE_CHANCES=True, CHANCE_SPOTTING=1.0):
-            better = plan_chance_flick(world, team, touches, None, [], chosen)
+        with patch.object(sim_ai_chances, "CREATE_CHANCES", True):
+            better = plan_chance_flick(world, team, touches, None, [], chosen, SHARP)
         return world, chosen, better
 
     def test_finds_a_flick_that_really_leads_to_a_better_shot(self) -> None:
@@ -188,40 +192,50 @@ class CreateChancesTests(unittest.TestCase):
         chosen = plan_verified_team_flick(world, HOME, touches)
         with patch.object(sim_ai_chances, "CREATE_CHANCES", False):
             self.assertIsNone(
-                plan_chance_flick(world, HOME, touches, None, [], chosen)
+                plan_chance_flick(world, HOME, touches, None, [], chosen, SHARP)
             )
         with patch.object(sim_ai_chances, "CREATE_CHANCES", True):
             with patch.object(sim_ai_chances, "CHANCE_REACH_MM", 90.0):
                 self.assertIsNone(
-                    plan_chance_flick(world, HOME, touches, None, [], chosen)
+                    plan_chance_flick(world, HOME, touches, None, [], chosen, SHARP)
                 )
             open_goal = _board((1000.0, 400.0), {"home-1": (960.0, 400.0)}, (400.0, 350.5))
             shot = plan_verified_team_flick(open_goal, HOME, {})
             self.assertTrue(shot.outcome.goal)
-            self.assertIsNone(plan_chance_flick(open_goal, HOME, {}, None, [], shot))
+            self.assertIsNone(
+                plan_chance_flick(open_goal, HOME, {}, None, [], shot, SHARP)
+            )
 
     def test_how_often_a_player_looks(self) -> None:
-        """Never at 0, always at 1, and between them the same flicks, less often."""
+        """Never at 0, always at 100, and between them the same flicks, less often."""
         touches = {"away-1": 1}
-        found: dict[float, list] = {0.0: [], 0.5: [], 1.0: []}
+        found: dict[int, list] = {0: [], 50: [], 100: []}
         quick = {"CHANCE_SHOT_TRIES": 2, "CHANCE_FLICK_TRIES": 1, "CHANCE_FINALISTS": 1}
         for shift in range(10):
             world = _away_board()
             # A nudge of the ball too small to matter gives a new draw.
             world.ball.position = _mm(291.8 + shift * 0.01, 465.5)
             chosen = plan_verified_team_flick(world, AWAY, touches)
-            for share, flicks in found.items():
-                with patch.multiple(sim_ai_chances, CHANCE_SPOTTING=share, **quick):
+            for attack, flicks in found.items():
+                with patch.multiple(sim_ai_chances, **quick):
                     flicks.append(
-                        plan_chance_flick(world, AWAY, touches, None, [], chosen)
+                        plan_chance_flick(
+                            world,
+                            AWAY,
+                            touches,
+                            None,
+                            [],
+                            chosen,
+                            TeamRatings(attack=attack),
+                        )
                     )
-        self.assertEqual(found[0.0], [None] * 10)
+        self.assertEqual(found[0], [None] * 10)
         looked = [
-            (half, full) for half, full in zip(found[0.5], found[1.0]) if half is not None
+            (half, full) for half, full in zip(found[50], found[100]) if half is not None
         ]
         self.assertTrue(all(half == full for half, full in looked))
         self.assertGreater(len(looked), 1)
-        self.assertLess(len(looked), sum(full is not None for full in found[1.0]))
+        self.assertLess(len(looked), sum(full is not None for full in found[100]))
 
     def test_a_flick_that_loses_the_ball_has_no_chance(self) -> None:
         """A miss counts as nothing; a flick that scores counts in full."""
@@ -247,15 +261,15 @@ class CreateChancesTests(unittest.TestCase):
         """The turn controller's decision plays the flick that sets up a shot."""
         build, team, touches = BOARDS[1]
         world, chosen, better = self._choices(build, team, touches)
-        with patch.multiple(sim_ai_chances, CREATE_CHANCES=True, CHANCE_SPOTTING=1.0):
+        with patch.object(sim_ai_chances, "CREATE_CHANCES", True):
             decision = _decide_attack(
-                world, team, touches, [], [], None, True, False, True
+                world, team, touches, [], [], None, True, False, True, SHARP
             )
         self.assertEqual(decision.plan, better.plan)
         self.assertEqual(decision.source, better.source)
         with patch.object(sim_ai_chances, "CREATE_CHANCES", False):
             decision = _decide_attack(
-                world, team, touches, [], [], None, True, False, True
+                world, team, touches, [], [], None, True, False, True, SHARP
             )
         self.assertEqual(decision.plan, chosen.plan)
 

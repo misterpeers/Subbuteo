@@ -52,18 +52,18 @@ listed here.
 
 ## How to replay a match seed
 
-- **From the setup screen:** leave the formation on LINE DEFENCE and the
-  half length on 2 MIN (the harness settings), type the seed number and
-  press REPLAY (or ENTER).
+- **From the setup screen:** leave the formation on LINE DEFENCE, the
+  half length on 2 MIN and every rating at 50 (the harness settings), type
+  the seed number and press REPLAY (or ENTER).
 - **From the command line:** `python demo_match.py --replay 18`.
 
 In the replay, NEXT EVENT jumps to just before the play that leads to the
 next goal, save, foul or change of possession. NEXT FLICK stops before the
 next flick. SPEED goes from 0.5x to 4x.
 
-If a report names other settings (for example 1-minute halves or the 2-2),
-choose the same ones before pressing REPLAY, or it will be a different
-match.
+If a report names other settings (for example 1-minute halves, the 2-2 or
+teams with other ratings), choose the same ones before pressing REPLAY, or
+it will be a different match.
 
 **Reading the times:** the timer counts up through the match, so with
 2-minute halves the first half is 00:00 to 02:00 and the second half

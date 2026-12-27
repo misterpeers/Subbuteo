@@ -17,9 +17,9 @@ here without any extra rule, since every try that loses the ball counts as no ch
 A flick that scores by itself counts in full. The verifier can miss one, because it
 tries exploratory flicks only when it has no safe planned one.
 
-``CREATE_CHANCES`` switches it on, and ``CHANCE_SPOTTING`` sets how often a player
-thinks to look at all: real players miss openings. The settings are named so that an
-intelligence or risk trait can set them per team later (T1, T2).
+``CREATE_CHANCES`` switches it on. A team's attack rating sets how often it thinks to
+look at all, because real players miss openings, and its accuracy sets the flick error it
+allows for (``sim_traits``).
 """
 
 from collections.abc import Sequence
@@ -60,23 +60,21 @@ from sim_physics import (
     attack_direction,
     opposing_team,
 )
+from sim_traits import AVERAGE_TEAM, TeamRatings
 from sim_variation import (
     EQUAL_PLAYER_VARIATION,
+    FlickVariation,
     apply_flick_error,
     close_range_aim_factor,
     draw_flick_error,
 )
 
-# On for both equal players (Q128): over 120 matches goals went from 86 to 152.
+# On (Q128). Over 120 matches between equal players, looking never, half the time (the
+# average, Q129) and always gave 86, 126 and 152 goals.
 CREATE_CHANCES = True
 # A flick that scores without being a planned shot is played as firmly as possible, so
 # that goals do not trickle in (Q97 and the user's note of 2026-12-23).
 FIRM_GOALS = True
-# How often a player thinks to look, from 0 (never) to 1 (at every flick near goal).
-# Equal players are average (Q129); an expert is 1 and a weak player perhaps 0.2. The
-# intelligence trait (T1) can set it per team. Over 120 matches, 0, 0.5 and 1 gave 86,
-# 126 and 152 goals.
-CHANCE_SPOTTING = 0.5
 # The ball must be this close to the attacked goal line: the shooting area (280 mm)
 # and a little beyond, from where one flick can bring it in.
 CHANCE_REACH_MM = 480.0
@@ -91,7 +89,7 @@ CHANCE_SHOTS_PER_FLICK_TRY = 3
 
 
 def _varied_aim(
-    world: PhysicsWorld, plan: FlickPlan, rng: Random
+    world: PhysicsWorld, plan: FlickPlan, rng: Random, variation: FlickVariation
 ) -> tuple[str, Vector2, float]:
     """Turn a planned flick into one with an error drawn as for a real flick.
 
@@ -99,6 +97,7 @@ def _varied_aim(
         world: The board.
         plan: The flick, with ``flicking_piece_id`` set.
         rng: The decision's generator; it is advanced.
+        variation: The size of the flicking team's error.
 
     Returns:
         tuple[str, Vector2, float]: The flicking piece, its target and the strength.
@@ -106,9 +105,9 @@ def _varied_aim(
     piece_id = plan.flicking_piece_id or ""
     spot = next(p.position for p in world.pieces if p.body_id == piece_id)
     near = close_range_aim_factor(
-        EQUAL_PLAYER_VARIATION, distance_between_mm(spot, world.ball.position)
+        variation, distance_between_mm(spot, world.ball.position)
     )
-    error = draw_flick_error(EQUAL_PLAYER_VARIATION, rng)
+    error = draw_flick_error(variation, rng)
     target, strength = apply_flick_error(
         spot,
         plan.piece_target,
@@ -123,6 +122,7 @@ def _varied_run(
     plan: FlickPlan,
     touch_counts: dict[str, int],
     rng: Random,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> tuple[FlickOutcome, PhysicsWorld]:
     """Simulate a flick with an error drawn as for a real one.
 
@@ -131,13 +131,15 @@ def _varied_run(
         plan: The flick, with ``flicking_piece_id`` set.
         touch_counts: Consecutive touches already used by each piece.
         rng: The decision's generator; it is advanced.
+        variation: The size of the flicking team's error (an average player's by
+            default).
 
     Returns:
         tuple[FlickOutcome, PhysicsWorld]: What it did, and the settled board.
     """
     return _run_flick(
         world,
-        *_varied_aim(world, plan, rng),
+        *_varied_aim(world, plan, rng, variation),
         touch_counts,
         is_shot=plan.action == "shot",
     )
@@ -151,7 +153,11 @@ def plan_goal_speed(world: PhysicsWorld, plan: FlickPlan) -> float:
 
 
 def scoring_share(
-    world: PhysicsWorld, plan: FlickPlan, rng: Random, tries: int
+    world: PhysicsWorld,
+    plan: FlickPlan,
+    rng: Random,
+    tries: int,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> float:
     """Return how often a flick scores with real flick error.
 
@@ -160,12 +166,15 @@ def scoring_share(
         plan: The flick, with ``flicking_piece_id`` set.
         rng: The decision's generator; it is advanced.
         tries: How often to try it.
+        variation: The size of the flicking team's error (an average player's by
+            default).
 
     Returns:
         float: The share of tries that score.
     """
     goals = sum(
-        goal_speed(world, *_varied_aim(world, plan, rng)) > 0.0 for _ in range(tries)
+        goal_speed(world, *_varied_aim(world, plan, rng, variation)) > 0.0
+        for _ in range(tries)
     )
     return goals / tries
 
@@ -204,6 +213,7 @@ def shot_chance(
     obstacles: list[Obstacle] | None,
     rng: Random,
     tries: int,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> float:
     """Return how often the shot a team would play from a settled board scores.
 
@@ -214,6 +224,8 @@ def shot_chance(
         obstacles: Areas the planner should avoid.
         rng: The decision's generator; it is advanced if a shot exists.
         tries: How often to try the shot with flick error.
+        variation: The size of the attacking team's error (an average player's by
+            default).
 
     Returns:
         float: The share of tries that score, for the strongest shot that scores
@@ -235,7 +247,7 @@ def shot_chance(
     )[:MAX_VERIFIED_CANDIDATES]
     for shot in _with_strong_shots(shots):
         if plan_goal_speed(world, shot) > 0.0:
-            return scoring_share(world, shot, rng, tries)
+            return scoring_share(world, shot, rng, tries, variation)
     return 0.0
 
 
@@ -248,6 +260,7 @@ def next_shot_chance(
     obstacles: list[Obstacle] | None,
     rng: Random,
     tries: int,
+    variation: FlickVariation = EQUAL_PLAYER_VARIATION,
 ) -> float:
     """Return how often the attacker's next shot would score.
 
@@ -263,6 +276,8 @@ def next_shot_chance(
         obstacles: Areas the planner should avoid.
         rng: The decision's generator; it is advanced.
         tries: How often to try the shot with flick error.
+        variation: The size of the attacking team's error (an average player's by
+            default).
 
     Returns:
         float: The share of tries that score; 1.0 if the flick itself scored, and
@@ -284,7 +299,7 @@ def next_shot_chance(
     else:
         counts[piece_id] = counts[outcome.receiver_id] = 0
     _play_reply(trial, team, outcome.receiver_id or piece_id)
-    return shot_chance(trial, team, counts, obstacles, rng, tries)
+    return shot_chance(trial, team, counts, obstacles, rng, tries, variation)
 
 
 def _candidates(
@@ -377,6 +392,7 @@ def plan_chance_flick(
     obstacles: list[Obstacle] | None,
     visited_ball_positions: Sequence[Vector2],
     chosen: VerifiedFlick,
+    ratings: TeamRatings = AVERAGE_TEAM,
 ) -> VerifiedFlick | None:
     """Return a flick that sets up a better next shot than the chosen one.
 
@@ -388,12 +404,13 @@ def plan_chance_flick(
         visited_ball_positions: Where the ball stopped earlier in this attack; a
             flick that returns it there is left out (the loop guard).
         chosen: The verifier's flick.
+        ratings: The attacking team's ratings.
 
     Returns:
         VerifiedFlick | None: The better flick, with its ``chance``; or ``None``
             to keep the chosen one: the feature is off, the chosen flick
             scores, the ball is too far out, the player does not think to look
-            this time (``CHANCE_SPOTTING``), or nothing leads to a good enough
+            this time (its attack rating), or nothing leads to a good enough
             shot. ``source`` is ``"sampled"`` for an exploratory flick.
     """
     if not CREATE_CHANCES or chosen.outcome.goal:
@@ -406,8 +423,9 @@ def plan_chance_flick(
     # match's own flick errors are untouched. Whether the player looks has its own
     # draw, so a sharper player finds the same flicks, only more often.
     board = f"{team}:{ball.x!r}:{ball.y!r}"
-    if Random(f"spot-chance:{board}").random() >= CHANCE_SPOTTING:
+    if Random(f"spot-chance:{board}").random() >= ratings.chance_spotting:
         return None
+    variation = ratings.flick_variation()
     rng = Random(f"create-chances:{board}")
 
     hopeful: list[tuple[float, int, FlickPlan, FlickOutcome]] = []
@@ -430,7 +448,15 @@ def plan_chance_flick(
         if index and _is_repeat(outcome, visited_ball_positions):
             continue
         chance = next_shot_chance(
-            trial, outcome, plan, touch_counts, team, obstacles, rng, CHANCE_SHOT_TRIES
+            trial,
+            outcome,
+            plan,
+            touch_counts,
+            team,
+            obstacles,
+            rng,
+            CHANCE_SHOT_TRIES,
+            variation,
         )
         if chance >= CHANCE_LEAST:
             hopeful.append((-chance, index, plan, outcome))
@@ -444,7 +470,7 @@ def plan_chance_flick(
     for _, index, plan, outcome in finalists:
         total = 0.0
         for _ in range(CHANCE_FLICK_TRIES):
-            varied, trial = _varied_run(world, plan, touch_counts, rng)
+            varied, trial = _varied_run(world, plan, touch_counts, rng, variation)
             total += next_shot_chance(
                 trial,
                 varied,
@@ -454,6 +480,7 @@ def plan_chance_flick(
                 obstacles,
                 rng,
                 CHANCE_SHOTS_PER_FLICK_TRY,
+                variation,
             )
         chance = total / CHANCE_FLICK_TRIES
         # A tie keeps the verifier's choice, then the earlier candidate.

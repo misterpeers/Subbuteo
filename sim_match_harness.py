@@ -39,6 +39,7 @@ from sim_match import (
     play_match,
 )
 from sim_physics import AWAY, HOME
+from sim_traits import AVERAGE_TEAM, TeamRatings, parse_ratings
 from sim_variation import EQUAL_PLAYER_VARIATION
 
 FULL_MATCH_SECONDS = 1800.0
@@ -94,6 +95,8 @@ class MatchSettings:
             kick-off and ends (Q48); ``False`` gives the demo match start.
         goalkeepers: Whether each team has its goalkeeper.
         record_events: Whether to keep each match's event lines.
+        home_ratings: The home team's ratings (``sim_traits``).
+        away_ratings: The away team's ratings.
     """
 
     half_seconds: float = DEFAULT_HALF_MINUTES * 60.0
@@ -102,6 +105,15 @@ class MatchSettings:
     use_coin_toss: bool = True
     goalkeepers: bool = True
     record_events: bool = False
+    home_ratings: TeamRatings = AVERAGE_TEAM
+    away_ratings: TeamRatings = AVERAGE_TEAM
+
+    @property
+    def pairing(self) -> str | None:
+        """Return the two teams' ratings in words, or ``None`` if both are average."""
+        if self.home_ratings == self.away_ratings == AVERAGE_TEAM:
+            return None
+        return f"Home {self.home_ratings.describe()} v Away {self.away_ratings.describe()}"
 
 
 @dataclass(frozen=True)
@@ -326,6 +338,8 @@ def build_match(seed: int, settings: MatchSettings) -> Match:
         half_seconds=settings.half_seconds,
         goalkeepers=settings.goalkeepers,
         flick_variation=EQUAL_PLAYER_VARIATION if settings.variation else None,
+        home_ratings=settings.home_ratings,
+        away_ratings=settings.away_ratings,
     )
 
 
@@ -529,6 +543,7 @@ def format_summary(summary: HarnessSummary) -> str:
         f"variation {'on' if settings.variation else 'off'}, "
         f"coin toss {'on' if settings.use_coin_toss else 'off'}, "
         f"goalkeepers {'on' if settings.goalkeepers else 'off'}",
+        *([f"Ratings: {settings.pairing}"] if settings.pairing else []),
         "",
     ]
     lines.extend(format_match_line(result) for result in summary.results)
@@ -654,6 +669,14 @@ def main(argv: list[str] | None = None) -> None:
         default=1,
         help="Processes to run matches on; results are the same.",
     )
+    for team in ("home", "away"):
+        parser.add_argument(
+            f"--{team}",
+            type=parse_ratings,
+            default=AVERAGE_TEAM,
+            metavar="RATINGS",
+            help=f"The {team} team's ratings, 0 to 100: 80, or attack=80,defence=30.",
+        )
     arguments = parser.parse_args(argv)
     if arguments.half_minutes <= 0.0:
         parser.error("--half-minutes must be positive")
@@ -669,6 +692,8 @@ def main(argv: list[str] | None = None) -> None:
         use_coin_toss=not arguments.no_coin_toss,
         goalkeepers=not arguments.no_goalkeepers,
         record_events=arguments.events,
+        home_ratings=arguments.home,
+        away_ratings=arguments.away,
     )
     try:
         summary = run_matches(seeds, settings, jobs=arguments.jobs)

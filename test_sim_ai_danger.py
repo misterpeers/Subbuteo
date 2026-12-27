@@ -12,8 +12,12 @@ from sim_ai_defence import SHOT_LINE_CAP_BONUS, plan_defender_block
 from sim_ai_flick import distance_between_mm
 from sim_ai_verify import plan_verified_team_flick, simulate_plan
 from sim_physics import AWAY, HOME
+from sim_traits import TeamRatings
 from sim_turns import _decide_block
 from test_sim_ai_chances import _board
+
+# A defender that always looks for the danger.
+ALERT = TeamRatings(defence=100)
 
 # Boards from seeds 8 and 1. The usual block leaves a shot that scores most of the time,
 # and another legal block stops it.
@@ -64,9 +68,9 @@ class ReadTheDangerTests(unittest.TestCase):
         world = _board(ball, spots, keepers)
         touches = {last_touch: 1}
         usual = plan_defender_block(world, defending, attacking, last_touch)
-        with patch.multiple(sim_ai_danger, READ_DANGER=True, DANGER_READING=1.0):
+        with patch.object(sim_ai_danger, "READ_DANGER", True):
             better = plan_danger_block(
-                world, defending, attacking, touches, None, usual
+                world, defending, attacking, touches, None, usual, ALERT
             )
         return world, defending, attacking, touches, usual, better
 
@@ -89,9 +93,9 @@ class ReadTheDangerTests(unittest.TestCase):
             OPEN_DOOR[0]
         )
         before = world.snapshot()
-        with patch.multiple(sim_ai_danger, READ_DANGER=True, DANGER_READING=1.0):
+        with patch.object(sim_ai_danger, "READ_DANGER", True):
             again = plan_danger_block(
-                world, defending, attacking, touches, None, usual
+                world, defending, attacking, touches, None, usual, ALERT
             )
         self.assertEqual(again, better)
         self.assertEqual(world.snapshot(), before)
@@ -115,23 +119,24 @@ class ReadTheDangerTests(unittest.TestCase):
     def test_keeps_the_usual_block_when_off_unseen_or_harmless(self) -> None:
         """Nothing changes unless a player looks and sees a real danger."""
         world, defending, attacking, touches, usual, _ = self._choices(OPEN_DOOR[0])
-        for settings in (
-            {"READ_DANGER": False},
-            {"READ_DANGER": True, "DANGER_READING": 0.0},
-        ):
-            with self.subTest(**settings), patch.multiple(sim_ai_danger, **settings):
+        for on, ratings in ((False, ALERT), (True, TeamRatings(defence=0))):
+            with self.subTest(on=on), patch.object(sim_ai_danger, "READ_DANGER", on):
                 self.assertIsNone(
-                    plan_danger_block(world, defending, attacking, touches, None, usual)
+                    plan_danger_block(
+                        world, defending, attacking, touches, None, usual, ratings
+                    )
                 )
         spent = {f"{attacking}-{number}": 3 for number in range(1, 5)}
         far = _board((600.0, 400.0), OPEN_DOOR[0][4], OPEN_DOOR[0][5])
         with (
-            patch.multiple(sim_ai_danger, READ_DANGER=True, DANGER_READING=1.0),
+            patch.object(sim_ai_danger, "READ_DANGER", True),
             patch.object(sim_ai_danger, "block_candidates", side_effect=AssertionError),
         ):
             for board, counts in ((world, spent), (far, touches)):
                 self.assertIsNone(
-                    plan_danger_block(board, defending, attacking, counts, None, usual)
+                    plan_danger_block(
+                        board, defending, attacking, counts, None, usual, ALERT
+                    )
                 )
 
     def test_the_match_decision_uses_it(self) -> None:
@@ -143,10 +148,12 @@ class ReadTheDangerTests(unittest.TestCase):
         for on, expected in ((True, better), (False, usual)):
             with (
                 self.subTest(on=on),
-                patch.multiple(sim_ai_danger, READ_DANGER=on, DANGER_READING=1.0),
+                patch.object(sim_ai_danger, "READ_DANGER", on),
             ):
                 self.assertEqual(
-                    _decide_block(world, defending, attacking, last_touch, touches, []),
+                    _decide_block(
+                        world, defending, attacking, last_touch, touches, [], ALERT
+                    ),
                     expected,
                 )
 

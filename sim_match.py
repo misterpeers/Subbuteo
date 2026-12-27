@@ -81,6 +81,7 @@ from sim_physics import (
     opposing_team,
 )
 from sim_turns import TurnController, TurnEvent
+from sim_traits import AVERAGE_TEAM, TeamRatings
 from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 
 HALF_SECONDS = 15.0 * 60.0
@@ -640,6 +641,8 @@ class Match:
         background_planning: bool = False,
         goalkeepers: bool = True,
         flick_variation: FlickVariation | None = EQUAL_PLAYER_VARIATION,
+        home_ratings: TeamRatings = AVERAGE_TEAM,
+        away_ratings: TeamRatings = AVERAGE_TEAM,
     ) -> None:
         """Set up both teams and kick off the first half.
 
@@ -669,8 +672,11 @@ class Match:
                 thread (step 5.4; for a view, with ``wall_seconds``). Call
                 ``close`` when the match is no longer needed.
             goalkeepers: Whether each team has its goalkeeper (step 5.5).
-            flick_variation: The random error on every real flick (step
-                5.6); ``None`` plays every flick exactly as planned.
+            flick_variation: An average player's random error on every real
+                flick (step 5.6), scaled by each team's accuracy rating;
+                ``None`` plays every flick exactly as planned.
+            home_ratings: The home team's ratings (``sim_traits``).
+            away_ratings: The away team's ratings.
 
         Raises:
             ValueError: If a duration is not positive (half length) or is
@@ -699,6 +705,7 @@ class Match:
         self.world = build_match_world(
             home_formation, away_formation, goalkeepers=goalkeepers
         )
+        self.ratings = {HOME: home_ratings, AWAY: away_ratings}
         self.controller = TurnController(
             self.world,
             self.toss.kick_off_team,
@@ -707,6 +714,7 @@ class Match:
             background_planning=background_planning,
             flick_variation=flick_variation,
             flick_rng=Random(f"flicks:{seed}"),
+            ratings=self.ratings,
         )
         self.flick_variation = flick_variation
         self.half = 1

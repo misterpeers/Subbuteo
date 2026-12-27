@@ -4,15 +4,16 @@ Drawing itself is checked by running the view; these cover the screen
 position for each end, the message line and the button layout.
 """
 
+import os
 import unittest
-from unittest.mock import patch
+from contextlib import redirect_stderr
+from io import StringIO
+from unittest.mock import MagicMock, patch
 
 import pygame
 
+import demo_match
 import sim_ai_brain
-import sim_ai_chances
-import sim_ai_danger
-import sim_ai_odds
 import sim_match
 import sim_physics
 import sim_scorebug
@@ -24,7 +25,6 @@ from demo_match import (
     FORMATION_CHOICES,
     HALF_LENGTH_CHOICES_MINUTES,
     MAX_MATCH_SEED,
-    SKILL_LEVELS,
     event_message,
     formation_for,
     full_time_rects,
@@ -46,7 +46,7 @@ from sim_match import (
     MatchGoal,
 )
 from sim_physics import AWAY, HOME, Vector2
-from sim_turns import TurnEvent
+from sim_turns import MISSED_BLOCK, TurnEvent
 from demo_match import (
     EXACT_SEED,
     REPLAY_BUTTONS,
@@ -54,6 +54,14 @@ from demo_match import (
     exact_settings,
     is_exact,
     new_replay,
+    OVERALL,
+    RATING_COLUMNS,
+    draw_setup,
+    rating_bar_at,
+    rating_from_bar,
+    ratings_label,
+    window_title,
+    with_rating,
     parse_arguments,
     replay_button_labels,
     replay_click,
@@ -61,14 +69,23 @@ from demo_match import (
     replay_message,
     replay_side_text,
     use_ball_friction,
-    use_skill,
     seed_text_after_key,
+    skill_ratings,
     touch_indicator,
     goal_banner_text,
 )
 from sim_match_harness import MatchSettings
 from sim_pitch import draw_pitch
 from sim_replay import MatchRecording, is_flick_event, is_key_event
+from sim_traits import AVERAGE_TEAM, TeamRatings
+
+
+def start_pygame() -> None:
+    """Start pygame, dropping score bug fonts cached before an earlier ``quit()``."""
+    pygame.init()
+    for cached in vars(sim_scorebug).values():
+        if hasattr(cached, "cache_clear"):
+            cached.cache_clear()
 
 
 class ViewPositionTests(unittest.TestCase):
@@ -178,6 +195,14 @@ class EventMessageTests(unittest.TestCase):
             event = MatchEvent("turn", HOME, 1, 5.0, TurnEvent(kind, HOME))
             self.assertIsNone(event_message(event, self.match))
 
+    def test_a_missed_block_is_named(self) -> None:
+        """Q138: a weak defence missing its block, not one with no legal block."""
+        missed = TurnEvent("block_none", AWAY, reason=MISSED_BLOCK)
+        self.assertEqual(
+            event_message(MatchEvent("turn", AWAY, 1, 5.0, missed), self.match),
+            "Away miss their block",
+        )
+
     def test_half_label(self) -> None:
         """The period label follows the half and full time."""
         self.assertEqual(half_label(self.match), "1ST HALF")
@@ -194,7 +219,7 @@ class LayoutTests(unittest.TestCase):
     """Button layout on both screens."""
 
     def test_setup_offers_each_choice_and_start(self) -> None:
-        """Formation row, half-length row, then START, all on screen."""
+        """Formations beside half lengths, the ratings, then START, all on screen."""
         self.assertIn(DEFAULT_HALF_LENGTH_MINUTES, HALF_LENGTH_CHOICES_MINUTES)
         self.assertEqual(HALF_LENGTH_CHOICES_MINUTES, (1, 2, 5, 15))
         for size in ((1280, 900), (640, 480)):
@@ -202,14 +227,19 @@ class LayoutTests(unittest.TestCase):
             screen = pygame.Rect(0, 0, *size)
             formations = [rects[f"formation-{key}"] for key, _, _ in FORMATION_CHOICES]
             halves = [rects[f"half-{m}"] for m in HALF_LENGTH_CHOICES_MINUTES]
-            for row in (formations, halves):
+            teams = [
+                [rects[f"rating-{team}-{column}"] for column in RATING_COLUMNS]
+                for team in (HOME, AWAY)
+            ]
+            for row in (formations + halves, *teams):
                 for left, right in zip(row, row[1:]):
                     self.assertLess(left.right, right.left)
                     self.assertEqual(left.top, right.top)
             for rect in rects.values():
                 self.assertTrue(screen.contains(rect))
-            self.assertGreater(halves[0].top, formations[0].bottom)
-            self.assertGreater(rects["start"].top, halves[0].bottom)
+            self.assertGreater(teams[0][0].top, halves[0].bottom)
+            self.assertGreater(teams[1][0].top, teams[0][0].bottom)
+            self.assertGreater(rects["start"].top, teams[1][0].bottom)
             self.assertGreater(rects["seed"].top, rects["start"].bottom)
             self.assertEqual(rects["seed"].top, rects["replay"].top)
             self.assertLess(rects["seed"].right, rects["replay"].left)
@@ -440,7 +470,7 @@ class ReplayPlayerTests(unittest.TestCase):
         self.assertTrue(shown)
         frame = self.recording.frame(shown[0])
         self.assertEqual(goal_banner_text(frame), ("GOAL!", "AWAY  0 - 1"))
-        pygame.init()
+        start_pygame()
         try:
             surface = pygame.Surface((640, 480))
             draw_match(surface, frame, "", False, (0, 0))
@@ -449,7 +479,7 @@ class ReplayPlayerTests(unittest.TestCase):
 
     def test_draws_with_replay_buttons(self) -> None:
         """A frame draws through ``draw_match`` with the replay buttons."""
-        pygame.init()
+        start_pygame()
         try:
             surface = pygame.Surface((1280, 900))
             self.player._go_to(self.recording.frame_count - 1)
@@ -493,6 +523,111 @@ class ReplayWaitingTests(unittest.TestCase):
         self.assertGreater(player.frame, 20)
 
 
+class RatingBarTests(unittest.TestCase):
+    """Choosing the teams' ratings on the setup screen."""
+
+    def test_a_bar_runs_from_0_to_100_in_steps_of_5(self) -> None:
+        """Each end, the middle, and beyond both ends, at both window sizes."""
+        for size in ((1280, 900), (640, 480)):
+            bar = setup_button_rects(size)[f"rating-{AWAY}-defence"]
+            reached = {rating_from_bar(bar, x) for x in range(bar.left, bar.right)}
+            self.assertEqual(reached, {float(r) for r in range(0, 101, 5)})
+            self.assertEqual(rating_from_bar(bar, bar.centerx), 50.0)
+            self.assertEqual(rating_from_bar(bar, bar.left - 40), 0.0)
+            self.assertEqual(rating_from_bar(bar, bar.right + 40), 100.0)
+
+    def test_finds_the_bar_under_the_cursor(self) -> None:
+        """Every bar is found by its team and rating; elsewhere there is none."""
+        rects = setup_button_rects((640, 480))
+        for team in (HOME, AWAY):
+            for column in RATING_COLUMNS:
+                bar = rects[f"rating-{team}-{column}"]
+                self.assertEqual(rating_bar_at(rects, bar.center), (team, column))
+        self.assertIsNone(rating_bar_at(rects, rects["start"].center))
+
+    def test_overall_sets_all_five(self) -> None:
+        """Other bars set one rating, and nothing goes past 0 or 100."""
+        team = with_rating(AVERAGE_TEAM, "attack", 80.0)
+        self.assertEqual(team, TeamRatings(attack=80))
+        self.assertEqual(with_rating(team, OVERALL, 30.0), TeamRatings.level(30))
+        self.assertEqual(with_rating(team, "attack", 101.0).attack, 100.0)
+        self.assertEqual(with_rating(team, "attack", -1.0).attack, 0.0)
+
+    def test_the_title_names_unusual_settings(self) -> None:
+        """Average teams add nothing to the window title."""
+        plain = window_title(None, AVERAGE_TEAM, AVERAGE_TEAM)
+        self.assertEqual(plain, "Subbuteo Simulator - Match Demo")
+        self.assertEqual(
+            window_title(270.0, TeamRatings.level(80), TeamRatings(defence=30)),
+            plain + ", ball slows at 270 mm/s², Home 80 v Away defence 30",
+        )
+
+    def test_each_rating_is_drawn_on_its_own_bar(self) -> None:
+        """Changing one rating changes only its bar and the overall one."""
+        start_pygame()
+        size = (640, 480)
+        pictures = []
+        for away in (AVERAGE_TEAM, TeamRatings(defence=0)):
+            surface = pygame.Surface(size)
+            rects = draw_setup(surface, 2, (0, 0), away_ratings=away)
+            pictures.append(surface)
+        changed = {
+            rating_bar_at(rects, (x, y))
+            for x in range(size[0])
+            for y in range(size[1])
+            if pictures[0].get_at((x, y)) != pictures[1].get_at((x, y))
+        }
+        self.assertEqual(changed, {(AWAY, "defence"), (AWAY, OVERALL)})
+
+    def test_the_window_plays_the_teams_chosen(self) -> None:
+        """Click, drag past the end, release and wheel, then START and REPLAY."""
+        rects = setup_button_rects(demo_match.WINDOW_SIZE)
+        overall = rects[f"rating-{HOME}-{OVERALL}"]
+        best = (overall.right - 1, overall.centery)
+        attack = rects[f"rating-{HOME}-attack"]
+        defence = rects[f"rating-{AWAY}-defence"]
+
+        def mouse(kind: int, position: tuple[int, int]) -> pygame.event.Event:
+            """Return a press, movement or release of the left button."""
+            extra = {"buttons": (1, 0, 0)} if kind == pygame.MOUSEMOTION else {"button": 1}
+            return pygame.event.Event(kind, pos=position, **extra)
+
+        press, move, release = (
+            pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP
+        )
+        frames = [
+            ((0, 0), [mouse(press, best), mouse(release, best)]),
+            ((0, 0), [mouse(press, defence.center), mouse(move, (0, 0))]),
+            ((0, 0), [mouse(release, (0, 0)), mouse(move, defence.center)]),
+            (attack.center, [pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-3)]),
+            ((0, 0), [mouse(press, rects["start"].center)]),
+            ((0, 0), [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)]),
+            ((0, 0), [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_8, unicode="8")]),
+            ((0, 0), [mouse(press, rects["replay"].center)]),
+            ((0, 0), [pygame.event.Event(pygame.QUIT)]),
+        ]
+        match = MagicMock(finished=True)
+        pygame.quit()
+        with (
+            patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}),
+            patch("pygame.mouse.get_pos", side_effect=[at for at, _ in frames]),
+            patch("pygame.event.get", side_effect=[events for _, events in frames]),
+            patch.object(demo_match, "draw_match"),
+            patch.object(demo_match, "replay_button_labels"),
+            patch.object(demo_match, "replay_side_text"),
+            patch.object(demo_match, "replay_message"),
+            patch.object(demo_match, "_new_match", return_value=match) as new_match,
+            patch.object(demo_match, "new_replay") as replayed,
+        ):
+            demo_match.main([])
+        chosen = {
+            "home_ratings": TeamRatings(100, 97, 100, 100, 100),
+            "away_ratings": TeamRatings(defence=0),
+        }
+        new_match.assert_called_once_with(2, "line", **chosen)
+        replayed.assert_called_once_with(8, 2, "line", **chosen)
+
+
 class SeedBoxTests(unittest.TestCase):
     """Typing a seed on the setup screen."""
 
@@ -513,11 +648,8 @@ class GoalpostDrawingTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """Start pygame and drop fonts cached before an earlier ``quit()``."""
-        pygame.init()
-        for cached in vars(sim_scorebug).values():
-            if hasattr(cached, "cache_clear"):
-                cached.cache_clear()
+        """Start pygame with fresh fonts."""
+        start_pygame()
 
     def test_posts_stand_where_the_physics_has_them(self) -> None:
         """Front on the goal line, inner side on the edge of the opening."""
@@ -567,21 +699,69 @@ class ReplayArgumentTests(unittest.TestCase):
 
     def test_trial_skill_level(self) -> None:
         """``--skill`` is off by default, and average is how matches normally play."""
-        self.assertIsNone(parse_arguments([]).skill)
-        self.assertEqual(parse_arguments(["--skill", "expert"]).skill, "expert")
-        average = SKILL_LEVELS["average"]
-        self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, average)
-        self.assertEqual(sim_ai_odds.ODDS_JUDGING, average)
-        self.assertEqual(sim_ai_danger.DANGER_READING, average)
-        with (
-            patch.object(sim_ai_chances, "CHANCE_SPOTTING", average),
-            patch.object(sim_ai_odds, "ODDS_JUDGING", average),
-            patch.object(sim_ai_danger, "DANGER_READING", average),
-        ):
-            use_skill("expert")
-            self.assertEqual(sim_ai_chances.CHANCE_SPOTTING, 1.0)
-            self.assertEqual(sim_ai_odds.ODDS_JUDGING, 1.0)
-            self.assertEqual(sim_ai_danger.DANGER_READING, 1.0)
+        plain = parse_arguments([])
+        self.assertIsNone(plain.skill)
+        self.assertEqual((plain.home, plain.away), (AVERAGE_TEAM, AVERAGE_TEAM))
+        self.assertEqual(skill_ratings("average"), AVERAGE_TEAM)
+        for level, share in (("weak", 0.2), ("average", 0.5), ("expert", 1.0)):
+            with self.subTest(level=level):
+                arguments = parse_arguments(["--skill", level])
+                self.assertEqual(arguments.skill, level)
+                self.assertEqual(arguments.home, arguments.away)
+                team = arguments.home
+                self.assertEqual(
+                    (team.chance_spotting, team.odds_judging, team.danger_reading),
+                    (share,) * 3,
+                )
+                self.assertEqual((team.accuracy, team.goalkeeping), (50.0, 50.0))
+
+    def test_a_pairing(self) -> None:
+        """``--home`` and ``--away`` rate the teams, in a match and in a replay."""
+        arguments = parse_arguments(["--home", "80", "--away", "attack=30"])
+        self.assertEqual(arguments.home, TeamRatings.level(80))
+        self.assertEqual(arguments.away, TeamRatings(attack=30))
+        self.assertEqual(parse_arguments(["--home", "80"]).away, AVERAGE_TEAM)
+        with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+            parse_arguments(["--skill", "weak", "--home", "80"])
+
+        ratings = {"home_ratings": arguments.home, "away_ratings": arguments.away}
+        match = _new_match(1, "line", 7, **ratings)
+        try:
+            self.assertEqual(match.ratings, {HOME: arguments.home, AWAY: arguments.away})
+        finally:
+            match.close()
+        for exact in (False, True):
+            player = new_replay(7, 1, "line", exact=exact, **ratings)
+            try:
+                self.assertEqual(player.view().ratings, match.ratings)
+            finally:
+                player.recording.stop()
+
+    def test_the_view_shows_an_unusual_pairing(self) -> None:
+        """The upper frame names the overall ratings only if a team is not average."""
+        self.assertEqual(ratings_label(AVERAGE_TEAM, AVERAGE_TEAM), "")
+        self.assertEqual(
+            ratings_label(TeamRatings.level(80), TeamRatings(attack=30)), "RATED 80 v 46"
+        )
+        start_pygame()
+        pictures = {}
+        for rating in (50, 80):
+            match = _new_match(1, "line", 7, home_ratings=TeamRatings.level(rating))
+            try:
+                surface = pygame.Surface((640, 480))
+                draw_match(surface, match, "", False, (0, 0))
+            finally:
+                match.close()
+            pictures[rating] = surface
+        field = draw_pitch(pygame.Surface((640, 480)))
+        changed = [
+            (x, y)
+            for x in range(0, 640, 2)
+            for y in range(0, 480, 2)
+            if pictures[50].get_at((x, y)) != pictures[80].get_at((x, y))
+        ]
+        self.assertTrue(changed)
+        self.assertTrue(all(y < field.top and x > field.centerx for x, y in changed))
 
     def test_trial_ball_friction(self) -> None:
         """``--ball`` is off by default, and its figure reaches every module."""
