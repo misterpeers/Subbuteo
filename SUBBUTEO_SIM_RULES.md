@@ -222,6 +222,31 @@ information over the pitch:
   and its touches left for the touch indicator. Keep `demo_scorebug.py`
   as a standalone visual preview, not the match implementation.
 
+### Match statistics rendering standard
+
+Each team's statistics are a separate match UI element. They never cover or
+shrink the pitch during play.
+
+- **What is shown, top to bottom:** possession, shots, saves, passes, flicks,
+  missed flicks, blocks, attacks stopped and fouls (counted as described under "Match view" in
+  the implementation status).
+- **Side panels:** In a window wide enough for them, draw one panel beside
+  the board for each team, home on the left and away on the right in both
+  halves, as on the score bug. Each is a rounded dark-green panel
+  (`RGB 7, 82, 43`), level with the top of the pitch, with the team's badge
+  and name, the player's name in smaller, dimmer text (`RGB 140, 160, 148`) under
+  it, a yellow line (`RGB 255, 205, 63`), then a row for each statistic:
+  the label on the left and the figure in yellow on the right. If either side
+  has less than 218 pixels clear beside the board, draw neither panel.
+- **Table:** At any window size, show the same statistics on the half-time
+  and full-time panels, between the score and the buttons, with home's figures
+  on the left, the labels in the middle and away's figures on the right.
+- **Typography:** Use Barlow Condensed Medium. Align the figures so that
+  nothing else moves when one changes.
+- **Player names:** Show "Player name" for both teams until players have names.
+- **Integration:** Keep the drawing in `sim_stats_panel.py` and the counting
+  in the headless `sim_stats.py`.
+
 ### Match setup piece rendering standard
 
 The match setup is a separate view from the empty pitch design preview. Use
@@ -883,9 +908,16 @@ cap").
    legally, so that it can block on a later turn. The move must bring it
    meaningfully closer (10 mm or more, provisional).
 
+**No pointless fetching:** near goal, a figure closing in on the shot line may
+come from far away. If it would still end more than 300 mm from the ball, too
+far to matter, and a nearer figure can block a pass lane, the nearer figure
+moves instead (Q139). A figure from further off that ends close to the ball is
+still a good move, and stays.
+
 **Near goal, the shot line first:** with the ball within 380 mm of the
 defended goal line, the order is: block the shot line; otherwise close in
-on it; otherwise block a pass lane; otherwise close in on a pass lane.
+on it (unless that would be pointless fetching, above); otherwise block a
+pass lane; otherwise close in on a pass lane.
 Pieces already blocking a route stay where they are, with one
 exception: if no free piece can block the open shot line, a piece that
 is guarding a pass lane may leave it to block the shot line (a full
@@ -1185,7 +1217,13 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   comes before the pass lanes for closing moves too (block it, else
   close in on it, else block a pass lane, else close in on one), and
   shot-line moves get 10 points more cap; the attacker's lookahead
-  predicts the same reply. Each is a named setting. After the field response (or no move), the
+  predicts the same reply. A closing move on the shot line that would end more
+  than 300 mm from the ball gives way to a nearer piece's block on a pass lane
+  (`NEARER_BLOCK_BEYOND_MM`, Q139). That changes about one reply a match; over 32
+  full matches goals, saves and stuck attacks stayed within chance (8.4 to 8.3,
+  6.5 to 6.9 and 10.1 to 10.7 a match). Always preferring the nearer block gave
+  more stuck attacks, missed flicks and close-in goals, so it was not kept.
+  Each is a named setting. After the field response (or no move), the
   goalkeeper slides to its position as described under "Goalkeeper"
   (angle bisector near goal, middle otherwise), checked first so it
   touches nothing; the next attacking flick waits until it has stopped.
@@ -1196,8 +1234,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   block. Over 32 full matches at half it took goals from 10.3 to 8.7 a
   match, with as many saves.
 - **Team ratings (Q136):** built as described under "Team ratings"
-  (`sim_traits.py`), one set for each team. Two teams rated 50 play exactly the
-  matches they played before the ratings were built. `--home` and `--away` choose
+  (`sim_traits.py`), one set for each team. `--home` and `--away` choose
   the ratings in the match view and the match harness: one number for everything
   (`--home 80`), or named ratings with the rest at 50
   (`--away attack=80,defence=30`).
@@ -1350,13 +1387,14 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference results:
   - **Ten matches from seed 0 with 2-minute halves:** 10 goals (0 to 5 a
-    match); 78 attacks, ending blocked by a defender 26% of the time, time
-    up 26%, stuck 22%, a goal 13%, a missed flick 8%, a save 4% and a foul
-    3%; two dummy goalkeeper flicks and two illegal block-flicks.
+    match); 84 attacks, ending blocked by a defender 31% of the time, time
+    up 24%, stuck 17%, a goal 12%, a missed flick 7%, a save 5%, a foul 2%
+    and a goal-line transfer 2%; two dummy goalkeeper flicks and one illegal
+    block-flick.
   - **120 matches with 2-minute halves (seeds 0 to 119):** 102 goals (1 own
-    goal), 6.4 per 30 minutes, and 79 saves.
-  - **32 full 30-minute matches (seeds 0 to 31):** 8.4 goals each, from 4
-    to 15, with 6.5 saves, 10 stuck attacks and 6.6 missed flicks a match.
+    goal), 6.4 per 30 minutes, and 79 saves, the same as before Q139.
+  - **32 full 30-minute matches (seeds 0 to 31):** 8.3 goals each, from 4
+    to 15, with 6.9 saves, 10.7 stuck attacks and 6.4 missed flicks a match.
     Short matches understate scoring, because goals are rarer just after a
     kick-off.
   - A full match takes about 25 seconds on LAPTOP with four running at once.
@@ -1372,7 +1410,9 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   goalkeeper resting in the frame beside its own goal (sliding into the
   net and back when it plays the ball out), the goalposts, the
   ball, the score bug with its touch indicator (the team in possession
-  and the touches its piece in play has left), the timer counting up
+  and the touches its piece in play has left), each team's statistics in
+  a panel beside the board if the window is wide enough (at 1920 x 1017 it is,
+  at the default 1280 x 900 it is not), the timer counting up
   through the match, the period, both overall ratings beside it (such as
   "RATED 80 v 40") if a team is not average, and a message line for kick-offs, goals, time up, half time,
   full time, possession changes (including saves), fouls, a weak defence
@@ -1383,8 +1423,9 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   that goes in after time is up gets none. In the second half the
   picture is turned round, as if seen from the other side of the table.
   The match can be paused, restarted, or left for the setup screen. At
-  half time it stops with a HALF TIME panel showing the score; CONTINUE
-  starts the second half. At full time a FULL TIME panel shows the score
+  half time it stops with a HALF TIME panel showing the score and both
+  teams' statistics; CONTINUE
+  starts the second half. At full time a FULL TIME panel shows the same
   with REMATCH (the same settings again) and MENU (back to the setup
   screen). Its clock follows real time, so the AI's
   thinking time counts. The AI plans in the background, so the picture
@@ -1393,6 +1434,17 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   new match (START, RESTART or REMATCH) has a new seed, shown in the
   lower frame; with the real-time clock the same seed gives the same
   flicks but not exactly the same match.
+- **Match statistics (Q140):** counted by the match itself (`sim_stats.py`),
+  so they are the same in the match view and the replay viewer. Possession is a
+  team's share of the match clock while the ball is in play (the pause after a
+  goal is left out). A shot is a flick the AI planned as one, or any other flick
+  that ends in a goal or a save. A pass is a flick by a different piece from the
+  one that made the team's flick before it in the same attack, because the ball
+  rarely stops exactly at a teammate. A block is an opposing attack ended by the
+  ball hitting a field piece. Attacks stopped are opposing attacks that ended in
+  a save, in a block, or stuck. Flicks include the kick-off and the dummy
+  goalkeeper's, but not block-flicks: a defender answers nearly every flick, so
+  counting them would make both teams' figures almost the same (Q141).
 - **Choosing a pairing:** the setup screen has a row of bars for each team:
   one for each of the five ratings, and OVERALL, which shows their average and
   sets all five at once. Every bar runs from 0 to 100 and starts at 50,
@@ -1426,7 +1478,9 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   attacking left to right), so the AI and physics with no randomness at
   all. Every seed then plays the same match, so there is one unseeded
   match for each formation, half length and pairing. The replay viewer shows the
-  score bug's touch indicator and the GOAL! banner too.
+  score bug's touch indicator, the GOAL! banner and the statistics as they stood
+  at each moment too. It has no half-time break, so its table appears at full
+  time only.
 - **Demo:** The AI tester has three modes: SANDBOX, MOVEMENT (the movement
   drill, with or without the ball) and ATTACK VS DEFENCE (three attackers
   and the ball against two draggable defenders who block-flick). Each mode
@@ -1458,7 +1512,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   otherwise it does not predict where defenders will move.
 - **A support flick:** letting an attacker move a piece without playing the
   ball was considered and left out for now (Q115).
-- **Tuning for realistic play:** Full matches average 8.4 goals, just above
+- **Tuning for realistic play:** Full matches average 8.3 goals, just above
   the 2 to 8 a realistic match usually has (a guide, not a requirement; see
   "Match harness"). Stuck attacks after lone runs are accepted for equal
   players, to be revisited with formations and traits; in a short trial they

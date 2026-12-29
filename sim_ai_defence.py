@@ -118,6 +118,15 @@ SHOT_BLOCK_IN_GOAL_AREA_WHEN_BALL_IS = False
 # block-flicks doubled: spots by the ball are harder to reach in one capped
 # flick, and a flick ending beside the ball touches it more often.
 SHOT_SPOTS_NEAR_BALL_FIRST = False
+# Q139 (kept 2026-12-29): near goal, a piece closing in on the shot line could come
+# from the far end and still end too far off to matter, while a nearer one could
+# block a pass. If the closing piece would end more than this many millimetres from
+# the ball, a nearer free piece that can block a pass lane moves instead. ``None``
+# switches it off. Over 32 full matches it did no harm (goals 8.4 to 8.3, saves 6.5
+# to 6.9, stuck attacks 10.1 to 10.7). At 0.0, where a nearer block always goes
+# first, there were more stuck attacks, missed flicks and close-in goals: a piece
+# from further off that ends right by the ball is worth having.
+NEARER_BLOCK_BEYOND_MM: float | None = 300.0
 
 RouteKind = Literal["shot", "pass"]
 
@@ -861,7 +870,8 @@ def _shot_line_first(
     The block searches share one budget of ``MAX_BLOCK_SIMULATIONS`` and the
     closing searches one of ``MAX_CLOSING_SIMULATIONS``. Shot-line moves get
     ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82); pass-lane moves
-    keep the usual cap.
+    keep the usual cap. With ``NEARER_BLOCK_BEYOND_MM`` (Q139), a closing move
+    on the shot line may give way to a nearer piece's block on a pass lane.
 
     Args:
         world: The settled world; it is not modified.
@@ -911,9 +921,39 @@ def _shot_line_first(
             plan = _closing_over(
                 world, chosen, free, protected_ids, closing, bonus
             )
+            if plan is not None and chosen is shot:
+                nearer = _nearer_than(world, plan, nearest_first)
+                plan = (
+                    _blocks_over(world, lanes, nearer, protected_ids, blocks) or plan
+                )
         if plan is not None:
             return plan
     return None
+
+
+def _nearer_than(
+    world: PhysicsWorld, plan: BlockPlan, free: list[Body]
+) -> list[Body]:
+    """List the pieces that may block a pass instead of a closing move (Q139).
+
+    Args:
+        world: The settled world; it is not modified.
+        plan: The closing move on the shot line.
+        free: Pieces not already blocking a route, nearest the ball first.
+
+    Returns:
+        list[Body]: The free pieces nearer the ball than the closing one, nearest
+            first; empty if ``NEARER_BLOCK_BEYOND_MM`` is off, or the closing
+            piece would end within that distance of the ball.
+    """
+    ball = world.ball.position
+    if (
+        NEARER_BLOCK_BEYOND_MM is None
+        or distance_between_mm(plan.spot, ball) <= NEARER_BLOCK_BEYOND_MM
+    ):
+        return []
+    ids = [piece.body_id for piece in free]
+    return free[: ids.index(plan.piece_id)]
 
 
 def plan_stuck_attacker_move(

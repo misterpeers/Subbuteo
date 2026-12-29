@@ -6,6 +6,7 @@ from unittest.mock import patch
 from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
     MIN_CLOSING_GAIN_MM,
+    NEARER_BLOCK_BEYOND_MM,
     PASS_LANE_REACH_MM,
     SHOT_BLOCK_MIN_DEPTH_MM,
     SHOT_LINE_CAP_BONUS,
@@ -503,6 +504,66 @@ class BlockPlanTests(unittest.TestCase):
             (plan.piece_id, plan.route.kind, plan.closing), ("home-4", "shot", False)
         )
         self.assertGreaterEqual(plan.spot.x * PITCH_LENGTH_MM, SHOT_BLOCK_MIN_DEPTH_MM)
+
+    def test_a_nearer_block_can_replace_a_far_closing_move(self) -> None:
+        """Q139: seed 1's 01:43 board (Away, rated 0 in defence, defending X = 1).
+
+        away-4 is beside the ball and can block the pass to home-1. The usual
+        move fetches away-2 from the far end, and it still ends 455 mm away.
+        Both versions use away-4 instead.
+        """
+        world = _board_mm(
+            [
+                ("home-1", HOME, 662, 488),
+                ("home-2", HOME, 77, 270),
+                ("home-3", HOME, 1090, 524),
+                ("home-4", HOME, 836, 392),
+                ("away-1", AWAY, 701, 479),
+                ("away-2", AWAY, 244, 357),
+                ("away-3", AWAY, 975, 520),
+                ("away-4", AWAY, 1047, 492),
+            ],
+            (1074, 470),
+        )
+        chosen = {}
+        for beyond in (None, 300.0, 0.0):
+            with patch("sim_ai_defence.NEARER_BLOCK_BEYOND_MM", beyond):
+                plan = plan_defender_block(world, AWAY, HOME, "home-3")
+            chosen[beyond] = (plan.piece_id, plan.route.kind, plan.closing)
+
+        self.assertEqual(NEARER_BLOCK_BEYOND_MM, 300.0)
+        self.assertEqual(chosen[None], ("away-2", "shot", True))
+        self.assertEqual(chosen[300.0], ("away-4", "pass", False))
+        self.assertEqual(chosen[0.0], ("away-4", "pass", False))
+
+    def test_only_the_wide_version_gives_up_a_useful_closing_move(self) -> None:
+        """Q139: average seed 0's 12:42 board (away defending X = 1).
+
+        away-1 can close in to 37 mm from the ball. away-3 is nearer and can
+        block a pass, so only the version with no distance limit prefers it.
+        """
+        world = _board_mm(
+            [
+                ("home-1", HOME, 854, 343),
+                ("home-2", HOME, 779, 450),
+                ("home-3", HOME, 646, 493),
+                ("home-4", HOME, 472, 524),
+                ("away-1", AWAY, 581, 385),
+                ("away-2", AWAY, 215, 322),
+                ("away-3", AWAY, 803, 432),
+                ("away-4", AWAY, 518, 518),
+            ],
+            (912, 453),
+        )
+        chosen = {}
+        for beyond in (None, 300.0, 0.0):
+            with patch("sim_ai_defence.NEARER_BLOCK_BEYOND_MM", beyond):
+                plan = plan_defender_block(world, AWAY, HOME, "home-2")
+            chosen[beyond] = (plan.piece_id, plan.route.kind)
+
+        self.assertEqual(chosen[None], ("away-1", "shot"))
+        self.assertEqual(chosen[300.0], ("away-1", "shot"))
+        self.assertEqual(chosen[0.0], ("away-3", "pass"))
 
     def test_shot_block_in_goal_area_when_the_ball_is_there(self) -> None:
         """The refinement (off) lifts Q92 A for a ball inside the goal area."""

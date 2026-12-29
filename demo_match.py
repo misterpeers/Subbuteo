@@ -86,6 +86,7 @@ from sim_pitch import FRAME_BORDER_MM, PITCH_LENGTH_MM, draw_pitch
 from sim_match_harness import FORMATIONS, MatchSettings
 from sim_replay import MatchRecording, ReplayFrame
 from sim_scorebug import MAX_TOUCHES, draw_match_timer, draw_scorebug
+from sim_stats_panel import draw_side_panels, draw_stats_table, side_panel_rects
 from sim_traits import AVERAGE_TEAM, MAX_RATING, TeamRatings, parse_ratings
 from sim_turns import MISSED_BLOCK
 
@@ -109,6 +110,8 @@ FORMATION_CHOICES: tuple[tuple[str, str, Formation], ...] = (
 DEFAULT_FORMATION_KEY = "line"
 
 TEAM_NAMES = {HOME: "Home", AWAY: "Away"}
+# Placeholders until AI players have names (Q140).
+PLAYER_NAMES = {HOME: "Player name", AWAY: "Player name"}
 TEAM_COLORS = {
     HOME: ((57, 126, 224), (245, 245, 245)),
     AWAY: ((218, 74, 62), (20, 20, 20)),
@@ -484,9 +487,12 @@ def match_button_rects(
 
 
 def _panel_rect(field: pygame.Rect) -> pygame.Rect:
-    """Return the break panel's rectangle, centred on the pitch."""
+    """Return the break panel's rectangle, centred on the pitch.
+
+    It is tall enough for the statistics between the score and the buttons.
+    """
     width = min(field.width - 20, max(260, field.width * 2 // 5))
-    height = min(field.height - 20, max(170, field.height * 2 // 5))
+    height = min(field.height - 20, max(270, field.height * 4 // 5))
     panel = pygame.Rect(0, 0, width, height)
     panel.center = field.center
     return panel
@@ -508,10 +514,10 @@ def _panel_buttons(
     gap = 16
     count = len(keys)
     button_width = min(220, (panel.width - 40 - (count - 1) * gap) // count)
-    button_height = max(32, min(48, panel.height // 5))
+    button_height = max(30, min(48, panel.height // 9))
     row_width = count * button_width + (count - 1) * gap
     left = panel.centerx - row_width // 2
-    top = panel.bottom - max(12, panel.height // 10) - button_height
+    top = panel.bottom - max(12, panel.height // 24) - button_height
     return {
         key: pygame.Rect(
             left + index * (button_width + gap), top, button_width, button_height
@@ -561,13 +567,13 @@ def _draw_break_panel(
     title_text: str,
     mouse_position: tuple[int, int],
 ) -> None:
-    """Draw a panel over the pitch: title, score and its buttons.
+    """Draw a panel over the pitch: title, score, statistics and its buttons.
 
     Used for the half-time break (CONTINUE) and full time (REMATCH, MENU).
 
     Args:
         surface: The surface to draw on.
-        match: The match, for the score.
+        match: The match, for the score and the statistics (Q140).
         rects: ``"panel"`` and the button rectangles, from
             ``half_time_rects`` or ``full_time_rects``.
         title_text: HALF TIME or FULL TIME.
@@ -579,17 +585,23 @@ def _draw_break_panel(
         shade, (*BACKGROUND, 225), shade.get_rect(), border_radius=14
     )
     surface.blit(shade, panel.topleft)
-    title_size = max(22, min(48, panel.height // 5))
+    title_size = max(22, min(48, panel.height // 11))
     title = pygame.font.Font(str(TITLE_FONT_PATH), title_size).render(
         title_text, True, TEXT_COLOR
     )
     title_rect = title.get_rect(
-        midtop=(panel.centerx, panel.top + max(10, panel.height // 12))
+        midtop=(panel.centerx, panel.top + max(6, panel.height // 40))
     )
     surface.blit(title, title_rect)
-    font = _ui_font(max(14, min(22, panel.height // 9)))
+    font = _ui_font(max(15, min(24, panel.height // 22)))
     text = font.render(score_line(match), True, TEXT_COLOR)
-    surface.blit(text, text.get_rect(midtop=(panel.centerx, title_rect.bottom + 6)))
+    text_rect = text.get_rect(midtop=(panel.centerx, title_rect.bottom))
+    surface.blit(text, text_rect)
+    gap = max(4, panel.height // 50)
+    top = text_rect.bottom + gap
+    bottom = min(rect.top for key, rect in rects.items() if key != "panel") - gap
+    table = pygame.Rect(panel.left, top, panel.width, bottom - top)
+    draw_stats_table(surface, table, match.stats.rows())
     for key, rect in rects.items():
         if key == "panel":
             continue
@@ -1157,8 +1169,9 @@ def draw_match(
     """Draw the match screen.
 
     Order: pitch, goalposts, pieces, ball, the GOAL! banner after a goal (Q93 B), then
-    the upper frame (timer, score bug with its touch indicator, half) and
-    the lower frame (buttons, message).
+    the upper frame (timer, score bug with its touch indicator, half),
+    the lower frame (buttons, message) and, if the window is wide enough, each
+    team's statistics beside the board (Q140).
 
     Args:
         surface: The surface to draw on.
@@ -1263,6 +1276,12 @@ def draw_match(
             center=((message_left + message_right) // 2, rects["menu"].centery)
         ),
     )
+    stat_rows = match.stats.rows()
+    side_rects = side_panel_rects(surface.get_size(), field, len(stat_rows))
+    if side_rects is not None:
+        draw_side_panels(
+            surface, side_rects, stat_rows, TEAM_NAMES, PLAYER_NAMES, TEAM_COLORS
+        )
     panel_rects = None
     if match.at_half_time:
         panel_rects, title_text = half_time_rects(field), "HALF TIME"

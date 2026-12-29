@@ -4,7 +4,7 @@ Written on 2026-12-24. The aim is teams that differ in ways you can **see** whil
 **measure** in the results, in the spirit of FIFA ratings. Seasons come later and will build on this.
 
 **Status:** agreed on 2026-12-24 (Q136, Q137). Step 2 was built on 2026-12-27: each team has its own
-ratings. In step 3, Defence was tuned the same day (Q138). Attack is next.
+ratings. In step 3, Defence was tuned the same day (Q138), and you approved it on 2026-12-29. Attack is next.
 
 ## The idea
 
@@ -62,6 +62,9 @@ These are for **both** teams changed together. The first three are over 120 shor
 | Defence 100 | 74% | +1.4 goals | 64 |
 | Defence 0 | 22% | -2.2 goals | 32 |
 
+These were played before 2026-12-29, when defenders stopped fetching far-off pieces for no purpose (Q139).
+That changes about one block a match at every rating, so Defence is not measured again until step 4.
+
 That is strong for a single rating. For the target in step 4, each one should be worth only about
 half a goal at 100, so expect them all to be toned down there. In four full matches each, 100 beat
 10 by 14-1, 9-0, 16-1 and 13-0, and 80 beat 40 by 10-3, 6-3, 6-4 and 8-1 (played before weak defences
@@ -86,7 +89,8 @@ I stop for your review after every step, with seeds to watch.
    - Does play still look right, with no trickling goals and no jams? (Checking Defence turned up a
      ball that could never have been played again. That is fixed, for every team.)
 4. **Balance them together.** Ten points should be worth about the same in every rating and anywhere
-   on the scale. Two strong teams, or two weak ones, should still give believable scores. A team
+   on the scale. (In a match you watched on 2026-12-29, 75 Accuracy and 25 Judgement clearly beat the
+   reverse, so check those two against each other.) Two strong teams, or two weak ones, should still give believable scores. A team
    that is better in every rating should take this share of the points, counting a draw as half (Q137):
 
    | Better by | Share of the points |
@@ -94,7 +98,8 @@ I stop for your review after every step, with seeds to watch.
    | 10 points | 57% |
    | 25 points | 70% |
    | 50 points | 85% |
-5. **Add the styles,** one at a time.
+5. **Add the styles,** one at a time. Risk should cover how far a team plays the ball on a counter-attack,
+   which today's limits hold back (your note of 2026-12-29).
 6. **Make about six sample teams** (G4) and have them all play each other. If the final order roughly
    follows the ratings, the traits are ready. This is also a small rehearsal for a season.
 

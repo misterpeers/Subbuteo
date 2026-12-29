@@ -5,9 +5,9 @@ match the harness reports. This module plays the harness's own match for a
 seed (``sim_match_harness.build_match``: the same settings, the fixed
 per-decision clock allowance, planning in step) and records every update as a
 frame: where each body is, the clock, the score, which way the picture
-faces, the piece to play and its touches used, the team in possession
-and any dummy goalkeeper slide, plus the match
-events and the frame each came in. The viewer (``demo_match --replay``)
+faces, the piece to play and its touches used, the team in possession,
+the statistics so far (``sim_stats``) and any dummy goalkeeper slide, plus the
+match events and the frame each came in. The viewer (``demo_match --replay``)
 only draws these frames; it never runs the match itself, so what it shows
 is exactly the harness match, whatever the speed or jumps.
 
@@ -40,6 +40,7 @@ from sim_physics import (
     Vector2,
     dummy_goalkeeper_id,
 )
+from sim_stats import MatchStats, TeamStats
 from sim_traits import TeamRatings
 from sim_turns import DummySlide
 
@@ -57,6 +58,8 @@ _META_FIELDS = (
     "home_attacking",
     "active_touches",
     "goal_banner_alpha",
+    "home_possession_seconds",
+    "away_possession_seconds",
 )
 _META = len(_META_FIELDS)
 (
@@ -72,6 +75,8 @@ _META = len(_META_FIELDS)
     _HOME_ATTACKING,
     _TOUCHES,
     _BANNER,
+    _HOME_POSSESSION,
+    _AWAY_POSSESSION,
 ) = range(_META)
 
 # Event kinds a viewer may jump to: the start of play, the end of each
@@ -222,6 +227,7 @@ class ReplayFrame:
         ratings: Each team's ratings.
         at_half_time: Always ``False``: the harness match has no break.
         goal_banner_alpha: Opacity of the view's GOAL! banner (Q93 B).
+        stats: Both teams' statistics so far (Q140).
     """
 
     index: int
@@ -239,6 +245,7 @@ class ReplayFrame:
     ratings: dict[str, TeamRatings]
     at_half_time: bool = False
     goal_banner_alpha: float = 0.0
+    stats: MatchStats = field(default_factory=MatchStats)
 
 
 @dataclass
@@ -265,6 +272,10 @@ class MatchRecording:
     _meta: array = field(init=False)
     _positions: array = field(init=False)
     _slides: dict[int, DummySlide] = field(init=False, default_factory=dict)
+    # Each team's counts, with the frame from which they hold.
+    _counts: list[tuple[int, dict[str, TeamStats]]] = field(
+        init=False, default_factory=list
+    )
     _thread: threading.Thread | None = field(init=False, default=None)
     _stop: threading.Event = field(init=False, default_factory=threading.Event)
     _done: bool = field(init=False, default=False)
@@ -326,6 +337,9 @@ class MatchRecording:
         slide = match.controller.dummy_slide
         if slide is not None:
             self._slides[frame] = slide
+        stats = match.stats
+        if not self._counts or self._counts[-1][1] != stats.teams:
+            self._counts.append((frame, dict(stats.teams)))
         controller = match.controller
         active = None if match.finished else controller.active_piece_id
         touches = controller.touch_counts.get(active, 0) if active else 0
@@ -343,6 +357,8 @@ class MatchRecording:
                 1.0 if controller.attacking_team == HOME else 0.0,
                 float(touches),
                 match.goal_banner_alpha,
+                stats.possession_seconds[HOME],
+                stats.possession_seconds[AWAY],
             )
         )
 
@@ -419,6 +435,11 @@ class MatchRecording:
         active_index = int(meta[_ACTIVE])
         active = self.bodies[active_index].body_id if active_index >= 0 else None
         goal_count = int(meta[_GOALS])
+        changes = bisect_right([since for since, _ in self._counts], index)
+        stats = MatchStats(
+            dict(self._counts[changes - 1][1]),
+            {HOME: meta[_HOME_POSSESSION], AWAY: meta[_AWAY_POSSESSION]},
+        )
         attacking = HOME if meta[_HOME_ATTACKING] > 0.5 else AWAY
         touch_counts = {active: int(meta[_TOUCHES])} if active is not None else {}
         return ReplayFrame(
@@ -438,6 +459,7 @@ class MatchRecording:
             seed=self.seed,
             ratings=self.match.ratings,
             goal_banner_alpha=meta[_BANNER],
+            stats=stats,
         )
 
     def frame_at_time(self, replay_seconds: float) -> int:

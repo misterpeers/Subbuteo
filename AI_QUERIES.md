@@ -162,6 +162,9 @@ you. The last column says what is waiting on each one.
 | Q136 | Which traits to build (`TRAITS_PLAN.md`) | Answered: A, five ratings and three styles | Traits, step 2 |
 | Q137 | How often should the better team win? | Answered: B, 70% of the points for a 75 against a 50 | Traits, step 4 |
 | Q138 | A weak defence still defends well: should it sometimes miss its block? | Answered: A; built 2026-12-27, one block in ten missed at 0 | Nothing |
+| Q139 | Near goal, a defender sometimes fetches a piece from far away (your note on seed 1) | Answered: A, the narrow version; built 2026-12-29 | Nothing |
+| Q140 | Match statistics: side panels and a table at the breaks (your note) | Answered: A, as drafted; built 2026-12-29 | Nothing |
+| Q141 | Should the statistics count defensive flicks? (your note) | Answered: B, an Attacks stopped row; built 2026-12-29 | Nothing |
 | T1 to T14, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
 
 Open: only Q70, for later league work. Nothing waits on it now.
@@ -6536,6 +6539,119 @@ change.
 >
 > Half was far too many, so a defence rated 0 now misses one block in ten, falling evenly to none at 50.
 > That already opens the goal up: in 100 against 10, shots with a piece in the way went from 57% to 44%.
+
+### Q139 — A defender that fetches a piece from far away (your note on seed 1, 2026-12-29)
+
+You noticed that just before the goals at 01:46 and 03:07, Away moved a piece from the far end and left
+its nearest piece alone. You're partly right that this is the low Defence rating:
+
+- **A Defence of 100 would have used the near piece both times** (away-4 at 01:43, away-3 at 03:04).
+- **But the far piece is the usual move at every rating.** Any team makes it when it doesn't stop to look
+  for the most dangerous shot, and an average team looks only half the time.
+
+At 01:43 the far piece started 838 mm from the ball and ended about 450 mm away, where it could not affect
+the shot. The rule behind it is "near goal, the shot line comes first": closing in on the shot, even from a
+long way off, ranks above using a nearby piece to block a pass.
+
+Measured over six full matches between average teams (1,262 replies near goal): this comes up about **once
+a match**. Of the six times it was played, a goal followed within 8 seconds four times. Those were dangerous
+positions already, and six is too few to say how many goals it costs.
+
+To watch: average teams, 15 MIN, seed 0 at 08:35 and 12:46, or seed 5 at 04:48.
+
+- **A.** Fix it: near goal, if the piece closing in on the shot would still end more than 300 mm from the
+  ball, use a nearer piece to block a pass instead, if one can. Measured over 32 full matches before it is
+  kept. It changes average play, so the baselines and seed list would change too.
+- **B.** Leave it.
+
+Suggested default: **A**, before Attack is tuned, so that Attack is measured against the final defending.
+
+**Your response (given in the session on 2026-12-29):** Yes, review the far-piece habit first. It's
+unrealistic that a player would use a piece further away over a closer one.
+
+> **AI note (2026-12-29):** Recorded: A, and before the statistics. Your reason goes further than the fix above,
+> so a wider version is to be measured next to it: a nearer piece that can make a useful, legal block always
+> goes first. Both are built behind `NEARER_BLOCK_BEYOND_MM` in `sim_ai_defence.py` (off) and being measured.
+
+**Your response (given in the session on 2026-12-29):** Realistically I'd only want to change the odd-looking,
+clearly pointless moves.
+
+> **AI note (2026-12-29):** Recorded: that is the narrow version (300 mm), to be confirmed once you have seen
+> the results.
+
+> **AI note (2026-12-29, measured):** 32 full matches each (seeds 0 to 31, average teams), figures per match. In
+> brackets, the difference from today and its give or take:
+>
+> | | Today | Narrow | Wide |
+> |---|---|---|---|
+> | Goals | 8.4 | 8.3 (-0.1, 0.4) | 8.7 (+0.3, 0.7) |
+> | Goals from under 100 mm | 1.3 | 1.2 (-0.1, 0.1) | 1.8 (+0.5, 0.25) |
+> | Saves | 6.5 | 6.9 (+0.4, 0.55) | 7.0 (+0.5, 0.7) |
+> | Stuck attacks | 10.1 | 10.7 (+0.6, 0.6) | 11.6 (+1.5, 0.9) |
+> | Attacks blocked by a defender | 11.6 | 13.3 (+1.75, 1.1) | 13.7 (+2.1, 0.9) |
+> | Missed flicks | 6.6 | 6.4 (-0.2, 0.2) | 7.9 (+1.3, 0.6) |
+> | Most stuck attacks in a row | 2 | 2 | 4 |
+>
+> Narrow changed 21 of the 32 matches and does no harm. Wide gives more stuck attacks, more missed flicks and
+> more goals from close in. Suggested: **keep narrow**, leave wide out.
+
+**Your response (given in the session on 2026-12-29):** Yes, switch on the narrow version.
+
+> **AI note (2026-12-29):** Done: `NEARER_BLOCK_BEYOND_MM` = 300.0 in `sim_ai_defence.py`. The baselines, `AI_SEEDS.md`,
+> the rules ("Defender", "No pointless fetching") and `MODULES.md` are updated.
+
+### Q140 — Match statistics in the match view (your note, 2026-12-29)
+
+There is room at the sides, but only in a wide window. At 1920 x 1017 there are about 270 pixels each side
+of the board. At the default 1280 x 900 there are 36. So the draft does both, and the pitch never shrinks:
+
+- **Wide window:** a panel on each side with the team's name and its figures, updated as the match goes on.
+- **Any window:** the same figures in a table on the HALF TIME and FULL TIME panels.
+
+The figures: possession, shots, saves, passes, flicks, missed flicks, blocks and fouls. A **pass** is when the
+next flick is made by a different piece of the same team, because the ball rarely stops exactly at a teammate.
+
+The **player name** under the team name has nothing to show yet, because players have no names.
+
+- **A.** As drafted, with the player name left out until players have names (the sample teams, step 6 of
+  the traits plan).
+- **B.** As A, but with "Player 1" and "Player 2" for now.
+- **C.** Only the table at half time and full time.
+
+Suggested default: **A**. It would work in the replay viewer as well, and changes no match. The rules' "Match
+view" and `MODULES.md` would need a line each.
+
+**Your response (given in the session on 2026-12-29):** They look great.
+
+> **AI note (2026-12-29):** Built as drafted: `sim_stats.py` counts and `sim_stats_panel.py` draws. The panels appear
+> once there are at least 182 pixels clear each side of the board. The replay viewer has them too, with the
+> figures as they stood at each moment; it has no half-time break, so its table appears at full time only. A **shot** is a
+> flick planned as one, or any other that ends in a goal or a save. Player names are left out until players have
+> them. The rules gained a "Match statistics rendering standard".
+
+### Q141 — Should the statistics count defensive flicks? (your note, 2026-12-29)
+
+You noticed that the figures mostly move only for the team with the ball, and asked whether defensive flicks
+would inflate the numbers beyond anything meaningful. They would. The defender answers nearly every attacking
+flick, so adding them makes the two teams look almost the same. Two full matches:
+
+| | Attacking flicks (shown now) | Defensive flicks | Both added |
+|---|---|---|---|
+| Seed 0, 50 v 50 (6-4) | 229 v 268 | 204 v 179 | 433 v 447 |
+| Seed 2, Home's Defence at 100 (5-0) | 273 v 228 | 161 v 204 | 434 v 432 |
+
+**Saves** and **Blocks** already go up for the team without the ball.
+
+- **A.** Leave the statistics as they are.
+- **B.** Add one row, **Attacks stopped**: opposing attacks that ended in a save, a block, or with nobody able to
+  play the ball. In seed 2 that would be 19 for Home and 10 for Away, so it shows good defending.
+
+Suggested default: **B**. It gives the defending team something that moves, and it means something.
+
+**Your response (given in the session on 2026-12-29):** Yes, add the row.
+
+> **AI note (2026-12-29):** Built (B), between Blocks and Fouls. The side panels now need 218 pixels clear each side of
+> the board, not 182, so that the longer label fits. The rules and `MODULES.md` are updated.
 
 ## Player traits (later stage)
 

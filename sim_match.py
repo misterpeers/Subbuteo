@@ -80,6 +80,7 @@ from sim_physics import (
     goalkeeper_body,
     opposing_team,
 )
+from sim_stats import MatchStats
 from sim_turns import TurnController, TurnEvent
 from sim_traits import AVERAGE_TEAM, TeamRatings
 from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
@@ -722,6 +723,7 @@ class Match:
         self.home_attacks_right = self.toss.home_attacks_right
         self.phase: MatchPhase = "play"
         self.goals: list[MatchGoal] = []
+        self.stats = MatchStats()
         self.hand_overs = 0
         self._restart_team: str | None = None
         self._restart_remaining = 0.0
@@ -835,6 +837,29 @@ class Match:
                 short so it never runs past the end of the half. Once time
                 is up the clock stays at the end of the half while play
                 runs out (Q50).
+
+        Returns:
+            list[MatchEvent]: What happened, in order.
+
+        Side effects:
+            Brings ``stats`` up to date.
+        """
+        team, playing = self.attacking_team, self.phase == "play"
+        clock_before = self.match_clock_seconds
+        events = self._advance(elapsed_seconds, wall_seconds)
+        if playing:
+            self.stats.add_possession(team, self.match_clock_seconds - clock_before)
+        self.stats.observe(events)
+        return events
+
+    def _advance(
+        self, elapsed_seconds: float, wall_seconds: float | None
+    ) -> list[MatchEvent]:
+        """Do the work of ``update``, apart from the statistics.
+
+        Args:
+            elapsed_seconds: Simulated time to step the world.
+            wall_seconds: Real time that has passed, or ``None`` when headless.
 
         Returns:
             list[MatchEvent]: What happened, in order.

@@ -87,28 +87,28 @@ event.
 
 ## Match harness seeds 0 to 19
 
-**Code state:** 2026-12-24, the end of phase 5 of the new version, which replaced the
-original that day. Half the time, the attacker looks for flicks that set up a shot (Q129)
+**Code state:** 2026-12-29. Near goal, a defender no longer fetches a piece from far away for
+no purpose while a nearer one could block a pass (Q139); only seeds 1, 7 and 8 changed. Half the time, the attacker looks for flicks that set up a shot (Q129)
 and avoids flicks that seldom work (Q130), and the defender looks for the block that leaves
 the worst shot (Q131). The ball slows at 450 mm/s², the goalposts are round, pieces weigh
 2.1 g and the ball 1.5 g, and the goalkeeper reacts to shots in 0.25 seconds. The archived
 original plays different matches; its own list is in `archive/original/AI_SEEDS.md`.
 **Settings:** the harness defaults: 5-a-side, line defence, goalkeepers, coin
 toss on, flick accuracy on, 2-minute halves.
-**Totals:** 18 goals in 20 matches (no own goals), 13 saves, 11 dummy
-goalkeeper flicks and 3 illegal block-flicks.
+**Totals:** 18 goals in 20 matches (no own goals), 14 saves, 11 dummy
+goalkeeper flicks and 2 illegal block-flicks.
 
 | Seed | Score (Home-Away) | Kicks off | Goals | Saves | Also |
 |---|---|---|---|---|---|
 | 0 | 1-0 | Home | 01:42 Home |  | 3 stuck attacks |
-| 1 | 0-0 | Away |  |  |  |
+| 1 | 0-0 | Away |  | 01:54 Away keeper |  |
 | 2 | 0-0 | Home |  |  | 2 stuck attacks |
 | 3 | 1-0 | Away | 03:51 Home |  | 02:22 illegal block-flick by Home, undone; 4 attacks blocked |
 | 4 | 0-1 | Home | 02:43 Away | 01:08 Away keeper | Foul by Away 03:55 |
 | 5 | 3-2 | Home | 00:21 Home, 00:54 Away, 01:24 Home, 02:54 Home, 03:22 Away |  | Foul by Away 02:15 |
 | 6 | 1-0 | Away | 02:29 Home | 00:46 Away keeper | Away dummy flick 01:34; 4 stuck attacks |
-| 7 | 0-0 | Home |  |  | Away dummy flick 01:04; 5 attacks blocked |
-| 8 | 0-0 | Home |  |  | 03:41 illegal block-flick by Away, undone; 3 stuck attacks |
+| 7 | 0-0 | Home |  |  | Away dummy flick 01:04; 6 attacks blocked |
+| 8 | 0-0 | Home |  |  | 5 attacks blocked |
 | 9 | 1-0 | Home | 00:25 Home | 03:40 Away keeper | 2 stuck attacks |
 | 10 | 2-0 | Away | 01:00 Home, 01:53 Home |  | Away dummy flick 02:42; foul by Home 02:39; 4 attacks blocked |
 | 11 | 0-0 | Away |  | 01:17 Home keeper | 03:31 illegal block-flick by Home, undone; foul by Home 02:08; 3 missed flicks |
@@ -128,11 +128,12 @@ goalkeeper flicks and 3 illegal block-flicks.
 | Goals | 5 (3-2: 00:21, 00:54, 01:24, 02:54 and 03:22), 14 (2-2: 00:39, 02:25, 02:53 and 03:40), 10 (01:00 and 01:53) |
 | Saves | 16 (four, from 03:22 to 03:40) |
 | The goalkeeper playing the ball out | 18 (02:39, 02:42 and 03:26), 17 (02:45 and 03:47), 6 (01:34) |
-| Defenders blocking | 7 (five attacks), 3, 10 and 15 (four each) |
+| Defenders blocking | 7 (six attacks), 8 (five), 3, 10 and 15 (four each) |
 | Fouls | 5 (02:15), 10 (02:39), 11 (02:08) |
-| An illegal block-flick | 3 (02:22), 11 (03:31), 8 (03:41) |
-| A defender choosing the smarter block | 4 (01:35), 2 (03:51), 1 (01:43): after the usual block the attack would have scored about nine times in ten; after this one, never in the AI's tries |
-| A stuck team bringing a piece round to reach the ball | 12 (00:11, 01:17 and 02:49), 6 (00:21 and 03:32), 8 (01:12 and 03:11) |
+| An illegal block-flick | 3 (02:22), 11 (03:31) |
+| A nearer piece blocking a pass, instead of one being fetched from far away | 7 (03:11) |
+| A defender choosing the smarter block | 4 (01:35), 2 (03:51), 13 (00:42): after the usual block the attack would have scored about nine times in ten; after this one, never in the AI's tries |
+| A stuck team bringing a piece round to reach the ball | 12 (00:11, 01:17 and 02:49), 6 (00:21 and 03:32), 18 (01:36 and 03:23) |
 
 ## Keeping this file up to date
 

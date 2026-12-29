@@ -15,15 +15,14 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (2026-12-24, the end of phase 5 (Q133 A); unchanged by the move to the
-main folder and by the team ratings of 2026-12-27; scenario runs 100 seeds from 0, home team).
+**Commands and baselines** (2026-12-29, after Q139, which changed only the match harness row; scenario runs 100 seeds from 0, home team).
 Average players (rated 50) create chances, play the odds and read the danger half the time. The short names stand for
 `python sim_scenarios.py --count 100 --seed 0 --team home` with `--pieces 4`, `--blockers 2`,
 `--defenders N` and `--goalkeeper` as named:
 
 | Run | Expected |
 |---|---|
-| Test suite: `bash prototype/run_suite.sh .` | 565 tests passing, 23 files OK (about 40 s; one process per test file, four at a time) |
+| Test suite: `bash prototype/run_suite.sh .` | 579 tests passing, 24 files OK (about 40 s; one process per test file, four at a time) |
 | 3 pieces | 100%, 5.0 flicks per goal, 504 decisions (373 planned / 131 sampled) |
 | 4 pieces | 100%, 4.8, 476 (361 / 115) |
 | 3 pieces, 2 blockers | 100%, 5.7, 571 (441 / 130) |
@@ -34,22 +33,24 @@ Average players (rated 50) create chances, play the odds and read the danger hal
 | 3 pieces, goalkeeper | 100%, 5.4, 541 (407 / 134) |
 | 4 pieces, goalkeeper | 100%, 5.0, 498 (385 / 113) |
 | 4 v 4, goalkeeper | 61%, 9.8, 1225 (697 / 460 / 49, 19 no move), 10 `save`, 19 `stuck`, 1 `opponent_contact`, 2 `possession_transfer`, 7 `flick_limit`; 1125 responses: 711 / 267 / 0 / 147 |
-| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | **10 goals** (home 7, away 3); scores 1-0, 0-0, 0-0, 1-0, 0-1, 3-2, 1-0, 0-0, 0-0, 1-0; 78 attacks, 658 flicks; goal 10, save 3, blocked 20, missed 6, illegal contact 2, stuck 17, time up 20; 677 decisions (397 / 233 / 28 / 2 goalkeeper / 17 no move); 2 dummy flicks; 614 responses (367 / 171 / 2 / 74) |
+| `python sim_match_harness.py --count 10 --seed 0 --half-minutes 2` | **10 goals** (home 7, away 3); scores 1-0, 0-0, 0-0, 1-0, 0-1, 3-2, 1-0, 0-0, 0-0, 1-0; 84 attacks, 656 flicks; goal 10, save 4, blocked 26, missed 6, illegal contact 2, stuck 14, goal-line transfer 2, time up 20; 672 decisions (386 / 241 / 29 / 2 goalkeeper / 14 no move); 2 dummy flicks; 603 responses (358 / 181 / 1 / 63) |
 | Quick check: `python -c "import sim_match as m; mt = m.Match(use_coin_toss=False, half_seconds=60); m.play_match(mt); print(mt.home_score, mt.away_score)"` | 0-0 |
 | `python prototype/check_live_vs_plan.py .` | 20 of 20 flicks exact at each of three frame rates |
 
-- **Seeds 0 to 119, 2-minute halves (`s_final.jsonl`):** 102 goals (1 own; 6.4 per 30 minutes),
-  79 saves, 226 blocked, 119 missed, 76 fouls, 173 stuck, 40 goal-line transfers, 49 goalless
-  matches, 201 planned shots, 1,050 attacks.
-- **Goal speeds, seeds 0 to 39:** 31 goals, middle 847 mm/s, one under 400 (seed 10 at 01:53,
+- **Seeds 0 to 119, 2-minute halves (`short_all.jsonl`):** 102 goals (1 own; 6.4 per 30 minutes),
+  79 saves, 238 blocked, 119 missed, 77 fouls, 171 stuck, 44 goal-line transfers, 48 goalless
+  matches, 202 planned shots, 1,064 attacks.
+- **Goal speeds, seeds 0 to 39:** 31 goals, middle 828 mm/s (seeds 0 to 19) and 940 (20 to 39), one under 400 (seed 10 at 01:53,
   357 mm/s, struck at full strength).
-- **Full matches, seeds 0 to 31, this code (`g_v1.jsonl`):** 8.4 goals each (give or take 0.4),
-  from 4 to 15, over 8 in 17; a match: saves 6.5, stuck 10.1, blocked 11.6, missed 6.6, fouls
-  5.2, planned shots 16.5; goals with nobody back 4.0, one back 3.3, two or more 1.0.
-- Result files are in the 2026-12-24 scratchpad
-  (`C:\Users\peers\AppData\Local\Temp\claude\s\997918425905\scratchpad`, which may be
-  cleared); `cmp2.py BASE NEW` there compares two full-match files seed by seed. To rebuild
-  them, use the commands under "Measure" below.
+- **Full matches, seeds 0 to 31, this code (`narrow.jsonl`):** 8.3 goals each (give or take 0.4),
+  from 4 to 15, over 8 in 16; a match: saves 6.9, stuck 10.7, blocked 13.3, missed 6.4, fouls
+  5.0, planned shots 16.7; goals with nobody back 4.0, one back 3.4, two or more 0.9. Before Q139:
+  `g_v1.jsonl` in the 2026-12-24 scratchpad.
+- Result files are in the 2026-12-29 scratchpad
+  (`C:\Users\peers\AppData\Local\Temp\claude\s\704518575362\scratchpad`, which may be
+  cleared); `cmp3.py BASE NEW...` there compares full-match files seed by seed. `base/jobs.txt` and
+  `base/run.sh` run every baseline, four at a time, from a frozen copy of the code (about 10 minutes
+  with the 120 short matches). To rebuild them, use the commands under "Measure" below.
 - All fourteen baseline commands, four at a time, take about 5 minutes.
 - Seeded figures must match on any machine; compare timings only on the same machine. Run harness
   commands with `run_in_background`, never as detached `&` jobs.
@@ -66,13 +67,14 @@ the archive alone unless the user asks. No sub-agents (user, 2026-12-23).
 user's request. Running whole seasons in bulk is the **long-term** aim, not the next step.
 
 1. **Act on the user's viewing feedback first** (chat or `USER_NOTES.md`). Any change to average play
-   moves every baseline, so it comes before the traits.
+   moves every baseline, so it comes before the traits. **Feedback of 2026-12-29:** Defence and the
+   setup screen are approved. Q139 (pointless far-off blocks) and Q140 (match statistics) are built, and **the user has
+   watched both and is happy**. **Attack was started on 2026-12-29 at their word** (see that session's entry).
 2. **Steps 2 and 3 of the plan, so far (2026-12-27):** each team has its own ratings
    (`python demo_match.py --home 80 --away 40 --replay 2`, or named: `--home attack=80,defence=30`, the rest
    50), and **Defence is tuned** (Q138): 100 gets 74% of the points against an average team (+1.4 goals), 0 gets
-   22% (-2.2), and a 0 misses one block in ten. The user has not yet said how Defence looks. The ratings can
-   also be picked on the setup screen (a bar for each rating and one for all five), which the user asked for;
-   they have not yet said how that looks in a window either.
+   22% (-2.2), and a 0 misses one block in ten. The ratings can also be picked on the setup screen (a bar for
+   each rating and one for all five). **The user has watched both and is happy with them (2026-12-29).**
 3. **Next is Attack, when the user says so,** then Judgement, Goalkeeping and Accuracy, one at a time. The user
    agreed the five ratings and three styles (Q136 A) and the target (Q137 B: better by 10, 25 or 50 points in
    everything gives about 57, 70 or 85% of the points). Stop for their review after each, with seeds to watch.
@@ -92,9 +94,8 @@ user's request. Running whole seasons in bulk is the **long-term** aim, not the 
      older runs swing both ways), though `g_v1.jsonl` alone had 150-120.
 4. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
    measured with today's AI.
-5. The user has not yet said how the 2.1 g pieces, the goalposts (4 mm thick, a guess) or the
-   sliding goalkeeper look in a window (asked four times by 2026-12-24). Their real pieces weigh
-   2.0 g (ten weighed together), so 2.1 g was left as it is.
+5. The 2.1 g pieces, the goalposts and the sliding goalkeeper **look right to the user in a window**
+   (2026-12-29). Their real pieces weigh 2.0 g (ten weighed together), so 2.1 g was left as it is.
 6. Leave `REFERENCE_PIECE_MASS` and `REFERENCE_BALL_MASS` in `sim_ai_brain` alone when
    weights change: the AI's fixed strengths were chosen at those weights.
 7. Housekeeping waiting for a quiet moment, both in `IMPROVEMENT_PLAN.md`: shortening these notes,
@@ -137,7 +138,7 @@ At the start of the session:
 1. Start the test suite and the match harness in the background and say whether they match (Q80
    A). The archived original needs no checking.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: only Q70 (league, long term). Next free question number: Q139.
+3. Open questions: only Q70 (league, long term). Next free question number: Q142.
 
 If the user gives a different instruction, follow it.
 
@@ -3069,6 +3070,64 @@ answers in `AI_QUERIES.md` and nothing new in `USER_NOTES.md`.
   `prototype/run_suite.sh` and six test files; the rules, `MODULES.md`, `TRAITS_PLAN.md`, `AI_QUERIES.md` (Q138),
   `AI_SEEDS.md`, `USER_NOTES.md` (the checklist) and this file.
 
+Session on 2026-12-29 (LAPTOP, versions unchanged; no outside code, HEAD `5e57243`, so the 2026-12-27 work is
+committed): suite (565 tests, 23 files) and match harness (10 goals, every figure) matched the baselines. No
+new answers in `AI_QUERIES.md`. The user filled in "THINGS TO CHECK" in `USER_NOTES.md`: **every box ticked**, and
+the matches were "very entertaining". They like that section, so offer a new one with each batch of changes. Scratch scripts are in
+`C:\Users\peers\AppData\Local\Temp\claude\s\704518575362\scratchpad` (`trace.py` prints a rated match with, for each
+defending reply, what an average and a 100 defence would have done; `watch.py` lists the moments the Q139 fix changes).
+- **Live matches can be replayed headlessly:** `trace_live.py` (no coin toss) gave the user's seed 20472 goal for
+  goal, about 10 seconds apart on the clock. Seed 25565 matched only at first, so a setting must have differed.
+- **Seed 1, Away `defence=0`:** at 01:43 and 03:04 a 100 defence would have used the nearest piece, as the user
+  thought. But the far piece played is the usual move at any rating: `_shot_line_first` ranks closing in on the
+  shot line, however far off, above a pass-lane block. `farpiece.py`, six full average matches, 1,262 replies near
+  goal: 19 such moves still ended over 300 mm from the ball, 8 of them with a nearer block going. Asked **Q139** (below).
+  At 07:38 all four Away pieces were upfield from their own attack; the two misses then cost them the way back.
+- **Seed 0, 100 v 10, second goal:** 439 mm/s (typical 840), struck at full strength, but after a 401 mm run-up
+  (218 mm out). home-1 had used its touches, so nobody nearer could play it. The first was 487 mm/s after 418 mm.
+- **Seed 2, 100 v 10:** at 00:23 Away miss the ball; at 00:38 they miss their *block*. The checklist did not say
+  which, and the user could not follow it.
+- **Seed 5, 00:54 (average):** the ball came back off the goal line to away-4. The flick was not planned as a bank
+  pass; the wall rebound was simply part of the simulated result.
+- **Accuracy against judgement** (the user's seed 20472, 75/25 against 25/75): accuracy looked worth more. One
+  match, but keep it in mind for step 4, where ten points should be worth the same in every rating.
+- **For Attack:** look at splitting two defenders with a pass (the user's 06:50 note), and at using the
+  better-placed of two pieces near the ball (their 13:30 note). **For the Risk style:** longer flicks on a counter-attack;
+  today's 100 and 200 mm limits hold every team back (their 09:15 note).
+- **Match statistics** (the user's request): drafts `stats_wide.png` and `stats_break.png` in the scratchpad
+  (`mock.py`). Side panels need a wide window: 273 pixels each side at 1920 x 1017, 36 at 1280 x 900. Asked **Q140**.
+- **Dummy flicks out to the side** (the user's 02:45 note, seed 20472): measured with `dummy.py`, twelve full average
+  matches, 46 dummy flicks. None led to a goal against within 30 seconds. The ball was lost within 10 seconds after
+  10 of the 35 that stopped 60 to 195 mm off centre, and after none of the 9 central or 2 wide ones. No reason to
+  change it; recommended leaving it.
+- **Q139 built and kept: `sim_ai_defence.NEARER_BLOCK_BEYOND_MM` = 300.0** (`_nearer_than()`). Two versions were measured
+  over 32 full matches each, today / narrow (300) / wide (0.0, a nearer block always first): goals 8.4 / 8.3 / 8.7, saves
+  6.5 / 6.9 / 7.0, stuck 10.1 / 10.7 / 11.6, blocked 11.6 / 13.3 / 13.7, missed 6.6 / 6.4 / 7.9, goals from under 100 mm 1.3 /
+  1.2 / 1.8, longest stuck run 2 / 2 / 4. The user wanted only the "odd looking clearly pointless moves" changed. The
+  ten scenario runs, the quick check and live play against the plan are identical; in seeds 0 to 19 only 1, 7 and 8
+  changed. The Defence rating was measured before this (note in `TRAITS_PLAN.md`).
+- **Q140 built: match statistics.** New `sim_stats.py` (headless; `Match.stats`, updated at the end of `Match.update`, whose
+  work moved to `_advance`) and `sim_stats_panel.py` (drawing). Replay frames carry them (`ReplayFrame.stats`). The
+  break panels are taller, to hold the table. Drawing the panels' text cost 17 ms a frame on a busy machine, so
+  each panel is cached as a picture (about 1 ms). Drawn at 1920 x 1017, 1280 x 900 and 640 x 480, but not
+  yet seen in a window by the user. Player names are left out until players have them.
+- Tests 565 to 577: two in `test_sim_ai_defence.py`, ten in the new `test_sim_stats.py`. No test needed a new seed.
+  Pyflakes clean on every file changed.
+- **Documents updated at the user's request:** the rules ("No pointless fetching", "Match statistics rendering standard",
+  the implementation status), `MODULES.md`, `TRAITS_PLAN.md`, `AI_SEEDS.md` and `AI_QUERIES.md`. At the user's request the old
+  checklists in `USER_NOTES.md` were cleared and a new one added (the far-piece fix, the side panels, the table).
+  **Read its ticks and notes first next time.** Their old notes are summed up in this entry.
+- **After the user's second look:** a player name line under each team name on the side panels (`demo_match.PLAYER_NAMES`,
+  both "Player name" for now, as they asked). The statistics cost little: counting is about 0.3% of the time a headless match takes, and
+  drawing under 1 ms a frame. Two full matches (`defflicks.py`) showed that adding defensive flicks would make both
+  teams' totals nearly equal, so asked **Q141**, answered B: an **Attacks stopped** row (save, block or stuck). Its label needs
+  wider panels, so they now appear from 218 clear pixels a side. Tests 579. The rules and `MODULES.md` are updated.
+- **Attack started:** `attack=100` and `attack=0` against 50, seeds 0 to 31 both ways (`att100.jsonl`, `att0.jsonl` in the
+  scratchpad; code frozen in `attack/`).
+- **Nothing from this session is committed yet.**
+- **Files changed:** new `sim_stats.py`, `sim_stats_panel.py` and `test_sim_stats.py`; changed `sim_ai_defence.py`,
+  `sim_match.py`, `sim_replay.py`, `demo_match.py`, `test_sim_ai_defence.py` and the documents above.
+
 Decisions on 2026-12-03 (recorded by the user in `AI_QUERIES.md` and
 `USER_NOTES.md` before the session):
 
@@ -4764,18 +4823,18 @@ records answers. Do not keep a second list here. Read it at the start of every
 session, because the user may have answered questions since this file was
 written, and an answer there overrides any default or assumption in this file.
 
-Open as of 2026-12-27 (see the status table at the top of
+Open as of 2026-12-29 (see the status table at the top of
 `AI_QUERIES.md`):
 
 | ID | Topic | Needed for |
 |---|---|---|
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 
-All others (Q1 to Q69, Q71 to Q138, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q141, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q139 at the time of writing; trait ideas go in the traits log as T15
+number, Q142 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.
