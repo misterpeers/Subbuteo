@@ -39,7 +39,7 @@ class TeamRatingsTests(unittest.TestCase):
     def test_the_ends_of_the_scale(self) -> None:
         """0 and 100 give the figures agreed as a first guess."""
         worst, best = TeamRatings.level(0), TeamRatings.level(100)
-        for team, share, reaction, error in ((worst, 0.0, 0.35, 1.5), (best, 1.0, 0.15, 0.5)):
+        for team, share, reaction, error in ((worst, 0.0, 0.35, 1.15), (best, 1.0, 0.20, 0.85)):
             with self.subTest(rating=team.accuracy):
                 self.assertEqual(
                     (team.chance_spotting, team.odds_judging, team.danger_reading),
@@ -63,6 +63,18 @@ class TeamRatingsTests(unittest.TestCase):
             with self.subTest(rating=rating):
                 self.assertAlmostEqual(TeamRatings(defence=rating).block_missing, share)
 
+    def test_only_a_weak_judgement_rushes(self) -> None:
+        """Q143: 5% of its flicks at 0, falling evenly to none at 50 and above."""
+        for rating, share in ((0, 0.05), (25, 0.025), (50, 0.0), (100, 0.0)):
+            with self.subTest(rating=rating):
+                self.assertAlmostEqual(TeamRatings(judgement=rating).rushing, share)
+
+    def test_only_a_weak_goalkeeper_may_stop_short(self) -> None:
+        """T11: by up to half its slide at 0, falling evenly to none at 50 and above."""
+        for rating, share in ((0, 0.5), (25, 0.25), (50, 0.0), (100, 0.0)):
+            with self.subTest(rating=rating):
+                self.assertAlmostEqual(TeamRatings(goalkeeping=rating).goalkeeper_short, share)
+
     def test_higher_is_always_better(self) -> None:
         """Every ten points make each figure better."""
         teams = [TeamRatings.level(rating) for rating in range(0, 101, 10)]
@@ -71,6 +83,8 @@ class TeamRatingsTests(unittest.TestCase):
             self.assertGreater(better.odds_judging, worse.odds_judging)
             self.assertGreater(better.danger_reading, worse.danger_reading)
             self.assertLessEqual(better.block_missing, worse.block_missing)
+            self.assertLessEqual(better.rushing, worse.rushing)
+            self.assertLessEqual(better.goalkeeper_short, worse.goalkeeper_short)
             self.assertLess(better.goalkeeper_reaction_s, worse.goalkeeper_reaction_s)
             self.assertLess(
                 better.flick_variation().aim_limit_deg,
@@ -177,22 +191,28 @@ class EachTeamsOwnRatingsTests(unittest.TestCase):
         self.assertGreater(keeper_moves, 0)
 
     def test_real_flicks_have_the_flicking_teams_error(self) -> None:
-        """The same luck gives a careful team a third of a careless team's error."""
+        """The same luck gives a careful team a smaller error, by the ratings' own share."""
+        careful, careless = TeamRatings(accuracy=100), TeamRatings(accuracy=0)
         errors = {}
         for team in (HOME, AWAY):
             controller = TurnController(
                 build_match_world(),
                 flick_variation=FlickVariation(),
                 flick_rng=Random(3),
-                ratings={HOME: TeamRatings(accuracy=100), AWAY: TeamRatings(accuracy=0)},
+                ratings={HOME: careful, AWAY: careless},
             )
             *_, errors[team] = controller._vary(
                 team, Vector2(0.2, 0.5), Vector2(0.6, 0.5), 0.5
             )
         self.assertNotEqual(errors[HOME].aim_deg, 0.0)
-        self.assertAlmostEqual(3.0 * errors[HOME].aim_deg, errors[AWAY].aim_deg)
+        share = (
+            careless.flick_variation().aim_limit_deg
+            / careful.flick_variation().aim_limit_deg
+        )
+        self.assertGreater(share, 1.2)
+        self.assertAlmostEqual(share * errors[HOME].aim_deg, errors[AWAY].aim_deg)
         self.assertAlmostEqual(
-            3.0 * (errors[HOME].strength_factor - 1.0), errors[AWAY].strength_factor - 1.0
+            share * (errors[HOME].strength_factor - 1.0), errors[AWAY].strength_factor - 1.0
         )
 
     def test_exact_flicks_stay_exact(self) -> None:
@@ -229,6 +249,31 @@ class EachTeamsOwnRatingsTests(unittest.TestCase):
         self.assertLess(reached[0][0], reached[50][0])
         self.assertLess(reached[50][0], reached[100][0])
         self.assertEqual(goals, {0: 1, 50: 1, 100: 0})
+
+    def test_the_attack_expects_an_average_goalkeeper(self) -> None:
+        """It takes the same shot at any goalkeeper, and finds out how quick it is."""
+        flicks, goals = [], []
+        for rating in (0, 50, 100):
+            world = build_match_world()
+            TurnController(world, ratings={AWAY: TeamRatings(goalkeeping=rating)})
+            striker = next(p for p in world.pieces if p.body_id == "home-1")
+            world.pieces = [striker, goalkeeper_body(HOME), goalkeeper_body(AWAY)]
+            striker.position = Vector2(910.0 / 1200.0, 0.5)
+            world.ball.position = Vector2(940.0 / 1200.0, 0.5)
+            known = dict(world.goalkeeper_reactions)
+            decision = sim_turns._decide_attack(
+                world, HOME, {}, [], [], None, True, False, True, AVERAGE_TEAM
+            )
+            self.assertEqual(world.goalkeeper_reactions, known)
+            flicks.append(decision.plan)
+            sim_turns.flick_toward_target(
+                world, "home-1", decision.plan.piece_target, decision.plan.strength
+            )
+            world.run_until_settled()
+            goals.append(world.home_score)
+        self.assertEqual(flicks[0].action, "shot")
+        self.assertEqual(flicks, [flicks[0]] * 3)
+        self.assertEqual(goals, [1, 1, 0])
 
     def test_a_player_allows_for_its_own_accuracy(self) -> None:
         """Weighing a flick, a team tries its own error; the defence expects average."""

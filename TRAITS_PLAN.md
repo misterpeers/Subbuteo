@@ -4,7 +4,9 @@ Written on 2026-12-24. The aim is teams that differ in ways you can **see** whil
 **measure** in the results, in the spirit of FIFA ratings. Seasons come later and will build on this.
 
 **Status:** agreed on 2026-12-24 (Q136, Q137). Step 2 was built on 2026-12-27: each team has its own
-ratings. In step 3, Defence was tuned the same day (Q138), and you approved it on 2026-12-29. Attack is next.
+ratings. Step 3 is finished: Defence was tuned the same day (Q138), and you approved it on 2026-12-29. The
+other four were measured on 2026-12-29 and are waiting for your review, with matches to watch in `USER_NOTES.md`.
+Step 4, balancing all five together, is next.
 
 ## The idea
 
@@ -17,14 +19,16 @@ ratings. In step 3, Defence was tuned the same day (Q138), and you approved it o
 
 ### The ratings
 
-| Rating | What you would see | What it changes | At 0 / 50 / 100 (first guess) |
+| Rating | What you would see | What it changes | At 0 / 50 / 100 |
 |---|---|---|---|
-| **Accuracy** (T3, T4) | Cleaner passes and shots, fewer misses | The size of the error on every real flick | 1.5 times today's error / today's / half |
+| **Accuracy** (T3, T4) | Cleaner passes and shots, fewer misses | The size of the error on every real flick | 1.15 times today's error / today's / 0.85 times |
 | **Attack** (T1) | Sets up shots instead of forcing them | How often it looks for the flick that creates a chance | Never / half the time / always |
 | **Judgement** (T1, T7) | Fewer needless misses, fouls and lost balls | How often it weighs up a flick's odds first | Never / half the time / always |
+| | A weak one rushes now and then | How often it plays any flick that looks playable (Q143) | One in twenty / never / never |
 | **Defence** (T6) | Blocks the shot that matters | How often it looks for the most dangerous shot | Never / half the time / always |
 | | A weak one leaves gaps | How often it misses its block (Q138) | One in ten / never / never |
-| **Goalkeeping** (T11) | Quicker saves, better placed | Reaction time, then how well it gets back into place (your idea, not built yet) | 0.35 / 0.25 / 0.15 seconds |
+| **Goalkeeping** (T11) | More saves | How soon it reacts to a shot | 0.35 / 0.25 / 0.20 seconds |
+| | A weak one is caught out of place | How far short of its place it may stop between flicks (your idea) | Up to half its slide / never / never |
 
 ### The styles
 
@@ -55,18 +59,33 @@ These are for **both** teams changed together. The first three are over 120 shor
 | Goalkeeper reacts in 0.25 / 0.20 / 0.15 seconds | 96 / 84 / 67 | Strong |
 | Flick error 3 / 2 / 1.5 / 1 degrees (old engine, 20 matches) | 25 / 31 / 33 / 42 | Strong. Above 2 degrees play looked sloppy |
 
-**Against** an average team, over full matches:
+**Against** an average team, over full matches, with the figures now in use. The margins are in goals a match, give or
+take about 0.3:
 
-| Rating | Share of the points | Average margin | Matches |
-|---|---|---|---|
-| Defence 100 | 74% | +1.4 goals | 64 |
-| Defence 0 | 22% | -2.2 goals | 32 |
+| Rating | Points at 100 | Margin at 100 | Points at 0 | Margin at 0 |
+|---|---|---|---|---|
+| Defence | 74% | +1.4 | 22% | -2.2 |
+| Attack | 66% | +0.9 | 40% | -0.8 |
+| Judgement | 60% | +0.6 | 30% | -1.1 |
+| Goalkeeping | 59% | +0.6 | 31% | -0.95 |
+| Accuracy | 66% | +1.2 | 33% | -1.1 |
 
-These were played before 2026-12-29, when defenders stopped fetching far-off pieces for no purpose (Q139).
-That changes about one block a match at every rating, so Defence is not measured again until step 4.
+Each is 64 matches, except Defence at 0, which is 32.
 
-That is strong for a single rating. For the target in step 4, each one should be worth only about
-half a goal at 100, so expect them all to be toned down there. In four full matches each, 100 beat
+- **Attack:** a weak attack shoots nearly as often as a strong one (7.2 planned shots a match against 8.8), but takes poorer
+  chances (0.35 goals a shot against 0.56). Giving a strong attack finer aims was looked at and held back for step 4,
+  because Attack is already worth more than it should be.
+- **Defence** was measured before 2026-12-29, when defenders stopped fetching far-off pieces for no purpose (Q139). That
+  changes about one block a match at every rating, so it is not measured again until step 4.
+- **Judgement:** a 0 that only stopped weighing its flicks was hardly worse than average (-0.2), so it now rushes 1 flick in 20
+  as well.
+- **Goalkeeping:** the attack used to know how quick the goalkeeper was and held back its shots. You pointed out that this
+  looks wrong, so it now expects an average goalkeeper and finds out by shooting. A quick goalkeeper then
+  makes more saves (4.4 a match against 3.4). At 0.15 seconds a 100 took 87% of the points, so it was set to 0.20.
+- **Accuracy** was much too strong at first. At half and 1.5 times today's error it was worth +3.8 and -2.2 goals.
+
+Added up, that is about twice what the target in step 4 needs. Each rating should be worth only about
+half a goal at 100, so expect most of them to be toned down there. In four full matches each, 100 beat
 10 by 14-1, 9-0, 16-1 and 13-0, and 80 beat 40 by 10-3, 6-3, 6-4 and 8-1 (played before weak defences
 missed any blocks).
 
@@ -81,8 +100,8 @@ I stop for your review after every step, with seeds to watch.
    match setup screen, or use the command line, for example
    `python demo_match.py --home 80 --away 40 --replay 2`, or name the ratings:
    `--home attack=80,defence=30`.
-3. **Tune one rating at a time:** Defence (done, 2026-12-27; moved to the front after you saw attacks
-   clog against a team rated 10), then Attack, Judgement, Goalkeeping and Accuracy. For each, a
+3. **Tune one rating at a time** (done, 2026-12-29): Defence first, after you saw attacks clog against a team rated 10,
+   then Attack, Judgement, Goalkeeping and Accuracy. For each, a
    strong and a weak team play an average one, and I check three things:
    - Does the better team win more, by a sensible amount?
    - Can you see the difference?
@@ -90,7 +109,8 @@ I stop for your review after every step, with seeds to watch.
      ball that could never have been played again. That is fixed, for every team.)
 4. **Balance them together.** Ten points should be worth about the same in every rating and anywhere
    on the scale. (In a match you watched on 2026-12-29, 75 Accuracy and 25 Judgement clearly beat the
-   reverse, so check those two against each other.) Two strong teams, or two weak ones, should still give believable scores. A team
+   reverse. Accuracy has been cut a lot since, so check those two against each other.) If you agree to Q144, a loose
+   ball nobody fetches, fix it first, because it changes average play. Two strong teams, or two weak ones, should still give believable scores. A team
    that is better in every rating should take this share of the points, counting a draw as half (Q137):
 
    | Better by | Share of the points |
@@ -108,12 +128,13 @@ I stop for your review after every step, with seeds to watch.
 - **Full 30-minute matches,** because short ones understate scoring.
 - **Each pairing is played both ways round,** so any advantage to Home or Away cancels out. I looked
   for one in the matches recorded so far and found none.
-- **64 matches a test** (`prototype/pairing.py`), about 27 minutes on LAPTOP. That puts the average winning margin within about
-  0.3 goals. Each rating needs at least two tests, so allow about an hour of computer time for each.
+- **64 matches a test** (`prototype/pairing.py`), about 20 minutes on LAPTOP. That puts the average winning margin within about
+  0.3 goals. Each rating needs at least two tests, so allow about 40 minutes of computer time for each.
 - Average against average must stay exactly as it is today, or I report why.
 
 ## Smaller points, settled this way unless you object
 
 - A player knows its own accuracy when it weighs up a flick, so an inaccurate one does not plan as if
   it were precise.
-- A player knows how quick the opposing goalkeeper is, but expects average defending.
+- A player expects average defending and an average goalkeeper, whoever it is playing (the goalkeeper part changed on
+  2026-12-29, after your comment).

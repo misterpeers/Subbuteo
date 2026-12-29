@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 import sim_ai_chances
 import sim_ai_odds
-from sim_ai_odds import flick_odds, plan_odds_flick
+import sim_traits
+from sim_ai_odds import flick_odds, plan_odds_flick, plan_rushed_flick
 from sim_ai_verify import plan_verified_team_flick
 from sim_physics import AWAY, HOME
 from sim_traits import TeamRatings
@@ -15,6 +16,8 @@ from test_sim_ai_chances import _board
 
 # A player that always weighs the odds.
 CAREFUL = TeamRatings(judgement=100)
+# A player that never weighs the odds and, below, always rushes.
+HASTY = TeamRatings(judgement=0)
 
 # Boards from seeds 10 and 2, where the verifier's flick works less than a quarter of
 # the time with real error.
@@ -122,6 +125,72 @@ class PlayTheOddsTests(unittest.TestCase):
                     world, team, touches, [], [], None, True, False, True, CAREFUL
                 )
                 self.assertEqual(decision.plan, expected)
+
+
+class RushedFlickTests(unittest.TestCase):
+    """A player with a weak judgement sometimes flicks without checking (Q143)."""
+
+    def setUp(self) -> None:
+        """Make a judgement of 0 rush every time, so that one board is enough."""
+        always = patch.object(sim_traits, "FLICKS_RUSHED_AT_ZERO", 1.0)
+        always.start()
+        self.addCleanup(always.stop)
+
+    def _case(self, case):
+        """Return the arguments for a rushed flick on one of the boards above."""
+        team, ball, spots, keepers, touches = case
+        world = _board(ball, spots, keepers)
+        chosen = plan_verified_team_flick(world, team, touches)
+        return world, team, touches, None, [], chosen
+
+    def test_plays_another_playable_flick(self) -> None:
+        """It would keep the attack going with perfect aim, and the choice repeats."""
+        for case in RISKY:
+            with self.subTest(team=case[0]):
+                arguments = self._case(case)
+                rushed = plan_rushed_flick(*arguments, HASTY)
+                self.assertNotEqual(rushed.plan, arguments[-1].plan)
+                self.assertTrue(rushed.outcome.keeps_possession)
+                self.assertTrue(rushed.outcome.next_contact_available)
+                self.assertFalse(rushed.outcome.goal)
+                self.assertEqual(rushed, plan_rushed_flick(*arguments, HASTY))
+
+    def test_does_not_weigh_the_odds(self) -> None:
+        """It never tries a flick with real error, or looks at the defender's reply."""
+        arguments = self._case(RISKY[1])
+        with (
+            patch.object(sim_ai_odds, "flick_odds", side_effect=AssertionError),
+            patch.object(sim_ai_odds, "_ShotChecker", side_effect=AssertionError),
+        ):
+            self.assertIsNotNone(plan_rushed_flick(*arguments, HASTY))
+
+    def test_never_from_average_upwards(self) -> None:
+        """An average or better judgement never rushes."""
+        arguments = self._case(RISKY[1])
+        for rating in (50, 75, 100):
+            with self.subTest(rating=rating):
+                self.assertIsNone(
+                    plan_rushed_flick(*arguments, TeamRatings(judgement=rating))
+                )
+
+    def test_never_gives_up_a_goal(self) -> None:
+        """A flick that scores is always played."""
+        world = _board((1000.0, 400.0), {"home-1": (960.0, 400.0)}, (400.0, 350.5))
+        shot = plan_verified_team_flick(world, HOME, {})
+        self.assertTrue(shot.outcome.goal)
+        self.assertIsNone(plan_rushed_flick(world, HOME, {}, None, [], shot, HASTY))
+
+    def test_the_match_decision_uses_it(self) -> None:
+        """The turn controller plays the rushed flick, but only for the weak player."""
+        world, team, touches, _, _, chosen = self._case(RISKY[1])
+        rushed = plan_rushed_flick(world, team, touches, [], [], chosen, HASTY)
+        with patch.object(sim_ai_chances, "CREATE_CHANCES", False):
+            for ratings, rushes in ((HASTY, True), (TeamRatings(), False)):
+                with self.subTest(judgement=ratings.judgement):
+                    decision = _decide_attack(
+                        world, team, touches, [], [], None, True, False, True, ratings
+                    )
+                    self.assertEqual(decision.plan == rushed.plan, rushes)
 
 
 if __name__ == "__main__":

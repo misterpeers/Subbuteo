@@ -76,7 +76,7 @@ from sim_ai_defence import (
 from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_ai_chances import firmest_goal, plan_chance_flick
 from sim_ai_danger import plan_danger_block
-from sim_ai_odds import plan_odds_flick
+from sim_ai_odds import plan_odds_flick, plan_rushed_flick
 from sim_ai_play_out import (
     PlayOutPlan,
     plan_dummy_play_out,
@@ -279,7 +279,9 @@ def _decide_attack(
     """Plan an attacking flick on a settled board.
 
     Runs in step or on the background worker; it reads ``world`` and its
-    arguments and changes nothing the controller owns.
+    arguments and changes nothing the controller owns. The attack expects an average
+    goalkeeper, however quick the real one is: a player finds out by shooting. So a quick
+    goalkeeper makes saves, instead of the attack holding back its shots.
 
     Args:
         world: The settled board (a copy when planning in the background).
@@ -307,6 +309,8 @@ def _decide_attack(
         _AttackDecision: The flick, its source, and the stuck move if planned.
     """
     source = "planned"
+    world = world.clone()
+    world.goalkeeper_reactions = {}
     if verify_flicks:
         verified = plan_verified_team_flick(
             world,
@@ -318,10 +322,12 @@ def _decide_attack(
         )
         if verified is not None and kick_off_piece_id is None:
             # Phase 5: near goal, a flick that sets up a better next shot; otherwise
-            # one that is more likely to work with real flick error.
+            # one that is more likely to work with real flick error, or, from a player
+            # with a weak judgement, now and then any flick that looks playable (Q143).
             situation = (world, team, touch_counts, obstacles, ball_stops, verified)
             verified = (
                 plan_chance_flick(*situation, ratings)
+                or plan_rushed_flick(*situation, ratings)
                 or plan_odds_flick(*situation, ratings)
                 or verified
             )
@@ -414,6 +420,31 @@ def _misses_block(world: PhysicsWorld, team: str, ratings: TeamRatings) -> bool:
     ball = world.ball.position
     draw = Random(f"miss-block:{team}:{ball.x!r}:{ball.y!r}").random()
     return draw < ratings.block_missing
+
+
+def _goalkeeper_falls_short(
+    world: PhysicsWorld, team: str, move: GoalkeeperMove, ratings: TeamRatings
+) -> GoalkeeperMove:
+    """Return the slide a goalkeeper really makes into place between flicks (T11).
+
+    A weak one stops part-way. How far is drawn from the board, as in ``_misses_block``,
+    so a match still repeats exactly.
+
+    Args:
+        world: The settled board.
+        team: The goalkeeper's team.
+        move: The slide that would take it to the right place.
+        ratings: Its team's ratings; from average upwards it always gets there.
+
+    Returns:
+        GoalkeeperMove: ``move`` itself, or a shorter slide the same way.
+    """
+    if ratings.goalkeeper_short <= 0.0:
+        return move
+    ball = world.ball.position
+    draw = Random(f"keeper-short:{team}:{ball.x!r}:{ball.y!r}").random()
+    distance = move.distance_mm * (1.0 - draw * ratings.goalkeeper_short)
+    return replace(move, end=move.position_after(distance), distance_mm=distance)
 
 
 def _decide_block(
@@ -1165,6 +1196,8 @@ class TurnController:
     def _start_keeper_move(self, events: list[TurnEvent]) -> None:
         """Plan the defending goalkeeper's slide and start it (Q57, Q58).
 
+        A weak goalkeeper may stop short of its place (T11).
+
         Args:
             events: The update's event list, extended in place.
         """
@@ -1172,6 +1205,9 @@ class TurnController:
         move = plan_goalkeeper_move(self.world, defending_team)
         if move is None:
             return
+        move = _goalkeeper_falls_short(
+            self.world, defending_team, move, self.ratings[defending_team]
+        )
         self._keeper_slide = (move, 0.0)
         events.append(
             TurnEvent(

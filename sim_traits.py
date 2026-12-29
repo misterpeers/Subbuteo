@@ -6,15 +6,17 @@ figure the simulator uses, so the whole scale is set in one place:
 
 | Rating | What it sets | 0 / 50 / 100 |
 |---|---|---|
-| Accuracy | The size of the error on every real flick | 1.5 / 1 / 0.5 times average |
+| Accuracy | The size of the error on every real flick | 1.15 / 1 / 0.85 times average |
 | Attack | How often it looks for a flick that sets up a shot (``sim_ai_chances``) | 0 / 0.5 / 1 |
 | Judgement | How often it weighs a flick's odds (``sim_ai_odds``) | 0 / 0.5 / 1 |
+| Judgement | How often it rushes its flick (``sim_ai_odds``, Q143) | 0.05 / 0 / 0 |
 | Defence | How often it looks for the most dangerous shot (``sim_ai_danger``) | 0 / 0.5 / 1 |
 | Defence | How often it misses its block altogether (``sim_turns``, Q138) | 0.1 / 0 / 0 |
-| Goalkeeping | The goalkeeper's reaction time (``sim_physics``) | 0.35 / 0.25 / 0.15 s |
+| Goalkeeping | The goalkeeper's reaction time (``sim_physics``) | 0.35 / 0.25 / 0.20 s |
+| Goalkeeping | How far short of its place it may stop (``sim_turns``) | 0.5 / 0 / 0 |
 
 A rating of 50 is today's average player (G2, Q129) and gives today's figures exactly.
-The figures at 0 and 100 are first guesses, to be tuned one rating at a time.
+The figures at 0 and 100 are being tuned one rating at a time, then balanced together.
 
 Ratings are not yet the whole of a team: styles (risk, passing, formation) come later.
 Everything here is headless and changes nothing by itself.
@@ -29,15 +31,30 @@ from sim_variation import EQUAL_PLAYER_VARIATION, FlickVariation
 AVERAGE_RATING = 50.0
 MAX_RATING = 100.0
 # How much of the average flick error a rating 50 points better takes away, or one 50
-# points worse adds.
-ACCURACY_ERROR_RANGE = 0.5
+# points worse adds. Every flick depends on it, so a little goes a long way. Over 64 full
+# matches each against an average team, 0.15 gave a team rated 100 +1.2 goals and one rated 0
+# -1.1; 0.5 gave +3.8 and -2.2.
+ACCURACY_ERROR_RANGE = 0.15
 # How often a defence rated 0 makes no block at all (Q138). It falls evenly to never at 50:
 # otherwise even the weakest defence would make the usual block after every flick. Over 32
 # to 64 full matches against an average team, 0.1, 0.2 and 0.5 gave a defence rated 0 an
 # average margin of -2.2, -2.3 and -4.9 goals; one rated 100 had +1.4.
 BLOCKS_MISSED_AT_ZERO = 0.1
-# How much sooner (seconds) a goalkeeper 50 points better reacts, or later if worse.
-GOALKEEPER_REACTION_RANGE_S = 0.10
+# How often a judgement rated 0 rushes: it plays any flick that looks playable instead of
+# the best one (Q143). It falls evenly to never at 50. Over 32 to 64 full matches against an
+# average team, 0, 0.05, 0.07 and 0.2 gave a judgement rated 0 an average margin of -0.2,
+# -1.1, -0.9 and -1.4 goals (each give or take 0.3); one rated 100 had +0.6.
+FLICKS_RUSHED_AT_ZERO = 0.05
+# How much sooner (seconds) a goalkeeper rated 100 reacts, and how much later one rated 0
+# does. Over 64 full matches each against an average team, 0.05 and 0.10 sooner gave +0.6 and
+# +2.3 goals. A late reaction alone cost nothing (+0.4), because the attack takes only shots
+# that would beat an average goalkeeper.
+GOALKEEPER_SOONER_AT_BEST_S = 0.05
+GOALKEEPER_LATER_AT_ZERO_S = 0.10
+# The most of its slide into place between flicks that a goalkeeper rated 0 leaves out, as
+# a share (T11). It falls evenly to none at 50. With 0.5 it lost by 0.9 goals on average, and
+# with 1.0 by 1.7.
+GOALKEEPER_SHORT_AT_ZERO = 0.5
 
 
 def _above_average(rating: float) -> float:
@@ -52,10 +69,12 @@ class TeamRatings:
     Attributes:
         accuracy: How close its real flicks are to the planned ones.
         attack: How often it looks for the flick that creates a chance.
-        judgement: How often it weighs up a flick's odds first.
+        judgement: How often it weighs up a flick's odds first and, below average, how
+            often it rushes.
         defence: How often it looks for the most dangerous shot to block and, below
             average, how often it misses its block.
-        goalkeeping: How soon its goalkeeper reacts to a shot.
+        goalkeeping: How soon its goalkeeper reacts to a shot and, below average, how
+            far short of its place it may stop between flicks.
     """
 
     accuracy: float = AVERAGE_RATING
@@ -107,6 +126,11 @@ class TeamRatings:
         return self.judgement / MAX_RATING
 
     @property
+    def rushing(self) -> float:
+        """Return how often it rushes its flick: 0.0 from average upwards (Q143)."""
+        return FLICKS_RUSHED_AT_ZERO * max(0.0, -_above_average(self.judgement))
+
+    @property
     def danger_reading(self) -> float:
         """Return how often it looks for the most dangerous shot, from 0.0 to 1.0."""
         return self.defence / MAX_RATING
@@ -119,8 +143,14 @@ class TeamRatings:
     @property
     def goalkeeper_reaction_s(self) -> float:
         """Return how long its goalkeeper takes to react to a shot, in seconds."""
-        sooner = GOALKEEPER_REACTION_RANGE_S * _above_average(self.goalkeeping)
-        return sim_physics.GOALKEEPER_REACTION_S - sooner
+        better = _above_average(self.goalkeeping)
+        sooner = GOALKEEPER_SOONER_AT_BEST_S if better > 0.0 else GOALKEEPER_LATER_AT_ZERO_S
+        return sim_physics.GOALKEEPER_REACTION_S - sooner * better
+
+    @property
+    def goalkeeper_short(self) -> float:
+        """Return the most of its slide into place that its goalkeeper leaves out (T11)."""
+        return GOALKEEPER_SHORT_AT_ZERO * max(0.0, -_above_average(self.goalkeeping))
 
     def flick_variation(
         self, average: FlickVariation = EQUAL_PLAYER_VARIATION

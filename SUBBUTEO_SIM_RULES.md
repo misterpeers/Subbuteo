@@ -794,14 +794,18 @@ The figures are provisional, to tune in testing.
   in and wide. The posts are taken 49 mm either side of the goal center,
   the span the ball's center can pass through. A ball no deeper than the
   goalkeeper is matched across, as far as the posts allow. Otherwise it returns to the middle of its
-  goal. This is to be reviewed in testing.
+  goal. This is to be reviewed in testing. A goalkeeper with a rating below 50
+  sometimes stops short of its place (see [Team ratings](#team-ratings)).
 - **During a shot:** it slides along its rod toward where the ball will pass,
   starting **0.25 seconds** after the ball is struck, at the same 300 mm/s. It
   never passes a post, and stops short of a piece in its way. If the ball is
   deflected, it reacts to the new course after another 0.25 seconds. That is
   an average goalkeeper; a team's Goalkeeping rating makes its own quicker or
-  slower (see [Team ratings](#team-ratings)). The AI players allow for this
-  when they plan.
+  slower (see [Team ratings](#team-ratings)).
+- **What the attack expects:** the attacker plans its shots against an average
+  goalkeeper, however quick the real one is. It takes the same shots at any
+  goalkeeper and finds out how quick it is by shooting, so a quick goalkeeper
+  makes more saves instead of scaring off the shots.
 - **When the ball changes hands:** the goalkeeper of the team that lost the
   ball slides into place before the new attackers' first flick. It fits in the
   normal pause, so it takes no match time.
@@ -953,23 +957,26 @@ average players unless it says otherwise.
 
 | Rating | What it sets | At 0 | At 50 | At 100 |
 |---|---|---|---|---|
-| **Accuracy** | The size of the error on every real flick (see [Flick accuracy](#flick-accuracy)) | 1.5 times average | Average | Half of average |
+| **Accuracy** | The size of the error on every real flick (see [Flick accuracy](#flick-accuracy)) | 1.15 times average | Average | 0.85 times average |
 | **Attack** | How often the player looks for a chance to create | Never | Half the time | Always |
 | **Judgement** | How often it plays the odds | Never | Half the time | Always |
+| | How often it rushes a flick | One in twenty | Never | Never |
 | **Defence** | How often it reads the danger | Never | Half the time | Always |
 | | How often it misses its block altogether | One in ten | Never | Never |
-| **Goalkeeping** | How soon its goalkeeper reacts to a shot | 0.35 seconds | 0.25 seconds | 0.15 seconds |
+| **Goalkeeping** | How soon its goalkeeper reacts to a shot | 0.35 seconds | 0.25 seconds | 0.20 seconds |
+| | How far short of its place its goalkeeper may stop between flicks | Up to half its slide | Never short | Never short |
 
-- In between, each figure changes in even steps. Defence has been tuned (Q138). The
-  other figures at 0 and 100 are first guesses, to be tuned one rating at a time.
+- In between, each figure changes in even steps. All five have been measured one at a
+  time (see [Implementation status](#implementation-status)) and are still to be balanced together.
+- **A rushed flick** is any other flick that would keep the ball if struck perfectly, picked
+  without comparing it with the rest. A flick that scores is never given up for one (Q143).
 - **Overall rating:** the average of the five.
 - **What a player knows:** it allows for its own accuracy when it weighs up a flick,
-  and it knows how quickly the opposing goalkeeper reacts. Otherwise it expects an
-  average opponent.
+  and otherwise expects an average opponent, goalkeeper included.
 - **How much they should matter:** a team better by 10, 25 or 50 points in every
   rating should take about 57%, 70% or 85% of the points, counting a draw as half
-  (Q137). The ratings look stronger than that so far, and will be balanced together
-  once each has been tuned.
+  (Q137). Added up, the ratings are about twice as strong as that so far. Balancing them
+  together is the next step.
 
 ### Clear lanes and bank passes
 
@@ -1031,7 +1038,8 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   will happen, jumps straight there, applies it, and looks for the next one.
   Two things follow. The ball always leaves along the true line of contact.
   And the frame rate cannot change the result, so with no flick error every
-  live flick ends exactly where the AI simulated it. A whole flick takes
+  live flick ends exactly where the AI simulated it (unless it meets a goalkeeper
+  that is quicker or slower than average, which the attack does not expect). A whole flick takes
   about 0.3 ms to simulate, about 24 times faster than the earlier engine,
   and agreed with a very fine run of it (0.07 mm at the median, over 557
   recorded flicks).
@@ -1039,7 +1047,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   touch first in a true tie (see "Engine state cycle"). The board can be
   saved and put back, which is how an illegal block-flick is undone. The
   goalkeeper's reaction to a shot is part of the physics, so live play and
-  the AI's simulations share it. A team's dummy goalkeeper can be put on the
+  the AI's simulations share it; the attack's simulations use an average reaction. A team's dummy goalkeeper can be put on the
   board as a circular figure that may stand only behind its own goal line,
   in its net or beside it within the goal-area width, then taken off again.
   The rod goalkeeper can also slide into the ball at a set speed (a knock);
@@ -1238,10 +1246,27 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   the ratings in the match view and the match harness: one number for everything
   (`--home 80`), or named ratings with the rest at 50
   (`--away attack=80,defence=30`).
-- **The Defence rating, measured (Q138):** over full matches against an average
-  team, a defence rated 100 took 74% of the points (+1.4 goals a match, 64
-  matches) and one rated 0 took 22% (-2.2 goals, 32 matches). Missing half its
-  blocks, a 0 took only 5%, so the share was cut to one in ten.
+- **The ratings, measured one at a time (2026-12-27 and 2026-12-29):** each against an average
+  team over 64 full matches (32 for Defence at 0), changing nothing else. The margins are in
+  goals a match, give or take about 0.3:
+
+  | Rating | Points at 100 | Margin at 100 | Points at 0 | Margin at 0 |
+  |---|---|---|---|---|
+  | Accuracy | 66% | +1.2 | 33% | -1.1 |
+  | Attack | 66% | +0.9 | 40% | -0.8 |
+  | Judgement | 60% | +0.6 | 30% | -1.1 |
+  | Defence | 74% | +1.4 | 22% | -2.2 |
+  | Goalkeeping | 59% | +0.6 | 31% | -0.95 |
+
+  - **Defence (Q138):** missing half its blocks, a 0 took only 5% of the points, so the share was cut
+    to one in ten.
+  - **Judgement (Q143):** without rushing, a 0 was hardly worse than average (-0.2).
+  - **Accuracy:** at half and 1.5 times the average error, 100 gave +3.8 and 0 gave -2.2, so the range
+    was narrowed.
+  - **Goalkeeping:** the attack used to know how quick the goalkeeper was and held back its shots, so
+    a 100 faced 6.2 planned shots a match and made no more saves than an average one. Now it makes 4.4 saves
+    against 3.4. A slow reaction alone cost nothing, because the attack only takes shots that would
+    beat an average goalkeeper; stopping short of its place is what makes a 0 weak.
 - **Getting back (built, switched off):** a defender whose pieces have all
   been passed brings one back in front of its goal (`GETTING_BACK`). It
   works, but the attack then scores round it, so goals did not fall (Q132).
@@ -1498,9 +1523,8 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   figure inside the center circle is not moved back yet (see
   [Kick-off and restarts](#kick-off-and-restarts)), so a match in the
   4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 or 3-0-1 cannot start.
-- **The rest of the player traits:** The five ratings are built, but only Defence
-  is tuned, they are not balanced together yet, and Goalkeeping does not cover how
-  well a goalkeeper gets back into place. Three styles are decided (Q136) and not built: Risk, Passing and
+- **The rest of the player traits:** The five ratings are built and measured one at a
+  time, but not balanced together yet. Three styles are decided (Q136) and not built: Risk, Passing and
   Formation, which change how a team plays rather than how good it is. The plan
   is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Where this document says a setting is
   kept for a later trait, these are the traits meant.
@@ -1510,6 +1534,9 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   before a final touch or a flick that leaves a single route to the
   ball (see "Defender lookahead"), and when it looks for a chance near goal;
   otherwise it does not predict where defenders will move.
+- **A loose ball nobody fetches (Q144):** when the ball runs loose far from every piece,
+  both stuck teams first block routes that nobody is near enough to use, so it can be half a
+  minute before one goes to fetch it. It is rare: at least 2 of 768 full matches.
 - **A support flick:** letting an attacker move a piece without playing the
   ball was considered and left out for now (Q115).
 - **Tuning for realistic play:** Full matches average 8.3 goals, just above

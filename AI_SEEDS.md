@@ -88,7 +88,8 @@ event.
 ## Match harness seeds 0 to 19
 
 **Code state:** 2026-12-29. Near goal, a defender no longer fetches a piece from far away for
-no purpose while a nearer one could block a pass (Q139); only seeds 1, 7 and 8 changed. Half the time, the attacker looks for flicks that set up a shot (Q129)
+no purpose while a nearer one could block a pass (Q139); only seeds 1, 7 and 8 changed. The team ratings finished later that day change nothing here, because both teams
+are average. Half the time, the attacker looks for flicks that set up a shot (Q129)
 and avoids flicks that seldom work (Q130), and the defender looks for the block that leaves
 the worst shot (Q131). The ball slows at 450 mm/s², the goalposts are round, pieces weigh
 2.1 g and the ball 1.5 g, and the goalkeeper reacts to shots in 0.25 seconds. The archived

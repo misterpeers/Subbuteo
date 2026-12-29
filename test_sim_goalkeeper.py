@@ -12,6 +12,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import sim_physics
+import sim_traits
 import sim_turns
 from demo_match import event_message
 from sim_ai_brain import FlickPlan, opposing_goalkeeper_obstacles
@@ -53,6 +54,7 @@ from sim_physics import (
     PIECE_RESTITUTION,
 )
 from sim_scenarios import build_world, random_setup, run_batch
+from sim_traits import TeamRatings
 from sim_turns import TurnController, TurnEvent
 
 STEP = 1.0 / 60.0
@@ -515,7 +517,7 @@ class GoalkeeperControllerTests(unittest.TestCase):
         self.assertEqual((world.home_score, world.away_score), (0, 0))
 
     def _first_flick_after_a_turnover(
-        self, resets: bool
+        self, resets: bool, ratings: dict[str, TeamRatings] | None = None
     ) -> tuple[TurnController, list[TurnEvent], int]:
         """Lose the ball in front of Home's goal and play to Away's first flick.
 
@@ -524,6 +526,7 @@ class GoalkeeperControllerTests(unittest.TestCase):
 
         Args:
             resets: Whether the goalkeeper resets when the ball changes hands.
+            ratings: Each team's ratings; average if left out.
 
         Returns:
             tuple[TurnController, list[TurnEvent], int]: The controller, the
@@ -539,7 +542,11 @@ class GoalkeeperControllerTests(unittest.TestCase):
             _ball(_mm(165.0, 372.0)),
         )
         controller = TurnController(
-            world, HOME, flick_delay_seconds=2.0, hand_over_on_loss=True
+            world,
+            HOME,
+            flick_delay_seconds=2.0,
+            hand_over_on_loss=True,
+            ratings=ratings,
         )
         events: list[TurnEvent] = []
         with patch.object(sim_turns, "GOALKEEPER_RESETS_ON_TURNOVER", resets):
@@ -574,6 +581,40 @@ class GoalkeeperControllerTests(unittest.TestCase):
             goalkeeper_of(still.world, HOME).position.y * PITCH_WIDTH_MM, 449.5
         )
         self.assertEqual(updates, same_updates)
+
+    def test_only_a_weak_goalkeeper_stops_short_of_its_place(self) -> None:
+        """It goes part of the way, by its share at most, and repeats exactly (T11)."""
+        world = PhysicsWorld([goalkeeper_body(HOME)], _ball(_mm(220.0, 300.0)))
+        full = plan_goalkeeper_move(world, HOME)
+        assert full is not None
+        with patch.object(sim_traits, "GOALKEEPER_SHORT_AT_ZERO", 0.8):
+            for rating in (50, 100):
+                rated = TeamRatings(goalkeeping=rating)
+                self.assertIs(
+                    sim_turns._goalkeeper_falls_short(world, HOME, full, rated), full
+                )
+            weak = TeamRatings(goalkeeping=0)
+            short = sim_turns._goalkeeper_falls_short(world, HOME, full, weak)
+            again = sim_turns._goalkeeper_falls_short(world, HOME, full, weak)
+        self.assertEqual(short, again)
+        self.assertEqual(short.start, full.start)
+        self.assertLess(short.distance_mm, full.distance_mm)
+        self.assertGreaterEqual(short.distance_mm, 0.2 * full.distance_mm)
+        self.assertAlmostEqual(
+            abs(short.end.y - short.start.y) * PITCH_WIDTH_MM, short.distance_mm
+        )
+
+    def test_a_weak_goalkeeper_stops_short_in_play(self) -> None:
+        """The turn controller slides it only as far as it gets."""
+        with patch.object(sim_traits, "GOALKEEPER_SHORT_AT_ZERO", 0.8):
+            controller, events, _ = self._first_flick_after_a_turnover(
+                True, {HOME: TeamRatings(goalkeeping=0)}
+            )
+        move = events[1].goalkeeper
+        assert move is not None
+        place = goalkeeper_target_y(_mm(165.0, 372.0), HOME)
+        self.assertGreater(abs(move.end.y - place) * PITCH_WIDTH_MM, 1.0)
+        self.assertEqual(goalkeeper_of(controller.world, HOME).position, move.end)
 
 
 class GoalkeeperPlannerTests(unittest.TestCase):

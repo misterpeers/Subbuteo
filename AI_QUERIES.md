@@ -165,9 +165,12 @@ you. The last column says what is waiting on each one.
 | Q139 | Near goal, a defender sometimes fetches a piece from far away (your note on seed 1) | Answered: A, the narrow version; built 2026-12-29 | Nothing |
 | Q140 | Match statistics: side panels and a table at the breaks (your note) | Answered: A, as drafted; built 2026-12-29 | Nothing |
 | Q141 | Should the statistics count defensive flicks? (your note) | Answered: B, an Attacks stopped row; built 2026-12-29 | Nothing |
+| Q142 | Attack measured: keep it as it is? | Answered: A, kept 2026-12-29 | Nothing |
+| Q143 | Judgement measured: should a weak one play worse? | Answered: A, a weak one sometimes rushes; built 2026-12-29 | Nothing |
+| Q144 | A loose ball nobody goes to fetch | Open | Nothing urgent |
 | T1 to T14, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
 
-Open: only Q70, for later league work. Nothing waits on it now.
+Open: Q144 (2026-12-29), and Q70, for later league work.
 
 ## Questions
 
@@ -6652,6 +6655,102 @@ Suggested default: **B**. It gives the defending team something that moves, and 
 
 > **AI note (2026-12-29):** Built (B), between Blocks and Fouls. The side panels now need 218 pixels clear each side of
 > the board, not 182, so that the longer label fits. The rules and `MODULES.md` are updated.
+
+### Q142 — Attack measured: keep it as it is? (2026-12-29)
+
+Against an average team, 64 full matches each (seeds 0 to 31, home and away):
+
+| Attack rating | Share of points | Average margin | Its goals a match | Its planned shots | Goals per planned shot |
+|---|---|---|---|---|---|
+| 100 | 66% | +0.86 (give or take 0.28) | 4.9 | 8.8 | 0.56 |
+| 0 | 40% | -0.84 (give or take 0.24) | 2.5 | 7.2 | 0.35 |
+
+- **It is balanced:** 100 is as good as 0 is bad, which was the aim. Defence is not (+1.4 and -2.2).
+- **You can see it:** a weak attack shoots nearly as often, but takes poorer chances.
+- **It looks right:** a typical goal crosses at about 830 mm/s. The slowest traced were tap-ins from about 30 mm out.
+  One run of ten stuck attacks was a loose ball far from everyone, which took 27 seconds to reach.
+
+**Your two notes,** measured on part of four half matches between teams rated 100 for Attack:
+
+- **Passing between two defenders:** near goal the AI tries five aims and four strengths for each piece. Finer aims
+  found a clearly better next shot in 27 of 199 positions, but only 5 of those went between two defenders.
+  So it is not blind to gaps; it aims a little coarsely everywhere.
+- **Using the better-placed piece:** a further piece was used in 87 of 452 decisions while a nearer one had a clear
+  way. Usually that made little difference, but in 19 (4%) the nearer piece had a clearly better flick. With Judgement at 100
+  that fell to 10 of 464 (2%), because Judgement compares flicks by how often they work. The numbers are small, but
+  it suggests this belongs to Judgement, which is tuned next.
+
+Options:
+
+- **A.** Keep Attack as it is, and go on to Judgement.
+- **B.** Also give a better Attack finer aims, rising from average at 50. A 100 would find more chances and more gaps,
+  but it is already worth more than the half a goal that step 4 allows, so it would then need toning down. Its
+  decisions near goal would take longer.
+
+Suggested default: **A**, keeping finer aims in hand for step 4 in case Attack needs a different shape.
+
+**Your response (given in the session on 2026-12-29):** Yes, keep Attack as it is and start measuring Judgement.
+
+> **AI note (2026-12-29):** Recorded: A. No code change. `TRAITS_PLAN.md` has the results.
+
+### Q143 — Judgement measured: should a weak one play worse? (2026-12-29)
+
+Against an average team, 64 full matches each (seeds 0 to 31, home and away). Mistakes are per match, with the average
+team's own figure in the same matches in brackets:
+
+| Judgement rating | Share of points | Average margin | Goals | Attacks blocked | Fouls | Missed flicks |
+|---|---|---|---|---|---|---|
+| 100 | 60% | +0.58 (give or take 0.30) | 4.1 (3.5) | 5.3 (6.5) | 2.0 (2.5) | 3.1 (3.4) |
+| 0 | 48% | -0.17 (give or take 0.32) | 3.8 (4.0) | 7.9 (6.5) | 3.2 (2.4) | 3.9 (4.3) |
+
+- **The top is right.** 100 is worth about half a goal, the size step 4 wants.
+- **The bottom is too gentle.** A Judgement of 0 loses the ball more, through blocks and fouls, but its results are
+  hardly different from average. It only stops weighing up its flicks. The first choice it is left with is still
+  a good one, already tried in simulation.
+- **It looks right.** A typical goal crosses at about 845 mm/s, and 4 of 975 crossed under 200. The longest stuck run, 7, was a
+  crowd that freed itself.
+
+Options:
+
+- **A. A weak Judgement sometimes rushes.** Now and then it plays another flick that looks playable, without checking how
+  risky it is. Never at 50 or above, rising to some share at 0. I would measure a few shares and keep the one that makes 0
+  about as bad as 100 is good. It is the same idea as a weak Defence missing blocks (Q138), and average matches
+  would not change.
+- **B. Leave it.** A weak Judgement would then be a rating that hardly matters.
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-29):** Yes, build the rushing for a weak Judgement and measure it. I
+haven't reviewed anything yet, I will do it in bulk later today once everything is built.
+
+> **AI note (2026-12-29):** Built (A). A Judgement of 0 rushes 1 flick in 20, falling evenly to none at 50. Average margins against
+> an average team, each give or take about 0.3:
+>
+> | How often a 0 rushes | Never | 1 in 20 (kept) | 1 in 14 | 1 in 5 |
+> |---|---|---|---|---|
+> | Average margin | -0.2 | -1.1 | -0.9 | -1.4 |
+> | Full matches | 64 | 64 | 64 | 32 |
+>
+> The luck is too large to tell the middle two apart. Taken together, a 0 is about 0.8 to 1 goal worse than average, a little
+> more than the 0.6 that a 100 gains. Step 4 can even that out.
+
+### Q144 — A loose ball nobody goes to fetch (2026-12-29)
+
+Found while measuring the ratings, but it is not caused by them. When the ball runs loose, far from every piece, both teams
+are stuck. A stuck team first tries to block the other team's way to the ball, even when nobody is near enough to play it.
+So the pieces shuffle about at the far end, and it can be half a minute before one goes to fetch the ball.
+
+It is rare: 5 of 768 full matches had more than three stuck attacks in a row, and at least two of those were a loose ball
+(10 and 12 in a row). To watch the longest: 15 MIN, Home's ACCURACY at 100, seed 14, from 21:04 to 21:41.
+
+- **A. Fetch it.** A stuck team blocks a route only if an opponent is near enough to use it (600 mm, a full flick).
+  Otherwise it sends its nearest piece towards the ball. This changes average play a little, so the baselines and seed list
+  would change too. Best done just before step 4, which measures everything again anyway.
+- **B. Leave it.**
+
+Suggested default: **A**.
+
+**Your response: TBD**
 
 ## Player traits (later stage)
 

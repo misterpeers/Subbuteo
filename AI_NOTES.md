@@ -15,14 +15,14 @@ THERE". The start and end of session procedures are written once, in
 kept). This section holds only the task and the baselines, and is rewritten
 when the user says "EXECUTE ORDER 66".
 
-**Commands and baselines** (2026-12-29, after Q139, which changed only the match harness row; scenario runs 100 seeds from 0, home team).
+**Commands and baselines** (2026-12-29; checked again after the ratings were finished the same day; scenario runs 100 seeds from 0, home team).
 Average players (rated 50) create chances, play the odds and read the danger half the time. The short names stand for
 `python sim_scenarios.py --count 100 --seed 0 --team home` with `--pieces 4`, `--blockers 2`,
 `--defenders N` and `--goalkeeper` as named:
 
 | Run | Expected |
 |---|---|
-| Test suite: `bash prototype/run_suite.sh .` | 579 tests passing, 24 files OK (about 40 s; one process per test file, four at a time) |
+| Test suite: `bash prototype/run_suite.sh .` | 589 tests passing, 24 files OK (about 40 s; one process per test file, four at a time) |
 | 3 pieces | 100%, 5.0 flicks per goal, 504 decisions (373 planned / 131 sampled) |
 | 4 pieces | 100%, 4.8, 476 (361 / 115) |
 | 3 pieces, 2 blockers | 100%, 5.7, 571 (441 / 130) |
@@ -46,11 +46,11 @@ Average players (rated 50) create chances, play the odds and read the danger hal
   from 4 to 15, over 8 in 16; a match: saves 6.9, stuck 10.7, blocked 13.3, missed 6.4, fouls
   5.0, planned shots 16.7; goals with nobody back 4.0, one back 3.4, two or more 0.9. Before Q139:
   `g_v1.jsonl` in the 2026-12-24 scratchpad.
-- Result files are in the 2026-12-29 scratchpad
+- Result files, and every rating's (`f_*.jsonl`, `att*.jsonl`, `jud100.jsonl`), are in the 2026-12-29 scratchpad
   (`C:\Users\peers\AppData\Local\Temp\claude\s\704518575362\scratchpad`, which may be
   cleared); `cmp3.py BASE NEW...` there compares full-match files seed by seed. `base/jobs.txt` and
-  `base/run.sh` run every baseline, four at a time, from a frozen copy of the code (about 10 minutes
-  with the 120 short matches). To rebuild them, use the commands under "Measure" below.
+  `base/run.sh` run every baseline, four at a time, from a frozen copy of the code (about 15 minutes
+  with the 120 short matches); `chk/` holds the last run. To rebuild them, use the commands under "Measure" below.
 - All fourteen baseline commands, four at a time, take about 5 minutes.
 - Seeded figures must match on any machine; compare timings only on the same machine. Run harness
   commands with `run_in_background`, never as detached `&` jobs.
@@ -64,34 +64,47 @@ folder, and the original to `archive/original/`. In older entries below, `offsho
 the archive alone unless the user asks. No sub-agents (user, 2026-12-23).
 
 **Task: fine-tune the traits** (Q135 C, 2026-12-24). The plan is `TRAITS_PLAN.md`, written at the
-user's request. Running whole seasons in bulk is the **long-term** aim, not the next step.
+user's request. Running whole seasons in bulk is the **long-term** aim, not the next step. Steps 1 to 3 of the plan are done. Any
+ratings can be tried with the bars on the setup screen, or `python demo_match.py --home 80 --away attack=30 --replay 2`.
 
-1. **Act on the user's viewing feedback first** (chat or `USER_NOTES.md`). Any change to average play
-   moves every baseline, so it comes before the traits. **Feedback of 2026-12-29:** Defence and the
-   setup screen are approved. Q139 (pointless far-off blocks) and Q140 (match statistics) are built, and **the user has
-   watched both and is happy**. **Attack was started on 2026-12-29 at their word** (see that session's entry).
-2. **Steps 2 and 3 of the plan, so far (2026-12-27):** each team has its own ratings
-   (`python demo_match.py --home 80 --away 40 --replay 2`, or named: `--home attack=80,defence=30`, the rest
-   50), and **Defence is tuned** (Q138): 100 gets 74% of the points against an average team (+1.4 goals), 0 gets
-   22% (-2.2), and a 0 misses one block in ten. The ratings can also be picked on the setup screen (a bar for
-   each rating and one for all five). **The user has watched both and is happy with them (2026-12-29).**
-3. **Next is Attack, when the user says so,** then Judgement, Goalkeeping and Accuracy, one at a time. The user
-   agreed the five ratings and three styles (Q136 A) and the target (Q137 B: better by 10, 25 or 50 points in
-   everything gives about 57, 70 or 85% of the points). Stop for their review after each, with seeds to watch.
-   - Measure over full matches, in the background: `python prototype/pairing.py play OUT attack=100 50 0 32 2`
-     and the same with `attack=0`, side by side (about 55 minutes for both), then `show`. Judge strength only over
-     full matches: the user's 1-0 over 4 minutes was 14-1 over 30.
-   - Then check how it looks. `pairing.py show` now also gives the goal speeds and the longest run of stuck attacks
-     with nobody playing the ball (more than a few is a jam). Check too that average teams still play the same
-     matches (the match harness baseline above).
-   - Each rating should end up worth only about half a goal at 100 for Q137, so all will need toning down in
-     step 4. For now, aim for 0 to be about as bad as 100 is good.
-   - Every figure behind a rating is in `sim_traits.py`; the figures at 0 and 100 are first guesses.
-   - Goalkeeping covers only the reaction time so far. How well a goalkeeper gets back into place (the
-     user's idea, T11) is still to be built, in its turn.
+1. **Start with the user's review.** On the evening of 2026-12-29 they planned to go through the checklist in `USER_NOTES.md`
+   ("THINGS TO CHECK": eleven rated matches, for Attack, Judgement, Goalkeeping, Accuracy and the loose ball) with
+   `REPORT_2026-12-29.md` beside it. Read the ticks and notes first, answer each note, and act on them before anything else.
+   They approved Defence, the setup screen, the far-piece fix (Q139) and the statistics (Q140, Q141) earlier that day. Ask in
+   particular whether **Accuracy** shows enough: its range was cut from 0.5 to 0.15.
+2. **Then Q144, if they agree:** a loose ball nobody fetches. Suggested fix: in `sim_ai_defence.plan_stuck_attacker_move`, block only
+   routes that an opponent within flick range (600 mm) could use, so that `plan_approach_move` gets its turn. It changes average play, so
+   measure it (see "Measure" below), then refresh every baseline here and `AI_SEEDS.md`. Case to test: `accuracy=100` at home, seed 14,
+   15-minute halves, from 21:04. Tell the user that the times in their checklist will move.
+3. **Then step 4 of the plan: balance the five ratings together.** Present a short plan and wait for approval. All five are built and
+   measured one at a time. Goals a match against an average team, 64 full matches each:
+
+   | Rating | 100 | 0 | What it sets, at 0 / 50 / 100 |
+   |---|---|---|---|
+   | Defence | +1.4 | -2.2 (32) | Reads the danger never / half / always; misses 1 block in 10 at 0 |
+   | Attack | +0.9 | -0.8 | Looks for a chance never / half / always |
+   | Judgement | +0.6 | -1.1 | Plays the odds never / half / always; rushes 1 flick in 20 at 0 |
+   | Goalkeeping | +0.6 | -0.95 | Reacts in 0.35 / 0.25 / 0.20 s; stops up to half its slide short at 0 |
+   | Accuracy | +1.2 | -1.1 | 1.15 / 1 / 0.85 times the average flick error |
+
+   - **Target (Q137 B):** a team better by 10, 25 or 50 points in everything takes about 57, 70 or 85% of the points. 85% needs a margin
+     of about 2.3 to 2.5 goals, so about half a goal for each rating at 100. The table adds up to +4.7 and -6.2, about twice too much.
+   - **Suggested order:** (a) play 100, 75 and 0 in everything against 50 first, because whether the ratings simply add up has not been
+     checked; (b) bring each rating to about half a goal at both ends; (c) play the whole teams again; (d) play two strong and
+     two weak teams against each other, to see that scores stay believable; (e) compare 75 Accuracy with 75 Judgement, which the user saw
+     go heavily to Accuracy before it was cut.
+   - **Hold in hand:** finer aims for a strong Attack (Q142). Defence was measured before Q139.
+   - **Commands:** `python prototype/pairing.py play OUT attack=100 50 0 32 2` and the same with `attack=0`, side by side in the
+     background (about 35 minutes for both), then `show`. The last argument after the half length changes a setting, for example
+     `15 sim_traits.ACCURACY_ERROR_RANGE=0.1`. Measure from a frozen copy of the code, so that editing is safe meanwhile. Judge strength only
+     over full matches.
+   - Then check how it looks. `show` also gives the goal speeds and the longest run of stuck attacks (more than a few is a jam or a
+     loose ball). Average teams must still play the same matches as the baselines above.
+   - Every figure behind a rating is in `sim_traits.py`, with what was measured beside it.
    - Luck between equal teams: the winning margin has a spread of 2.35 goals a full match, so 32
      matches give it within 0.4 and 64 within 0.3. No home advantage found (120 short matches 51-51;
      older runs swing both ways), though `g_v1.jsonl` alone had 150-120.
+   - After that, the styles (step 5: Risk, Passing, Formation), then about six sample teams (step 6).
 4. **Perhaps the 270 ball again** (`demo_match.py --ball 270`), promised after phase 5 (Q119). Not
    measured with today's AI.
 5. The 2.1 g pieces, the goalposts and the sliding goalkeeper **look right to the user in a window**
@@ -138,7 +151,7 @@ At the start of the session:
 1. Start the test suite and the match harness in the background and say whether they match (Q80
    A). The archived original needs no checking.
 2. Read `USER_NOTES.md` and act on new findings first.
-3. Open questions: only Q70 (league, long term). Next free question number: Q142.
+3. Open questions: Q144 (a loose ball nobody fetches) and Q70 (league, long term). Next free question number: Q145.
 
 If the user gives a different instruction, follow it.
 
@@ -172,9 +185,8 @@ If the user gives a different instruction, follow it.
 - Terminology: **player** is the AI decision-maker; **player piece** is a
   flicked figure.
 - Barlow fonts in `assets/fonts/` for UI text.
-- Tests: `python -m unittest discover -p "test_*.py"` (370 passing after the
-  2026-12-09 goalkeeper play-out and Q76; about 30 s on LAPTOP; most of it is the match and
-  variation tests).
+- Tests: `bash prototype/run_suite.sh .` (four parallel parts), or `python -m unittest discover -p "test_*.py"`.
+  The current count is under "Next task".
 - Line endings: the working copies use CRLF (git normalises on commit).
   Python `Path.write_text` on Windows writes CRLF; edit through bytes
   (`read_bytes` / `write_bytes`) and keep each file's existing endings,
@@ -3123,8 +3135,58 @@ defending reply, what an average and a 100 defence would have done; `watch.py` l
   teams' totals nearly equal, so asked **Q141**, answered B: an **Attacks stopped** row (save, block or stuck). Its label needs
   wider panels, so they now appear from 218 clear pixels a side. Tests 579. The rules and `MODULES.md` are updated.
 - **Attack started:** `attack=100` and `attack=0` against 50, seeds 0 to 31 both ways (`att100.jsonl`, `att0.jsonl` in the
-  scratchpad; code frozen in `attack/`).
-- **Nothing from this session is committed yet.**
+  scratchpad; code frozen in `attack/`). **100: 66% of the points, +0.86 (0.28), 4.9 goals a match. 0: 40%, -0.84 (0.24), 2.5
+  goals.** Even at both ends, unlike Defence. Planned shots 8.8 against 7.2, goals per planned shot 0.56 against 0.35. Total goals a match
+  9.0 and 5.9. Goals under 200 mm/s: 17 of 945; the two traced (seed 0 at 29:40, seed 2 at 03:18, rated team away) were tap-ins
+  from about 30 mm. Longest stuck run 10 (seed 19, rated team at home, 29:13): a loose ball at 23, 551, over 500 mm from every piece.
+- **The user's two attacking notes** (`notes2.py`, `nearer.py`; first halves of seeds 0 to 3, Attack 100 both sides): finer
+  aims (13 instead of 5) found a clearly better next shot in 27 of 199 near-goal decisions, 5 of them through a gap
+  between two defenders; the average next-shot chance within 480 mm rose from 5 to 9.5%. A further piece was used while a nearer
+  one had a clear way in 87 of 452 decisions; the nearer was clearly better in 19, and in 10 of 464 with Judgement 100. Asked **Q142**
+  and the user chose A: keep Attack, go on to Judgement, hold finer aims for step 4. `TRAITS_PLAN.md` is updated.
+- **Judgement started:** `judgement=100` and `judgement=0` against 50, seeds 0 to 31 both ways (`jud100.jsonl`, `jud0.jsonl`; code
+  frozen in `judge/`). **100: 60% of the points, +0.58 (0.30). 0: 48%, -0.17 (0.32), so the weak end is too gentle.** Attacks blocked 5.3 and
+  7.9 a match (average opponent 6.5 in both), fouls 2.0 and 3.2 (2.5, 2.4), missed flicks 3.1 and 3.9 (3.4, 4.3). Longest stuck run
+  7 (seed 31, rated team away, 08:44): a crowd that freed itself. Asked **Q143** (suggested: below 50 it sometimes rushes, playing a flick
+  without weighing it; share to be measured).
+- **Checklist:** the user ticked every box about the far-piece fix, the side panels and the table, so those sections were removed from
+  `USER_NOTES.md` at their request (they are in commit `607757c`). The Attack section stays (seed 29, and seed 13 twice).
+  The checklist now covers Attack, Judgement (seeds 10, 6 and 10 again), Goalkeeping (26, 14), Accuracy (3, 18) and the loose ball (14).
+- The user committed the day's code up to then (`607757c`). What follows is not committed.
+- **Q143 answered A (session):** build the rushing and measure it. The user has reviewed nothing yet and **will review everything
+  in bulk later on 2026-12-29, once it is all built**, so go on through Goalkeeping and Accuracy without stopping, and give them one checklist.
+- **Rushing built and kept (the approved kind):** `sim_ai_odds.plan_rushed_flick`, `TeamRatings.rushing`, `sim_traits.FLICKS_RUSHED_AT_ZERO` =
+  0.05. A rushing player plays a random flick that would keep the ball with perfect aim. `judgement=0` against 50, by share: 0 -0.17
+  (0.32, 64 matches), **0.05 -1.14 (0.31, 64, final code, `f_jud0.jsonl`),** 0.07 -0.92 (0.30, 64), 0.2 -1.44 (0.38, 32), against +0.58 at 100. Another kind,
+  any legal flick forward, gave -1.66 at 0.1 and was dropped. The slow goals (16 and 143 mm/s) were not rushed flicks.
+- **The attack expects an average goalkeeper (user, 2026-12-29):** they pointed out that an attack that holds off shooting looks wrong, and
+  that it should try and be saved. `_decide_attack` now plans on a copy with `goalkeeper_reactions` cleared. Before this, `goalkeeping=100`
+  gave +1.25 (0.31), with 3.1 saves a match, no more than the average goalkeeper, and only 6.2 planned shots against it (`gk100.jsonl`).
+  Average matches are identical; 588 tests pass. Measured again, code frozen in `gk/`, 64 matches each: **100 (0.15 s) +2.25 (0.21), 87% of
+  the points, 6.6 saves against 3.7, facing 9.2 shots; 0 (0.35 s) +0.39 (0.26), so a slow reaction alone costs nothing** (`gkb100.jsonl`,
+  `gkb0.jsonl`): the attack takes only shots that beat an average goalkeeper. 32 matches each: 100 at
+  0.20 s +0.44 (0.54), 4.9 saves against 3.2 (`gkr20.jsonl`); 0 stopping short by up to its whole slide -1.66 (0.42), 1.8 saves against 3.3
+  (`gks10.jsonl`).
+- **Goalkeeping set:** 0.20 s at 100 (`GOALKEEPER_SOONER_AT_BEST_S` = 0.05), 0.35 s at 0 (`GOALKEEPER_LATER_AT_ZERO_S` = 0.10), and at 0 it stops short of
+  its place by up to half its slide (`GOALKEEPER_SHORT_AT_ZERO` = 0.5, about -0.7 by a line; `sim_turns._goalkeeper_falls_short`,
+  `TeamRatings.goalkeeper_short`; the user's idea, T11). **Measured, 64 matches each: 100 +0.58 (0.36), 4.4 saves against 3.4; 0 -0.95 (0.32),
+  2.8 saves against 3.6** (`f_gk100_all.jsonl`, `f_gk0.jsonl`).
+- **Accuracy was far too strong:** at 0.5 and 1.5 times the average error, 100 gave +3.81 (0.40), 88% of the points, 1.6 missed flicks against
+  3.5, and 0 gave -2.22 (0.30), 7.8 missed flicks against 4.4 (`acc100.jsonl`, `acc0.jsonl`). `ACCURACY_ERROR_RANGE` is now 0.15 (0.85 and 1.15
+  times). **Measured from the final code, frozen in `fin2/`: 100 +1.16 (0.27), 0 -1.06 (0.35)** (`f_acc100.jsonl`, `f_acc0.jsonl`).
+- **A loose ball nobody fetches (Q144, open):** `f_acc100.jsonl`, seed 14 with Home's Accuracy at 100, 21:04 to 21:41: 12 stuck attacks. The ball
+  lay at 34, 723 with every piece over 600 mm away; `plan_stuck_attacker_move` blocked far-off routes before `plan_approach_move` was tried. 5 of
+  768 measured full matches had a run over 3. Suggested: block only routes an opponent within flick range could use. Changes average play.
+- **Finished with** 589 tests, all fourteen baselines, goal speeds and 120 short matches identical to the morning's (after Q139), and pyflakes
+  clean. **Documents updated at the user's request:** the rules, `MODULES.md` and `TRAITS_PLAN.md`. New `REPORT_2026-12-29.md`: a summary of the
+  day, asked for by the user to review that evening. It is a one-off, so do not keep it up to date. Nothing since `607757c` is committed.
+- **Files changed since `607757c`:** `sim_ai_odds.py`, `sim_traits.py`, `sim_turns.py`, their tests and `test_sim_goalkeeper.py`; the rules,
+  `MODULES.md`, `TRAITS_PLAN.md`, `AI_QUERIES.md`, `AI_SEEDS.md` (one line: average matches are unchanged), `USER_NOTES.md` (the
+  checklist) and this file; new `REPORT_2026-12-29.md`.
+- **Session ended with "EXECUTE ORDER 66"** (the user's request). The suite was run again at the end (589), on the same code that every
+  baseline was run on. All documents are up to date; `CLAUDE.md`, `.github/copilot-instructions.md` and `IMPROVEMENT_PLAN.md` are unchanged.
+  **Nothing since `607757c` was committed when the session ended,** so the next session should check that it has been. The user had not
+  started the evening review: no ticks or notes yet.
 - **Files changed:** new `sim_stats.py`, `sim_stats_panel.py` and `test_sim_stats.py`; changed `sim_ai_defence.py`,
   `sim_match.py`, `sim_replay.py`, `demo_match.py`, `test_sim_ai_defence.py` and the documents above.
 
@@ -4828,18 +4890,24 @@ Open as of 2026-12-29 (see the status table at the top of
 
 | ID | Topic | Needed for |
 |---|---|---|
+| Q144 | A loose ball nobody goes to fetch (asked 2026-12-29) | Best before step 4 of the traits |
 | Q70 | League season: matches per event (asked 2026-12-08) | Later league work |
 
-All others (Q1 to Q69, Q71 to Q141, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
+All others (Q1 to Q69, Q71 to Q143, and the traits log through Q136; Q111 parked, Q91 deferred to team development; Q20 closed with no rule) are answered and recorded
 in "User decisions already made" above or in earlier sessions.
 
 If a question comes up that is not in `AI_QUERIES.md`, add it there (next free
-number, Q142 at the time of writing; trait ideas go in the traits log as T15
+number, Q145 at the time of writing; trait ideas go in the traits log as T15
 onward; suggested default; `**Your response: TBD**`
 line; and a row in its status table), and also ask in the session if it blocks
 the current task. Never change a response the user has written.
 
 ## Known issues and notes
+
+- (2026-12-29) **A loose ball nobody fetches** (Q144, open): both stuck teams block far-off routes before one goes for the ball.
+  At least 2 of 768 full matches. Details in the 2026-12-29 session entry.
+- (2026-12-29) **Very slow goals:** about 1 goal in 90 (46 of 4,011 over the rated matches) crosses the line under 200 mm/s. Those traced
+  were shots that got past the goalkeeper after a touch, or tap-ins from about 35 mm. None came from a rushed flick.
 
 - (2026-12-16) **Goal-line deadlock beside the own keeper** (seed 52
   with the one-two lookahead on, from 03:01): the ball rests about

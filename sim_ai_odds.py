@@ -14,6 +14,9 @@ goals never trickle in (Q97). Choosing among firm shots by their odds was tried 
 
 ``PLAY_THE_ODDS`` switches it on. A team's judgement rating sets how often it weighs the
 odds at all, and its accuracy sets the flick error it allows for (``sim_traits``).
+
+A player with a weak judgement also rushes now and then (``plan_rushed_flick``, Q143): it
+plays any flick that looks playable, without comparing it with the others.
 """
 
 from collections.abc import Sequence
@@ -87,6 +90,55 @@ def _value(works: float, outcome: FlickOutcome) -> float:
     return works * (1.0 + ODDS_PROGRESS_VALUE * progress)
 
 
+def _playable(
+    world: PhysicsWorld,
+    plan: FlickPlan,
+    source: str,
+    touch_counts: dict[str, int],
+    visited_ball_positions: Sequence[Vector2],
+) -> tuple[tuple, FlickOutcome] | None:
+    """Return a flick's rank and perfect outcome if it keeps the attack going.
+
+    With perfect aim it keeps the ball with a next contact, and is not a step back, a
+    repeat or a dead end. One that would score is left out too: it is not a planned
+    shot, so nothing says how firmly it is struck.
+
+    Args:
+        world: The board; it is not modified.
+        plan: The flick, with ``flicking_piece_id`` set.
+        source: ``"planned"`` or ``"sampled"``.
+        touch_counts: Consecutive touches already used by each piece.
+        visited_ball_positions: Where the ball stopped earlier in this attack.
+
+    Returns:
+        tuple[tuple, FlickOutcome] | None: The verifier's rank for it and what it does;
+            or ``None`` if it does not keep the attack going.
+    """
+    outcome, _ = _run_flick(
+        world,
+        plan.flicking_piece_id or "",
+        plan.piece_target,
+        plan.strength,
+        touch_counts,
+    )
+    if (
+        outcome.goal
+        or not outcome.keeps_possession
+        or not outcome.next_contact_available
+        or outcome.needs_shot_check
+    ):
+        return None
+    if source == "planned":
+        key = _rank_key(plan, outcome, visited_ball_positions)
+        level = _planned_level(key[0])
+    else:
+        key = _sampled_rank_key(plan, outcome, visited_ball_positions)
+        if key is None:
+            return None
+        level = _sampled_level(key, outcome)
+    return (key, outcome) if level <= LEVEL_ADVANCE else None
+
+
 def _alternatives(
     world: PhysicsWorld,
     team: str,
@@ -97,10 +149,7 @@ def _alternatives(
 ) -> list[tuple[FlickPlan, FlickOutcome, str]]:
     """List other flicks that keep the attack going, best ranked first.
 
-    They pass the verifier's own checks with perfect aim: they keep the ball with a
-    next contact, are not a step back, a repeat or a dead end, and are not cut off
-    by the defender's reply. One that would score is left out too: it is not a
-    planned shot, so nothing says how firmly it is struck.
+    They are playable (``_playable``) and are not cut off by the defender's reply.
 
     Args:
         world: The board; it is not modified.
@@ -120,29 +169,9 @@ def _alternatives(
     ):
         if plan == chosen.plan:
             continue
-        outcome, _ = _run_flick(
-            world,
-            plan.flicking_piece_id or "",
-            plan.piece_target,
-            plan.strength,
-            touch_counts,
-        )
-        if (
-            outcome.goal
-            or not outcome.keeps_possession
-            or not outcome.next_contact_available
-            or outcome.needs_shot_check
-        ):
-            continue
-        if source == "planned":
-            key = _rank_key(plan, outcome, visited_ball_positions)
-            level = _planned_level(key[0])
-        else:
-            key = _sampled_rank_key(plan, outcome, visited_ball_positions)
-            if key is None:
-                continue
-            level = _sampled_level(key, outcome)
-        if level <= LEVEL_ADVANCE:
+        playable = _playable(world, plan, source, touch_counts, visited_ball_positions)
+        if playable is not None:
+            key, outcome = playable
             ranked.append((source != "planned", key, order, plan, outcome, source))
     ranked.sort(key=lambda entry: entry[:3])
     checker = _ShotChecker(world, team, touch_counts, obstacles)
@@ -211,3 +240,57 @@ def plan_odds_flick(
                 planned=chosen.planned,
             )
     return better
+
+
+def plan_rushed_flick(
+    world: PhysicsWorld,
+    team: str,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle] | None,
+    visited_ball_positions: Sequence[Vector2],
+    chosen: VerifiedFlick,
+    ratings: TeamRatings = AVERAGE_TEAM,
+) -> VerifiedFlick | None:
+    """Return the flick a player with a weak judgement plays when it rushes (Q143).
+
+    It is drawn from the flicks that keep the attack going with perfect aim, planned and
+    exploratory alike. Nothing compares them: not how often each works with real error,
+    how much ground it gains, or what the defender could do next. A flick that scores
+    is never given up. Such flicks usually keep the ball, but take the attack nowhere in
+    particular.
+
+    Args:
+        world: The settled board; it is not modified.
+        team: The attacking team.
+        touch_counts: Consecutive touches already used by each piece.
+        obstacles: Areas the planner should avoid.
+        visited_ball_positions: Where the ball stopped earlier in this attack.
+        chosen: The verifier's flick.
+        ratings: The attacking team's ratings; from average upwards it never rushes.
+
+    Returns:
+        VerifiedFlick | None: The rushed flick; or ``None`` to keep the chosen one: the
+            player takes its time, the flick scores, or nothing else is playable.
+    """
+    if chosen.outcome.goal or ratings.rushing <= 0.0:
+        return None
+    ball = world.ball.position
+    # Seeded from the board, as above, so matches still repeat exactly.
+    rng = Random(f"rush:{team}:{ball.x!r}:{ball.y!r}")
+    if rng.random() >= ratings.rushing:
+        return None
+    options = _candidates(world, team, touch_counts, obstacles, chosen.planned)
+    rng.shuffle(options)
+    for plan, source in options:
+        if plan == chosen.plan:
+            continue
+        playable = _playable(world, plan, source, touch_counts, visited_ball_positions)
+        if playable is not None:
+            return VerifiedFlick(
+                plan,
+                playable[1],
+                chosen.candidates_tried,
+                source=source,
+                planned=chosen.planned,
+            )
+    return None
