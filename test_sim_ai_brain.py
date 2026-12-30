@@ -13,6 +13,7 @@ from sim_ai_brain import (
     REFERENCE_BALL_MASS,
     REFERENCE_PIECE_MASS,
     MAX_ADVANCE_MM,
+    FlickLimits,
     CircleObstacle,
     Obstacle,
     _cell_position,
@@ -942,6 +943,25 @@ class AdvanceDistanceTests(unittest.TestCase):
 
         self.assertEqual(progress, sorted(progress, reverse=True))
 
+    def test_a_teams_own_limit_sets_its_longest_advance(self) -> None:
+        """Q148: a cautious team is offered 60 mm at most, and a bold one up to 200."""
+        ball = Vector2(0.4, 0.5)
+        pieces = [("p1", Vector2(0.37, 0.5), 0), ("p2", Vector2(0.33, 0.62), 0)]
+        for most_mm, offered in (
+            (60.0, (30.0, 60.0)),
+            (80.0, (30.0, 60.0, 80.0)),
+            (200.0, (30.0, 60.0, 100.0, 150.0, 200.0)),
+        ):
+            limits = FlickLimits(advance_mm=most_mm)
+            self.assertEqual(limits.advance_distances_mm, offered)
+            longest = max(
+                distance_between_mm(ball, plan.ball_target)
+                for plan in plan_team_flick_candidates(pieces, ball, limits=limits)
+                if plan.action == "advance"
+            )
+            with self.subTest(most_mm=most_mm):
+                self.assertAlmostEqual(longest, most_mm, delta=0.01)
+
     def test_no_advance_goes_past_the_balanced_limit(self) -> None:
         """No planned advance moves the ball further than 100 mm."""
         for ball_x in (0.2, 0.4, 0.6, 0.75):
@@ -985,6 +1005,8 @@ class AdvanceDistanceTests(unittest.TestCase):
         self.assertEqual(progress_steps(100.0), 10)
         self.assertEqual(progress_steps(150.0), 10)
         self.assertEqual(progress_steps(-60.0), -6)
+        self.assertEqual(progress_steps(150.0, 200.0), 15)
+        self.assertEqual(progress_steps(150.0, 60.0), 6)
 
 
 class BankPassTests(unittest.TestCase):

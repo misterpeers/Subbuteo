@@ -228,8 +228,11 @@ Each team's statistics are a separate match UI element. They never cover or
 shrink the pitch during play.
 
 - **What is shown, top to bottom:** possession, shots, saves, passes, flicks,
-  missed flicks, blocks, attacks stopped and fouls (counted as described under "Match view" in
+  missed flicks, blocks and fouls (counted as described under "Match view" in
   the implementation status).
+- **Possession:** Change the figure only once a minute on the match clock, and at
+  the end of each half, because one that moves all the time is distracting. Show a
+  dash until the first minute is up.
 - **Side panels:** In a window wide enough for them, draw one panel beside
   the board for each team, home on the left and away on the right in both
   halves, as on the score bug. Each is a rounded dark-green panel
@@ -237,7 +240,7 @@ shrink the pitch during play.
   and name, the player's name in smaller, dimmer text (`RGB 140, 160, 148`) under
   it, a yellow line (`RGB 255, 205, 63`), then a row for each statistic:
   the label on the left and the figure in yellow on the right. If either side
-  has less than 218 pixels clear beside the board, draw neither panel.
+  has less than 192 pixels clear beside the board, draw neither panel.
 - **Table:** At any window size, show the same statistics on the half-time
   and full-time panels, between the score and the buttons, with home's figures
   on the left, the labels in the middle and away's figures on the right.
@@ -439,10 +442,10 @@ match for both teams, with the line defence as the default.
   flicks, prefer the one that leaves **more open goal** from where the
   ball stops: the angle of the goal mouth, as seen from the ball, that no
   piece or goalkeeper blocks (a ball within 60 mm of the goal line counts
-  none). This comes before progress. The 100 mm, 150 mm and 200 mm
-  figures are provisional, to be tuned in
-  testing; possession-based and counter-attacking styles that change it
-  are a later per-team option.
+  none). This comes before progress. Safe reach is **100 mm** from one of
+  the team's own pieces. These figures are a balanced team's: a cautious or
+  bold team has its own for safe reach, the 200 mm and the 100 mm (see
+  [Risk](#risk)). All are provisional, to be tuned in testing.
 - After the third consecutive flick, the ball must touch another friendly
   figure, an opposing figure, or the opposing goalkeeper to reset that
   figure's touch counter. A fourth consecutive flick is not allowed.
@@ -467,9 +470,8 @@ match for both teams, with the line defence as the default.
 - **Deliberate step back:** When no forward or sideways flick keeps
   possession safely, the attacker may deliberately move the ball backward,
   provided it leaves the ball where a player piece with touches left has a
-  clear, legal next contact. This is the standard fallback. Riskier styles of
-  play that accept a flick likely to lose possession may be added later as a
-  per-team setting; they are not the default.
+  clear, legal next contact. This is the standard fallback, whatever
+  the team's style.
 - **An aimed pass, not a hoof, on a last touch:** When a piece on its
   last touch has nothing better than an unaimed flick that would send
   the ball more than 200 mm, it plays an aimed long pass instead: the
@@ -497,10 +499,12 @@ match for both teams, with the line defence as the default.
   touch the ball, it does not give up. It makes a block-flick style move with
   one field piece instead, placed to obstruct the opponent's next move. The
   move follows the block-flick constraints below: capped strength, and no
-  contact with the ball or an opposing piece. If it has no such move to make, it
+  contact with the ball or an opposing piece. It obstructs only an opponent near
+  enough to reach the ball with a full flick (600 mm). If it has no such move to make, it
   brings a piece round to the nearest open spot, one with a clear way to the
   ball, under the same limits, so that a ball neither team can reach does not
-  stay where it is. If there is nowhere to go either, because the ball is boxed
+  stay where it is. So when the ball runs loose, far from everyone, each team sends
+  its closest piece after it. If there is nowhere to go either, because the ball is boxed
   in, a piece beside the ball moves out of the way. Because the attacker did not
   touch the ball, this counts as a missed flick and possession transfers to the
   opposing player in the normal way. The moved piece stays where it ends.
@@ -517,7 +521,8 @@ match for both teams, with the line defence as the default.
   the ball, the flick ranks with the dead ends, last of all. It is not
   forbidden. This stops a piece advancing ahead of its support into a
   single lane the defender can cut. Every AI player always makes this
-  check (up to four times per decision), whatever its ratings.
+  check (up to four times per decision), whatever its ratings, except that a
+  bold one sometimes forgets (see [Risk](#risk)).
 
 ### Defensive block-flicks
 
@@ -633,7 +638,7 @@ The figures are provisional, to tune in testing.
 ## Kick-off and restarts
 
 - Kick-off occurs at the start of each half and after every goal.
-- **Coin toss:** Before a full match, a simulated coin toss decides which
+- **Coin toss:** Before every match, a simulated coin toss decides which
   team kicks off the first half and which end each team attacks in the
   first half. The toss is seeded, so a match can be replayed exactly.
 - **Second half:** The team that did not kick off the first half kicks off
@@ -641,10 +646,10 @@ The figures are provisional, to tune in testing.
 - **After a goal:** The team that conceded the goal kicks off.
 - **Changing ends:** Teams change ends at half time, so each team attacks
   the other goal in the second half.
-- **Demo match:** The demonstration match view skips the coin toss: the
-  home team kicks off the first half, attacking left to right as seen on
-  screen, as in the training demo. The second-half, after-a-goal and
-  changing-ends rules above still apply.
+- **Unseeded match:** The match with no randomness (see "Replay viewer" in the
+  implementation status) skips the coin toss: the home team kicks off the first
+  half, attacking left to right as seen on screen. The second-half, after-a-goal
+  and changing-ends rules above still apply.
 - Place figures in their own halves using the active formation, chosen
   from the established formation list (see
   [Formations and team setup](#formations-and-team-setup)); figures are
@@ -761,7 +766,8 @@ The figures are provisional, to tune in testing.
   - The dummy's flick must touch the ball, must touch no other piece and
     must not put the ball into the team's own goal. A flick that keeps
     the ball is preferred; if none keeps it, a legal flick is still
-    played. It counts as a goalkeeper touch, and the team keeps
+    played. A flick that keeps the ball only because it is pinned and
+    cannot move is never played: the same flick would follow for ever. It counts as a goalkeeper touch, and the team keeps
     possession; its field pieces then play on. Once it has stopped, it
     is ruled like any flick (for example, a ball that then touches an
     opposing piece or the goal line inside the goal-area span changes
@@ -833,7 +839,8 @@ Apply these priorities in order; a higher priority overrides a lower one.
    **Shoot hard:** a shot is struck firmly, not rolled in; among the shots
    that score (as the AI judges them), the hardest is played. Any other
    flick that would score is also played the way that sends the ball over
-   the line fastest, so goals do not trickle in. Shots are
+   the line fastest, so goals do not trickle in. A bold team also takes
+   some shots that may be saved (see [Risk](#risk)). Shots are
    not bound by the balanced advance rule, which covers moves.
 2. **Keep possession and avoid fouls:** Contact the ball before any defender.
    If a direct path risks illegal contact, choose another figure; consider a
@@ -844,7 +851,7 @@ Apply these priorities in order; a higher priority overrides a lower one.
    the balanced advance rule (see [Attacking flicks](#attacking-flicks)):
    possession safety first (a piece behind the ball, the ball near a
    teammate, not exposed to a block-flick), then more progress up to
-   100 mm, then lower flick strength. Do not maximize distance for its own
+   100 mm (more or less for a bold or cautious team), then lower flick strength. Do not maximize distance for its own
    sake.
    
    **Touch strategy:**
@@ -953,7 +960,7 @@ Defence ratings set its own dials (see [Team ratings](#team-ratings)).
 
 Each AI player has five ratings from 0 to 100, which cover all of its pieces. **50 is
 the average player**, and everything else in this document describes play between
-average players unless it says otherwise.
+average players with a balanced style unless it says otherwise.
 
 | Rating | What it sets | At 0 | At 50 | At 100 |
 |---|---|---|---|---|
@@ -961,22 +968,48 @@ average players unless it says otherwise.
 | **Attack** | How often the player looks for a chance to create | Never | Half the time | Always |
 | **Judgement** | How often it plays the odds | Never | Half the time | Always |
 | | How often it rushes a flick | One in twenty | Never | Never |
-| **Defence** | How often it reads the danger | Never | Half the time | Always |
-| | How often it misses its block altogether | One in ten | Never | Never |
+| **Defence** | How often it reads the danger | 30% of the time | Half the time | 85% of the time |
+| | How often it misses its block altogether | One in twenty | Never | Never |
 | **Goalkeeping** | How soon its goalkeeper reacts to a shot | 0.35 seconds | 0.25 seconds | 0.20 seconds |
 | | How far short of its place its goalkeeper may stop between flicks | Up to half its slide | Never short | Never short |
 
-- In between, each figure changes in even steps. All five have been measured one at a
-  time (see [Implementation status](#implementation-status)) and are still to be balanced together.
+- In between, each figure changes in even steps. The five are balanced, so that each is worth
+  about the same (see [Implementation status](#implementation-status)).
 - **A rushed flick** is any other flick that would keep the ball if struck perfectly, picked
   without comparing it with the rest. A flick that scores is never given up for one (Q143).
 - **Overall rating:** the average of the five.
 - **What a player knows:** it allows for its own accuracy when it weighs up a flick,
   and otherwise expects an average opponent, goalkeeper included.
-- **How much they should matter:** a team better by 10, 25 or 50 points in every
-  rating should take about 57%, 70% or 85% of the points, counting a draw as half
-  (Q137). Added up, the ratings are about twice as strong as that so far. Balancing them
-  together is the next step.
+- **How much they should matter:** the better team should win most of its matches, but not all, and
+  an upset should come from luck, not skill. Against an average team, one rated 60, 75 or 100 in
+  everything should take about 57%, 70% or 95% of the points, counting a draw as half (Q137, Q147).
+  An upset means a real gulf, such as a 20 beating an 80.
+
+### Styles
+
+A style changes how a team plays, not how good it is, so it does not count towards the
+overall rating and should not make a team win more. Three are planned (Q136): Risk, which is
+built, then Passing and Formation.
+
+#### Risk
+
+Risk runs from 0 (cautious) through 50 (balanced) to 100 (bold). In between, each figure changes
+in even steps. A balanced team plays by the rules above. Only bold teams break faster (Q148).
+
+| What it sets | Cautious (0) | Balanced (50) | Bold (100) |
+|---|---|---|---|
+| How far from its nearest piece the ball may stop and still count as safe | 60 mm | 100 mm | 250 mm |
+| The most ground a flick gets credit for | 60 mm | 100 mm | 200 mm |
+| How far the ball may run before a flick counts as overhit | 120 mm | 200 mm | 300 mm |
+| Shots that may be saved | Never | Never | Always, if they should score at least one time in four |
+| Forgets that the defender's reply could cut it off (see "Anticipating the block" under [Attacking flicks](#attacking-flicks)) | Never | Never | Three times in ten |
+| Thinks twice: plays the odds on flicks that its Judgement would have let pass | Half of them | Never | Never |
+
+- The first three are what you see. A bold team plays fewer, longer flicks and breaks faster, and a cautious
+  one builds up slowly, close to its own pieces.
+- The last two are the price of boldness and the reward of caution. Without them, a bold team won too
+  often and a cautious one too seldom.
+- A bold team still sets up a better chance first, if waiting a turn gives one.
 
 ### Clear lanes and bank passes
 
@@ -1059,7 +1092,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   and third-touch setup passes, with the three-consecutive-touch limit,
   approach paths that avoid teammates and obstacles, and the shot > setup >
   possession priority order. Advances are offered at 30, 60 and 100 mm of
-  ball movement and ranked by the balanced advance rule (possession safety,
+  ball movement (a cautious team stops at 60, and a bold one goes on to 150 and 200) and ranked by the balanced advance rule (possession safety,
   then controlled flicks, then progress toward the goal mouth up to 100 mm,
   then strength). The last two were added on 2026-12-18 after match
   testing showed play drifting to the wings and full-strength flicks from
@@ -1123,8 +1156,8 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   1 and 2 (`CHANCE_BASED_SHOOTING`, Q107, Q108). Measured over 120
   matches on 2026-12-20: a quarter more shots and about a fifth more
   goals (94 to 112), but the extra goals came from close in (under
-  100 mm out, 19 to 33), so it is off; kept as a named setting for later
-  traits (intelligence, risk, composure).
+  100 mm out, 19 to 33), so it is off for ordinary play. Bold teams use its
+  estimate of a shot's chance (see "The Risk style" below).
 - **Creating chances (Q127 to Q129):** with the ball within 480 mm of the
   goal line and no scoring flick chosen, the attacker plays out each
   promising flick, the defender's reply and the goalkeeper's move, then
@@ -1245,9 +1278,10 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   (`sim_traits.py`), one set for each team. `--home` and `--away` choose
   the ratings in the match view and the match harness: one number for everything
   (`--home 80`), or named ratings with the rest at 50
-  (`--away attack=80,defence=30`).
-- **The ratings, measured one at a time (2026-12-27 and 2026-12-29):** each against an average
-  team over 64 full matches (32 for Defence at 0), changing nothing else. The margins are in
+  (`--away attack=80,defence=30`). The Risk style is given the same way
+  (`--home 80,risk=100`).
+- **The ratings, measured one at a time (2026-12-27 to 2026-12-30):** each against an average
+  team over 64 full matches, changing nothing else. The margins are in
   goals a match, give or take about 0.3:
 
   | Rating | Points at 100 | Margin at 100 | Points at 0 | Margin at 0 |
@@ -1255,18 +1289,44 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   | Accuracy | 66% | +1.2 | 33% | -1.1 |
   | Attack | 66% | +0.9 | 40% | -0.8 |
   | Judgement | 60% | +0.6 | 30% | -1.1 |
-  | Defence | 74% | +1.4 | 22% | -2.2 |
+  | Defence | 61% | +0.7 | 31% | -1.1 |
   | Goalkeeping | 59% | +0.6 | 31% | -0.95 |
 
-  - **Defence (Q138):** missing half its blocks, a 0 took only 5% of the points, so the share was cut
-    to one in ten.
+  - **Defence (Q138, Q147):** missing half its blocks, a 0 took only 5% of the points. Missing one in ten, and
+    never or always reading the danger, it still counted for twice as much as the others (-2.2 and +1.4).
   - **Judgement (Q143):** without rushing, a 0 was hardly worse than average (-0.2).
   - **Accuracy:** at half and 1.5 times the average error, 100 gave +3.8 and 0 gave -2.2, so the range
-    was narrowed.
+    was narrowed. Its two figures above were probably lucky: a slightly narrower range (0.89 and 1.11
+    times) gave +0.3 and +0.2. Taken together, it is worth about 0.7 either way.
   - **Goalkeeping:** the attack used to know how quick the goalkeeper was and held back its shots, so
     a 100 faced 6.2 planned shots a match and made no more saves than an average one. Now it makes 4.4 saves
     against 3.4. A slow reaction alone cost nothing, because the attack only takes shots that would
     beat an average goalkeeper; stopping short of its place is what makes a 0 weak.
+- **Whole teams (Q147, 2026-12-30):** teams with the same rating in everything, over 32 full matches
+  each (64 for the 60, played just before Defence was toned down):
+
+  | Pairing | Won / drew / lost | Points | Average margin |
+  |---|---|---|---|
+  | 60 against 50 | 30 / 11 / 23 | 55% | +0.2 |
+  | 75 against 50 | 20 / 2 / 10 | 66% | +1.4 |
+  | 100 against 50 | 29 / 3 / 0 | 95% | +4.4 |
+  | 0 against 50 | 0 / 1 / 31 | 2% | -4.7 |
+  | 80 against 20 | 30 / 1 / 1 | 95% | +4.6 |
+- **The Risk style (Q148, 2026-12-30):** built as described under "Risk". Average teams that differ only
+  in style, over 64 full matches each, with margins give or take about 0.3:
+
+  | Pairing | Won / drew / lost | Points | Average margin |
+  |---|---|---|---|
+  | Bold against balanced | 24 / 16 / 24 | 50% | 0.0 |
+  | Cautious against balanced | 29 / 12 / 23 | 55% | +0.1 |
+
+  - **What held breaks back** was the safe reach, not the limit on distance. In 157 break positions, a longer flick
+    would have kept the ball in 95, but was the first choice in only 3.
+  - **How it shows:** a bold team makes about 200 flicks a match, where its opponent makes about 280. Nearly a
+    third of them send the ball over 150 mm, against one in seven for a balanced team. Its matches have about 9 goals.
+  - **Why it has a price:** with only its longer reach and its shots, a bold team was worth +0.7 goals a match, and a
+    cautious one, with only its shorter reach, -0.5 (32 matches each). Shots that may be saved are too rare to even that out.
+    A bold team that forgot the defender's reply every time, or six times in ten, lost by about 0.4 or 0.5.
 - **Getting back (built, switched off):** a defender whose pieces have all
   been passed brings one back in front of its goal (`GETTING_BACK`). It
   works, but the attack then scores round it, so goals did not fall (Q132).
@@ -1284,7 +1344,10 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   the ball left nearest the opponent's goal). Only if none exists does
   the attacker move one piece across the opponent's nearest route to the
   ball under the same cap and legality rules, and possession then
-  changes. If there is no such move, it brings a piece round to the nearest
+  changes. Opponents more than a full flick (600 mm) from the ball are ignored
+  (`STUCK_BLOCKS_IN_REACH_ONLY`, Q144). Before that, a ball running loose could lie for
+  half a minute while both teams blocked routes nobody could use; now it is played in about 6
+  seconds. Over 32 full matches, goals, saves and stuck attacks stayed within chance. If there is no such move, it brings a piece round to the nearest
   spot from which it could play the ball, going round a crowd if it must
   (`sim_ai_recovery.py`, Q131 to Q133). If there is nowhere to go either, a
   piece within 100 mm of the ball moves away from it: the gentlest move that
@@ -1309,7 +1372,10 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   once it is at rest. Measured in 20 seeded matches: 2 play-outs,
   one dummy flick that kept the ball and one knock that handed it over
   (the ball was wide of the goal mouth, and no move kept it). Finding a
-  play-out can take a second or more, but it is rare. A ball behind the
+  play-out can take a second or more, but it is rare. A flick that keeps the ball but moves it less than 1 mm is left
+  out. In one full match on 2026-12-30, the ball was pinned between a post and
+  the goalkeeper, and the dummy played the same flick until full time. Now the ball changes
+  hands. A ball behind the
   keeper (Q99, Q101, Q102): after the field search, if the chosen flick
   is not a planned one, the dummy's flicks are simulated and the best
   one that keeps the ball with a clear next contact is played instead
@@ -1377,7 +1443,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   the kick-off only with the taker and only with flicks that leave the
   whole ball in the opponent's half; a real kick-off that falls short
   loses possession); the kick-off placement checks (including only the
-  taker inside the circle); the seeded coin toss (switched off for the demo match,
+  taker inside the circle); the seeded coin toss (switched off only for the unseeded match,
   where home kicks off attacking left to right); kick-offs at the start of
   each half and by the conceding team after a goal; two halves; time up
   with play running out uncounted; half time and full time. Possession
@@ -1412,24 +1478,25 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   Every kick-off is the same board, but each real flick has its seeded
   error, so matches differ from seed to seed. Reference results:
   - **Ten matches from seed 0 with 2-minute halves:** 10 goals (0 to 5 a
-    match); 84 attacks, ending blocked by a defender 31% of the time, time
-    up 24%, stuck 17%, a goal 12%, a missed flick 7%, a save 5%, a foul 2%
-    and a goal-line transfer 2%; two dummy goalkeeper flicks and one illegal
+    match); 83 attacks, ending blocked by a defender 30% of the time, time
+    up 24%, stuck 14%, a goal 12%, a missed flick 8%, a save 5%, a foul 4%
+    and a goal-line transfer 2%; one dummy goalkeeper flick and one illegal
     block-flick.
-  - **120 matches with 2-minute halves (seeds 0 to 119):** 102 goals (1 own
-    goal), 6.4 per 30 minutes, and 79 saves, the same as before Q139.
-  - **32 full 30-minute matches (seeds 0 to 31):** 8.3 goals each, from 4
-    to 15, with 6.9 saves, 10.7 stuck attacks and 6.4 missed flicks a match.
+  - **120 matches with 2-minute halves (seeds 0 to 119):** 98 goals (no
+    own goals), 6.1 per 30 minutes, and 75 saves.
+  - **32 full 30-minute matches (seeds 0 to 31):** 8.0 goals each, from 4
+    to 15, with 7.5 saves, 10.5 stuck attacks and 7.4 missed flicks a match.
     Short matches understate scoring, because goals are rarer just after a
     kick-off.
   - A full match takes about 25 seconds on LAPTOP with four running at once.
 - **Rendering:** Pitch, score bug, timer, start menu, and piece rendering.
-- **Match view:** A window shows a demo match between two AI players,
+- **Match view:** A window shows a match between two AI players,
   average unless they are given ratings. Before it starts, the setup screen
   offers the formation for both teams (4-0 line defence, the default, or
   2-2), the half length (1, 2, 5 or 15 minutes, default 2; the full match
   keeps its 15-minute halves) and each team's ratings (see "Choosing a
-  pairing"). There is no coin toss: home kicks off attacking left to right. The view shows
+  pairing"). A coin toss, decided by the seed, says who kicks off and at which end each team
+  starts (Q146). The view shows
   the pieces in team colours (with a ring on the piece to play), the
   goalkeepers as rectangles in the same colours, each team's dummy
   goalkeeper resting in the frame beside its own goal (sliding into the
@@ -1439,7 +1506,7 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   a panel beside the board if the window is wide enough (at 1920 x 1017 it is,
   at the default 1280 x 900 it is not), the timer counting up
   through the match, the period, both overall ratings beside it (such as
-  "RATED 80 v 40") if a team is not average, and a message line for kick-offs, goals, time up, half time,
+  "RATED 80 v 40", or "RATED 50 BOLD v 50" where there is room for the style) if a team is not average and balanced, or "RATINGS HIDDEN" if they are secret, and a message line for kick-offs, goals, time up, half time,
   full time, possession changes (including saves), fouls, a weak defence
   missing its block, and the goalkeeper playing the ball out. After a goal a GOAL! banner (a
   translucent dark-green band across the middle of the pitch with yellow
@@ -1457,28 +1524,32 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   keeps going while it decides; nothing moves on the board meanwhile,
   and the choices are the same as when planning without a view. Every
   new match (START, RESTART or REMATCH) has a new seed, shown in the
-  lower frame; with the real-time clock the same seed gives the same
-  flicks but not exactly the same match.
+  lower frame. With the real-time clock, the same seed gives the same toss and the same
+  sequence of flick errors, but not exactly the same match. To watch a match that plays the same
+  every time, use REPLAY.
 - **Match statistics (Q140):** counted by the match itself (`sim_stats.py`),
   so they are the same in the match view and the replay viewer. Possession is a
   team's share of the match clock while the ball is in play (the pause after a
-  goal is left out). A shot is a flick the AI planned as one, or any other flick
+  goal is left out), as it was at the last whole minute or the end of the half. A shot is a flick the AI planned as one, or any other flick
   that ends in a goal or a save. A pass is a flick by a different piece from the
   one that made the team's flick before it in the same attack, because the ball
   rarely stops exactly at a teammate. A block is an opposing attack ended by the
-  ball hitting a field piece. Attacks stopped are opposing attacks that ended in
-  a save, in a block, or stuck. Flicks include the kick-off and the dummy
+  ball hitting a field piece. Flicks include the kick-off and the dummy
   goalkeeper's, but not block-flicks: a defender answers nearly every flick, so
   counting them would make both teams' figures almost the same (Q141).
 - **Choosing a pairing:** the setup screen has a row of bars for each team:
   one for each of the five ratings, and OVERALL, which shows their average and
-  sets all five at once. Every bar runs from 0 to 100 and starts at 50,
+  sets all five at once. A little apart is **RISK**, the team's style, which OVERALL leaves
+  alone. It fills from the middle, because neither end is better. Every bar runs from 0 to 100 and starts at 50,
   average. A click or drag moves it in steps of 5, and the mouse wheel in
-  steps of 1. START, REPLAY, UNSEEDED, RESTART and REMATCH all use the ratings
+  steps of 1. **RANDOM**, at the end of each row, gives that team five random ratings and a random style.
+  **HIDE RATINGS** keeps both teams' ratings secret, to see whether the difference shows
+  in the play: the bars show a question mark and cannot be moved, though RANDOM still works.
+  They are named at full time, or on pressing SHOW RATINGS. START, REPLAY, UNSEEDED, RESTART and REMATCH all use the ratings
   chosen, and they stay as they are on returning to the setup screen. The
   command line sets what the screen opens with, such as `python demo_match.py
   --home 80 --away 40`; add `--replay 2` to go straight to seed 2 played by
-  those teams. The window title names the ratings if a team is not average.
+  those teams. The window title names the ratings and the style if a team is not average and balanced.
 - **Trial options:** `python demo_match.py --ball 270` plays with a ball that
   slows less (or more), and the window title says so. `--skill weak`,
   `average` or `expert` is a short way to open with both teams at 20, 50 or 100
@@ -1491,11 +1562,11 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   formation, half length and ratings chosen above are used (the harness
   default is the line defence, 2-minute halves and average teams). `python demo_match.py
   --replay SEED` opens it directly. The match is recorded in the
-  background while it plays. Controls: pause, next flick (stop just
-  before the next attacking flick), next event (jump to just before the
+  background while it plays. Controls: pause, back 10 seconds, next event (jump to just before the
   play leading to the next goal, save, foul, stuck attack, change of
   possession, goalkeeper play-out, kick-off or time up), speed 0.5x to
-  4x, and from the start. It draws only; it changes no rule or result.
+  4x, and from the start. The right arrow key also plays on to the next attacking flick and
+  stops there. It draws only; it changes no rule or result.
   `AI_SEEDS.md` lists the harness seeds and what happens in each.
   **UNSEEDED** (beside REPLAY on the setup screen, or `python
   demo_match.py --unseeded`; `--exact` also works) shows the unseeded
@@ -1523,23 +1594,19 @@ chosen; the current figures are under "Scenario harness" and "Match harness".
   figure inside the center circle is not moved back yet (see
   [Kick-off and restarts](#kick-off-and-restarts)), so a match in the
   4-3-3, W-M, 2-2-1, 3-1-1, 1-2-1 or 3-0-1 cannot start.
-- **The rest of the player traits:** The five ratings are built and measured one at a
-  time, but not balanced together yet. Three styles are decided (Q136) and not built: Risk, Passing and
-  Formation, which change how a team plays rather than how good it is. The plan
+- **The rest of the player traits:** The five ratings and the Risk style are built and balanced. Two styles are decided (Q136) and not built: Passing and
+  Formation. The plan
   is in [TRAITS_PLAN.md](TRAITS_PLAN.md). Where this document says a setting is
   kept for a later trait, these are the traits meant.
 - **Clear-lane logic:** The geometric planner assumes straight ball paths;
   simulation checks the real result, including wall rebounds and every
   piece's footprint. The attacker anticipates the defender's block-flick
   before a final touch or a flick that leaves a single route to the
-  ball (see "Defender lookahead"), and when it looks for a chance near goal;
+  ball (see "Defender lookahead"; a bold team sometimes forgets), and when it looks for a chance near goal;
   otherwise it does not predict where defenders will move.
-- **A loose ball nobody fetches (Q144):** when the ball runs loose far from every piece,
-  both stuck teams first block routes that nobody is near enough to use, so it can be half a
-  minute before one goes to fetch it. It is rare: at least 2 of 768 full matches.
 - **A support flick:** letting an attacker move a piece without playing the
   ball was considered and left out for now (Q115).
-- **Tuning for realistic play:** Full matches average 8.3 goals, just above
+- **Tuning for realistic play:** Full matches average 8.0 goals, at the top of
   the 2 to 8 a realistic match usually has (a guide, not a requirement; see
   "Match harness"). Stuck attacks after lone runs are accepted for equal
   players, to be revisited with formations and traits; in a short trial they

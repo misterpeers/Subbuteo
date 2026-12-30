@@ -7,7 +7,8 @@ it. Counting changes nothing in the match.
 What is counted, for each team:
 
 - **Possession:** its share of the match clock while the ball is in play. The pause after a
-  goal is left out.
+  goal is left out. The figure on show changes only once a minute, and at the end of each
+  half, because one that moves all the time is distracting.
 - **Shots:** flicks the AI planned as a shot, and any other flick that ended in a goal or a
   save, so shots are never fewer than the goals scored and the saves made against them.
 - **Saves:** attacks ended by its goalkeeper.
@@ -17,10 +18,10 @@ What is counted, for each team:
 - **Flicks:** every attacking flick, the kick-off and its dummy goalkeeper's included.
 - **Missed flicks:** flicks that missed the ball.
 - **Blocks:** opposing attacks ended by the ball hitting one of its field pieces.
-- **Attacks stopped:** opposing attacks that ended in a save, in a block, or stuck, with
-  nobody able to play the ball (Q141). Its block-flicks are not counted as such: a defender
-  answers nearly every flick, so they would only mirror the other team's flicks.
 - **Fouls:** illegal contact, teammate contact and smashing.
+
+A team's block-flicks are not counted: a defender answers nearly every flick, so they
+would only mirror the other team's flicks (Q141).
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from sim_turns import TurnEvent
 
 FOUL_REASONS = frozenset({"illegal_contact", "teammate_contact", "smashing"})
-STOPPED_REASONS = frozenset({"save", "opponent_contact", "stuck"})
+POSSESSION_SHOWN_EVERY_S = 60.0
 # Match events after which the next flick starts a new attack.
 _NEW_ATTACK_KINDS = frozenset({"kick_off", "time_up", "half_time", "hand_over"})
 _COUNT_LABELS = (
@@ -47,7 +48,6 @@ _COUNT_LABELS = (
     ("flicks", "Flicks"),
     ("missed_flicks", "Missed flicks"),
     ("blocks", "Blocks"),
-    ("attacks_stopped", "Attacks stopped"),
     ("fouls", "Fouls"),
 )
 
@@ -63,7 +63,6 @@ class TeamStats:
         flicks: Attacking flicks.
         missed_flicks: Flicks that missed the ball.
         blocks: Opposing attacks its field pieces ended.
-        attacks_stopped: Opposing attacks that ended in a save, a block or stuck.
         fouls: Fouls committed.
     """
 
@@ -73,7 +72,6 @@ class TeamStats:
     flicks: int = 0
     missed_flicks: int = 0
     blocks: int = 0
-    attacks_stopped: int = 0
     fouls: int = 0
 
 
@@ -94,6 +92,8 @@ class MatchStats:
         teams: Each team's counts. An entry is replaced, never changed, so a copy of the
             dictionary is a lasting record of that moment.
         possession_seconds: Match clock time each team has had the ball in play.
+        shown_seconds: The same as it was at the last whole minute, for the figure on
+            show (``show_possession``).
     """
 
     teams: dict[str, TeamStats] = field(
@@ -102,6 +102,10 @@ class MatchStats:
     possession_seconds: dict[str, float] = field(
         default_factory=lambda: {HOME: 0.0, AWAY: 0.0}
     )
+    shown_seconds: dict[str, float] = field(
+        default_factory=lambda: {HOME: 0.0, AWAY: 0.0}
+    )
+    _shown_minute: int = field(default=0, repr=False, compare=False)
     _last_flick: _LastFlick | None = field(default=None, repr=False, compare=False)
 
     def add_possession(self, team: str, seconds: float) -> None:
@@ -112,6 +116,18 @@ class MatchStats:
             seconds: Match clock time.
         """
         self.possession_seconds[team] += seconds
+
+    def show_possession(self, clock_seconds: float, now: bool = False) -> None:
+        """Bring the possession figure on show up to date, if a new minute has begun.
+
+        Args:
+            clock_seconds: The match clock.
+            now: Whether to do it whatever the clock says, as at the end of a half.
+        """
+        minute = int(clock_seconds // POSSESSION_SHOWN_EVERY_S)
+        if now or minute > self._shown_minute:
+            self._shown_minute = minute
+            self.shown_seconds = dict(self.possession_seconds)
 
     def observe(self, events: Iterable[MatchEvent]) -> None:
         """Count what happened in one match update.
@@ -131,19 +147,19 @@ class MatchStats:
                 self._last_flick = None
 
     def possession(self, team: str) -> int | None:
-        """Return a team's share of possession.
+        """Return a team's share of possession, as last brought up to date.
 
         Args:
             team: ``HOME`` or ``AWAY``.
 
         Returns:
             int | None: Whole per cent; the two teams' shares add up to 100. ``None``
-                before the ball has been in play.
+                before the first minute is up.
         """
-        total = sum(self.possession_seconds.values())
+        total = sum(self.shown_seconds.values())
         if total <= 0.0:
             return None
-        home = round(100.0 * self.possession_seconds[HOME] / total)
+        home = round(100.0 * self.shown_seconds[HOME] / total)
         return home if team == HOME else 100 - home
 
     def rows(self) -> list[tuple[str, str, str]]:
@@ -190,8 +206,6 @@ class MatchStats:
                 self._count_as_shot()
         elif event.kind == "possession_lost":
             opponent = opposing_team(event.team)
-            if event.reason in STOPPED_REASONS:
-                self._add(opponent, "attacks_stopped")
             if event.reason == "save":
                 self._add(opponent, "saves")
                 self._count_as_shot()

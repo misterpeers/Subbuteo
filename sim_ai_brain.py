@@ -31,7 +31,9 @@ from sim_physics import (
 
 FLICK_SAFETY_FACTOR = 0.88
 BALL_ADVANCE_MM = 30.0
-ADVANCE_DISTANCES_MM = (30.0, 60.0, 100.0)
+# How far a planned advance may send the ball. A team is offered each distance up to its
+# own limit (``FlickLimits``); a balanced team's is MAX_ADVANCE_MM.
+ADVANCE_DISTANCES_MM = (30.0, 60.0, 100.0, 150.0, 200.0)
 MAX_ADVANCE_MM = 100.0
 PROGRESS_STEP_MM = 10.0
 BLOCK_CAP_NEAR = 0.3
@@ -66,6 +68,37 @@ PLANNED_LAUNCH_RATIO = 1.4251
 PLANNED_STRENGTH_MARGIN = 1.02
 REFERENCE_PIECE_MASS = 22.0
 REFERENCE_BALL_MASS = 2.7
+
+
+@dataclass(frozen=True)
+class FlickLimits:
+    """How far a team likes to play the ball in one go: its Risk style (Q148).
+
+    The defaults are a balanced team's, the ones every team had before styles. The
+    style is turned into these figures in ``sim_traits``.
+
+    Attributes:
+        advance_mm: The most ground a flick gets credit for, and the longest advance
+            offered (Q30).
+        safe_reach_mm: How far the ball may stop from the nearest of the team's own
+            pieces and still count as safe with it. A flick that is safe in this way
+            ranks above one that gains more ground, so this holds a team back most.
+        controlled_mm: How far the ball may run before an advance or exploratory flick
+            counts as overhit (Q106 B).
+    """
+
+    advance_mm: float = MAX_ADVANCE_MM
+    safe_reach_mm: float = 100.0
+    controlled_mm: float = 200.0
+
+    @property
+    def advance_distances_mm(self) -> tuple[float, ...]:
+        """Return the advance distances to offer, shortest first, up to the limit."""
+        shorter = (d for d in ADVANCE_DISTANCES_MM if d < self.advance_mm)
+        return (*shorter, self.advance_mm)
+
+
+BALANCED_LIMITS = FlickLimits()
 
 
 @dataclass(frozen=True)
@@ -1126,41 +1159,41 @@ def block_flick_cap(distance_mm: float) -> float:
     return BLOCK_CAP_NEAR + (BLOCK_CAP_FAR - BLOCK_CAP_NEAR) * fraction
 
 
-def progress_steps(progress_mm: float) -> int:
-    """Return forward progress in whole steps, capped at the balanced limit.
+def progress_steps(progress_mm: float, most_mm: float = MAX_ADVANCE_MM) -> int:
+    """Return forward progress in whole steps, capped at the team's limit.
 
     Used to rank flicks under the balanced, possession-first rule. Progress
     is counted in ``PROGRESS_STEP_MM`` steps so that a millimeter or two of
     extra travel does not outrank a lower flick strength, and it is capped
-    at ``MAX_ADVANCE_MM`` so that going further than the balanced limit earns
-    nothing more.
+    at ``most_mm`` so that going further than the limit earns nothing more.
 
     Args:
         progress_mm: Ball movement toward the attacked goal, in millimeters.
+        most_mm: The most that counts (``FlickLimits.advance_mm``).
 
     Returns:
         int: Whole progress steps; negative for a backward move.
     """
-    return int(min(progress_mm, MAX_ADVANCE_MM) // PROGRESS_STEP_MM)
+    return int(min(progress_mm, most_mm) // PROGRESS_STEP_MM)
 
 
 def _ball_advance_waypoints(
     ball_position: Vector2,
     obstacles: list[PlanObstacle],
-    distances_mm: tuple[float, ...] = ADVANCE_DISTANCES_MM,
+    distances_mm: tuple[float, ...] = BALANCED_LIMITS.advance_distances_mm,
 ) -> list[Vector2]:
     """Return ball targets that advance toward areas near the goal.
 
     For each progress area, a target is placed at each advance distance
     along the straight line toward it, or along an obstacle-avoiding route
-    when the straight line is blocked. Distances above ``MAX_ADVANCE_MM``
-    (the balanced limit) are skipped, and a target is never placed beyond
-    its area's center.
+    when the straight line is blocked. A target is never placed beyond its
+    area's center.
 
     Args:
         ball_position: Normalized ball position, attacking toward increasing X.
         obstacles: Areas the ball path must avoid.
-        distances_mm: Ball travel distances to offer, in millimeters.
+        distances_mm: Ball travel distances to offer, in millimeters, shortest
+            first (``FlickLimits.advance_distances_mm``).
 
     Returns:
         list[Vector2]: Distinct advance targets.
@@ -1177,15 +1210,12 @@ def _ball_advance_waypoints(
         PIECE_RADIUS_MM / PITCH_LENGTH_MM,
         BALL_RADIUS_MM / PITCH_WIDTH_MM,
     )
-    distances = [
-        distance for distance in distances_mm if distance <= MAX_ADVANCE_MM
-    ]
     for progress_area in progress_areas:
         if progress_area.contains(ball_position):
             continue
         detour: Vector2 | None = None
         detour_checked = False
-        for advance_mm in distances:
+        for advance_mm in distances_mm:
             target = progress_area.center
             travel_mm = distance_between_mm(ball_position, target)
             fraction = min(1.0, advance_mm / travel_mm)
@@ -1232,6 +1262,7 @@ def _piece_advance_plans(
     ball_position: Vector2,
     obstacles: list[PlanObstacle],
     advance_waypoints: list[Vector2] | None,
+    distances_mm: tuple[float, ...] = BALANCED_LIMITS.advance_distances_mm,
 ) -> list[FlickPlan]:
     """Return every reachable advance for one piece.
 
@@ -1243,6 +1274,7 @@ def _piece_advance_plans(
         obstacles: Areas the piece and ball paths must avoid.
         advance_waypoints: Ball targets to try. ``None`` means the standard
             targets toward the goal from ``_ball_advance_waypoints``.
+        distances_mm: The advance distances of those standard targets.
 
     Returns:
         list[FlickPlan]: The advances the piece can make within full strength.
@@ -1251,6 +1283,7 @@ def _piece_advance_plans(
         advance_waypoints = _ball_advance_waypoints(
             ball_position,
             obstacles,
+            distances_mm,
         )
     advance_plans: list[FlickPlan] = []
     for waypoint in advance_waypoints:
@@ -1268,10 +1301,11 @@ def _piece_advance_plans(
 def _advances_by_distance(
     plans: list[FlickPlan],
     ball_position: Vector2,
+    distances_mm: tuple[float, ...] = BALANCED_LIMITS.advance_distances_mm,
 ) -> list[FlickPlan]:
     """Keep the weakest advance at each offered advance distance.
 
-    Each plan is grouped with the smallest ``ADVANCE_DISTANCES_MM`` value
+    Each plan is grouped with the smallest offered distance
     that covers its ball travel, and the lowest-strength plan of each group
     is kept. This lets a piece offer a short, a medium and a long advance
     without simulating every target area at every distance.
@@ -1279,6 +1313,7 @@ def _advances_by_distance(
     Args:
         plans: One piece's advance plans.
         ball_position: Normalized ball position.
+        distances_mm: The distances offered, shortest first.
 
     Returns:
         list[FlickPlan]: At most one plan per advance distance, longest first.
@@ -1289,10 +1324,10 @@ def _advances_by_distance(
         group = next(
             (
                 distance
-                for distance in ADVANCE_DISTANCES_MM
+                for distance in distances_mm
                 if travel_mm <= distance + 1.0
             ),
-            ADVANCE_DISTANCES_MM[-1],
+            distances_mm[-1],
         )
         if group not in best or plan.strength < best[group].strength:
             best[group] = plan
@@ -1307,6 +1342,7 @@ def _plan_piece_flick(
     piece_touches_used: int,
     teammates: list[tuple[str, Vector2]],
     advance_waypoints: list[Vector2] | None,
+    distances_mm: tuple[float, ...] = BALANCED_LIMITS.advance_distances_mm,
 ) -> FlickPlan | None:
     """Plan one piece's shot, short advance, or possession-preserving pass.
 
@@ -1325,6 +1361,7 @@ def _plan_piece_flick(
         teammates: Identifiers and positions of possible pass receivers.
         advance_waypoints: Ball targets for an advance. ``None`` means the
             standard targets toward the goal from ``_ball_advance_waypoints``.
+        distances_mm: The advance distances of those standard targets.
 
     Returns:
         FlickPlan | None: A shot if one is available inside the shooting area,
@@ -1351,6 +1388,7 @@ def _plan_piece_flick(
         ball_position,
         obstacles,
         advance_waypoints,
+        distances_mm,
     )
     if advance_plans:
         return min(
@@ -1593,9 +1631,11 @@ def _team_flick_candidates(
     player_pieces: list[tuple[str, Vector2, int]],
     ball_position: Vector2,
     obstacles: list[PlanObstacle],
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> list[FlickPlan]:
     """List candidate flicks for a team attacking toward increasing X."""
     candidate_plans: list[FlickPlan] = []
+    distances_mm = limits.advance_distances_mm
     shooting_line = 1.0 - SHOOTING_AREA_DEPTH_MM / PITCH_LENGTH_MM
     has_advancing_piece = any(
         touches_used < 2 for _, _, touches_used in player_pieces
@@ -1605,6 +1645,7 @@ def _team_flick_candidates(
         advance_waypoints = _ball_advance_waypoints(
             ball_position,
             obstacles,
+            distances_mm,
         )
     for piece_id, piece_position, touches_used in player_pieces:
         teammates = [
@@ -1619,6 +1660,7 @@ def _team_flick_candidates(
             piece_touches_used=touches_used,
             teammates=teammates,
             advance_waypoints=advance_waypoints,
+            distances_mm=distances_mm,
         )
         if plan is None:
             continue
@@ -1632,8 +1674,10 @@ def _team_flick_candidates(
                     ball_position,
                     obstacles,
                     advance_waypoints,
+                    distances_mm,
                 ),
                 ball_position,
+                distances_mm,
             )
         for piece_plan in piece_plans:
             if any(
@@ -1695,7 +1739,8 @@ def _team_flick_candidates(
         ),
         key=lambda plan: (
             -progress_steps(
-                (plan.ball_target.x - ball_position.x) * PITCH_LENGTH_MM
+                (plan.ball_target.x - ball_position.x) * PITCH_LENGTH_MM,
+                limits.advance_mm,
             ),
             plan.strength,
             distance_between_mm(ball_position, plan.ball_target),
@@ -1724,6 +1769,7 @@ def plan_team_flick_candidates(
     obstacles: list[PlanObstacle] | None = None,
     *,
     attack_direction: int = ATTACK_TOWARD_INCREASING_X,
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> list[FlickPlan]:
     """List every safe candidate flick for a team, best first.
 
@@ -1739,6 +1785,7 @@ def plan_team_flick_candidates(
         obstacles: Areas that piece and ball paths must avoid.
         attack_direction: ``1`` to attack toward increasing X or ``-1`` to
             attack toward decreasing X.
+        limits: How far the team likes to play the ball (its Risk style).
 
     Returns:
         list[FlickPlan]: Candidates with their flicking piece identifiers,
@@ -1756,6 +1803,7 @@ def plan_team_flick_candidates(
         ],
         _mirror_position(ball_position, mirror),
         _mirror_obstacles(obstacles or [], mirror),
+        limits,
     )
     return [
         mirrored

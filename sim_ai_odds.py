@@ -22,7 +22,13 @@ plays any flick that looks playable, without comparing it with the others.
 from collections.abc import Sequence
 from random import Random
 
-from sim_ai_brain import MAX_ADVANCE_MM, FlickPlan, Obstacle
+from sim_ai_brain import (
+    BALANCED_LIMITS,
+    MAX_ADVANCE_MM,
+    FlickLimits,
+    FlickPlan,
+    Obstacle,
+)
 from sim_ai_chances import _candidates, _varied_run
 from sim_ai_verify import (
     LEVEL_ADVANCE,
@@ -47,7 +53,8 @@ PLAY_THE_ODDS = True
 ODDS_HAPPY = 0.9
 # How much more another flick must be worth.
 ODDS_GAIN = 0.1
-# The extra value of a flick's full progress (``MAX_ADVANCE_MM``), as a share.
+# The extra value, as a share, of a balanced team's full progress (``MAX_ADVANCE_MM``). A
+# bold team gets credit for more ground, at the same rate.
 ODDS_PROGRESS_VALUE = 0.3
 ODDS_TRIES = 12
 ODDS_ALTERNATIVES = 8
@@ -84,9 +91,21 @@ def flick_odds(
     return works / tries
 
 
-def _value(works: float, outcome: FlickOutcome) -> float:
-    """Return a flick's value: how often it works, raised a little by its progress."""
-    progress = min(1.0, max(0.0, outcome.ball_progress_mm / MAX_ADVANCE_MM))
+def _value(
+    works: float, outcome: FlickOutcome, limits: FlickLimits = BALANCED_LIMITS
+) -> float:
+    """Return a flick's value: how often it works, raised a little by its progress.
+
+    Args:
+        works: The share of tries that work.
+        outcome: What it does with perfect aim.
+        limits: How far the team likes to play the ball; no more ground than that counts.
+
+    Returns:
+        float: The value.
+    """
+    most = limits.advance_mm / MAX_ADVANCE_MM
+    progress = min(most, max(0.0, outcome.ball_progress_mm / MAX_ADVANCE_MM))
     return works * (1.0 + ODDS_PROGRESS_VALUE * progress)
 
 
@@ -96,6 +115,7 @@ def _playable(
     source: str,
     touch_counts: dict[str, int],
     visited_ball_positions: Sequence[Vector2],
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> tuple[tuple, FlickOutcome] | None:
     """Return a flick's rank and perfect outcome if it keeps the attack going.
 
@@ -109,6 +129,7 @@ def _playable(
         source: ``"planned"`` or ``"sampled"``.
         touch_counts: Consecutive touches already used by each piece.
         visited_ball_positions: Where the ball stopped earlier in this attack.
+        limits: How far the team likes to play the ball.
 
     Returns:
         tuple[tuple, FlickOutcome] | None: The verifier's rank for it and what it does;
@@ -129,10 +150,10 @@ def _playable(
     ):
         return None
     if source == "planned":
-        key = _rank_key(plan, outcome, visited_ball_positions)
+        key = _rank_key(plan, outcome, visited_ball_positions, limits)
         level = _planned_level(key[0])
     else:
-        key = _sampled_rank_key(plan, outcome, visited_ball_positions)
+        key = _sampled_rank_key(plan, outcome, visited_ball_positions, limits)
         if key is None:
             return None
         level = _sampled_level(key, outcome)
@@ -146,6 +167,7 @@ def _alternatives(
     obstacles: list[Obstacle] | None,
     visited_ball_positions: Sequence[Vector2],
     chosen: VerifiedFlick,
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> list[tuple[FlickPlan, FlickOutcome, str]]:
     """List other flicks that keep the attack going, best ranked first.
 
@@ -158,6 +180,7 @@ def _alternatives(
         obstacles: Areas the planner should avoid.
         visited_ball_positions: Where the ball stopped earlier in this attack.
         chosen: The verifier's flick, left out.
+        limits: How far the team likes to play the ball.
 
     Returns:
         list[tuple[FlickPlan, FlickOutcome, str]]: At most ``ODDS_ALTERNATIVES``
@@ -169,7 +192,9 @@ def _alternatives(
     ):
         if plan == chosen.plan:
             continue
-        playable = _playable(world, plan, source, touch_counts, visited_ball_positions)
+        playable = _playable(
+            world, plan, source, touch_counts, visited_ball_positions, limits
+        )
         if playable is not None:
             key, outcome = playable
             ranked.append((source != "planned", key, order, plan, outcome, source))
@@ -217,18 +242,18 @@ def plan_odds_flick(
     board = f"{team}:{ball.x!r}:{ball.y!r}"
     if Random(f"judge-odds:{board}").random() >= ratings.odds_judging:
         return None
-    variation = ratings.flick_variation()
+    variation, limits = ratings.flick_variation(), ratings.flick_limits
     rng = Random(f"play-odds:{board}")
     works = flick_odds(world, chosen.plan, touch_counts, rng, variation=variation)
     if works >= ODDS_HAPPY:
         return None
-    best = _value(works, chosen.outcome) + ODDS_GAIN
+    best = _value(works, chosen.outcome, limits) + ODDS_GAIN
     better: VerifiedFlick | None = None
     for plan, outcome, source in _alternatives(
-        world, team, touch_counts, obstacles, visited_ball_positions, chosen
+        world, team, touch_counts, obstacles, visited_ball_positions, chosen, limits
     ):
         works = flick_odds(world, plan, touch_counts, rng, variation=variation)
-        value = _value(works, outcome)
+        value = _value(works, outcome, limits)
         if value > best:
             best = value
             better = VerifiedFlick(

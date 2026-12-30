@@ -5,6 +5,7 @@ from random import Random
 from unittest.mock import patch
 
 import sim_ai_danger
+import sim_traits
 from sim_ai_brain import block_flick_cap
 from sim_ai_chances import plan_goal_speed
 from sim_ai_danger import _danger_with_error, block_candidates, plan_danger_block
@@ -120,7 +121,11 @@ class ReadTheDangerTests(unittest.TestCase):
         """Nothing changes unless a player looks and sees a real danger."""
         world, defending, attacking, touches, usual, _ = self._choices(OPEN_DOOR[0])
         for on, ratings in ((False, ALERT), (True, TeamRatings(defence=0))):
-            with self.subTest(on=on), patch.object(sim_ai_danger, "READ_DANGER", on):
+            with (
+                self.subTest(on=on),
+                patch.object(sim_ai_danger, "READ_DANGER", on),
+                patch.object(sim_traits, "DANGER_READ_AT_ZERO", 0.0),
+            ):
                 self.assertIsNone(
                     plan_danger_block(
                         world, defending, attacking, touches, None, usual, ratings

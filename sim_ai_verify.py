@@ -12,6 +12,8 @@ from math import atan2, degrees, sqrt
 from random import Random
 
 from sim_ai_brain import (
+    BALANCED_LIMITS,
+    FlickLimits,
     FlickPlan,
     Obstacle,
     bank_pass_candidates,
@@ -63,7 +65,6 @@ MAX_CONSECUTIVE_TOUCHES = 3
 MAX_VERIFIED_CANDIDATES = 12
 MAX_SAMPLED_CANDIDATES = 40
 MIN_SAMPLED_PROGRESS_MM = 10.0
-SAFE_REACH_MM = 100.0
 STEP_BACK_MM = 50.0
 STEP_BACK_CATEGORY = 4
 REPEAT_CATEGORY = 5
@@ -144,11 +145,10 @@ _SAFETY_KEY_LENGTH = 5
 # shooting area out wide, scoring about the same.
 PROGRESS_TOWARD_GOAL_EVERYWHERE = True
 # Q106 B: an advance or exploratory flick whose ball travels more than
-# CONTROLLED_TRAVEL_MM (twice the balanced limit) ranks below controlled
+# FlickLimits.controlled_mm (200 mm for a balanced team) ranks below controlled
 # flicks of the same kind, after the safety keys. Goals, shots, passes and
 # setup passes are exempt. Kept 2026-12-18 with A.
 PREFER_CONTROLLED_FLICKS = True
-CONTROLLED_TRAVEL_MM = 200.0
 # Q109 A: the "slow siege". With every shot blocked, progress toward the
 # goal mouth was the best thing on offer, so the attack inched the ball to
 # the goal line and walked it in. With this on, progress counts only until
@@ -177,7 +177,7 @@ OPEN_GOAL_MIN_DEPTH_MM = 60.0
 # the ball but some may still touch it legally.
 MAX_LAST_RESORT_CANDIDATES = 48
 # Q95 D (narrowed, B): when the chosen flick would be an unaimed exploratory
-# flick sending the ball more than ``CONTROLLED_TRAVEL_MM`` (a hoof), a
+# flick sending the ball more than ``FlickLimits.controlled_mm`` (a hoof), a
 # piece on its last touch plays an aimed long pass that stops just short of
 # a teammate instead (``long_pass_candidates``). Measured over 120 seeds on
 # 2026-12-21: hoofs on a last touch 95 to 64, goals 87 to 84 (within chance).
@@ -1245,6 +1245,7 @@ def _rank_key(
     plan: FlickPlan,
     outcome: FlickOutcome,
     visited_ball_positions: Sequence[Vector2] = (),
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> _RankKey:
     """Order verified flicks: goal, setup, advance or pass, weak shot, step back.
 
@@ -1258,13 +1259,13 @@ def _rank_key(
     behind the ball, then a ball that stops within safe reach of a teammate,
     then a position that is not exposed to a block-flick, then at least two
     pieces able to reach the ball, Q71), then a controlled flick (an advance
-    whose ball travels no more than ``CONTROLLED_TRAVEL_MM``, Q106 B; see
+    whose ball travels no more than ``limits.controlled_mm``, Q106 B; see
     ``_control_rank``), then, with ``PREFER_SHOOTING_ANGLE`` (Q109 B), more
     open goal from where the ball stops inside the shooting area (see
     ``_angle_rank``), then more progress toward the centre of the goal
     mouth (Q106 A; see ``_ball_progress_mm``) in ``PROGRESS_STEP_MM`` steps up
-    to ``MAX_ADVANCE_MM``, then lower flick strength, then shorter ball
-    travel.
+    to ``limits.advance_mm``, then lower flick strength, then shorter ball
+    travel. Safe reach is ``limits.safe_reach_mm``.
     """
     if outcome.goal:
         category = 0
@@ -1282,7 +1283,7 @@ def _rank_key(
         category = 2
     near_teammate = (
         outcome.teammate_gap_mm is not None
-        and outcome.teammate_gap_mm <= SAFE_REACH_MM
+        and outcome.teammate_gap_mm <= limits.safe_reach_mm
     )
     return (
         category,
@@ -1290,25 +1291,28 @@ def _rank_key(
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
         _support_rank(outcome),
-        _control_rank(plan, outcome),
+        _control_rank(plan, outcome, limits),
         _angle_rank(outcome),
-        -progress_steps(outcome.ball_progress_mm),
+        -progress_steps(outcome.ball_progress_mm, limits.advance_mm),
         plan.strength,
         outcome.ball_travel_mm,
     )
 
 
-def _control_rank(plan: FlickPlan, outcome: FlickOutcome) -> int:
+def _control_rank(
+    plan: FlickPlan, outcome: FlickOutcome, limits: FlickLimits = BALANCED_LIMITS
+) -> int:
     """Return the controlled-flick element of a rank key (Q106 B).
 
     Args:
         plan: The flick.
         outcome: The flick's simulated outcome.
+        limits: How far the team likes to play the ball.
 
     Returns:
         int: 1 when the preference is on and an advance or exploratory flick
         that does not score or reach a teammate sends the ball more than
-        ``CONTROLLED_TRAVEL_MM``, else 0.
+        ``limits.controlled_mm``, else 0.
     """
     if (
         not PREFER_CONTROLLED_FLICKS
@@ -1317,7 +1321,7 @@ def _control_rank(plan: FlickPlan, outcome: FlickOutcome) -> int:
         or plan.action in ("shot", "pass", "setup")
     ):
         return 0
-    return 1 if outcome.ball_travel_mm > CONTROLLED_TRAVEL_MM else 0
+    return 1 if outcome.ball_travel_mm > limits.controlled_mm else 0
 
 
 def _angle_rank(outcome: FlickOutcome) -> int:
@@ -1434,6 +1438,7 @@ def _plan_chance_shot(
     touch_counts: dict[str, int],
     obstacles: list[Obstacle] | None,
     planned_shots: Sequence[FlickPlan],
+    variation: FlickVariation | None = None,
 ) -> tuple[_ChanceShot | None, int]:
     """Estimate shots' chances of scoring with flick error (Q107 A, Q108 B).
 
@@ -1455,6 +1460,8 @@ def _plan_chance_shot(
         touch_counts: Consecutive touches already used by each piece.
         obstacles: Areas the planner should avoid.
         planned_shots: The decision's planned shots (with strong variants).
+        variation: The size of the flicking team's error; ``None`` for
+            ``CHANCE_SHOT_VARIATION``, an average player's.
 
     Returns:
         tuple[_ChanceShot | None, int]: The tested shot with the best
@@ -1503,7 +1510,7 @@ def _plan_chance_shot(
     )
     pieces = {piece.body_id: piece for piece in attackers}
     rng = _chance_shot_rng(world, team)
-    variation = CHANCE_SHOT_VARIATION
+    variation = variation or CHANCE_SHOT_VARIATION
     simulated = 0
     tested = 0
     best: _ChanceShot | None = None
@@ -1576,6 +1583,7 @@ def plan_verified_team_flick(
     kick_off_piece_id: str | None = None,
     one_two_lookahead: bool | None = None,
     chance_shots: bool | None = None,
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> VerifiedFlick | None:
     """Choose a flick for a team by simulating candidate flicks.
 
@@ -1623,7 +1631,7 @@ def plan_verified_team_flick(
 
     With ``LONG_PASSES_ON_LAST_TOUCH`` on (Q95 D, narrowed to B), when the
     chosen flick would be an exploratory one that sends the ball more than
-    ``CONTROLLED_TRAVEL_MM`` without scoring (an unaimed hoof), a piece on
+    ``limits.controlled_mm`` without scoring (an unaimed hoof), a piece on
     its last touch may play an aimed long pass that stops just short of a
     teammate instead (``_best_long_pass``), if one is usable and is no
     worse than a step back. Controlled exploratory flicks are never
@@ -1667,6 +1675,7 @@ def plan_verified_team_flick(
             Q98). ``None`` uses ``ONE_TWO_LOOKAHEAD``.
         chance_shots: Whether chance-based shooting is on (Q107, Q108).
             ``None`` uses ``CHANCE_BASED_SHOOTING``.
+        limits: How far the team likes to play the ball (its Risk style).
 
     Returns:
         VerifiedFlick | None: The best verified flick, or ``None`` if every
@@ -1712,6 +1721,7 @@ def plan_verified_team_flick(
             world.ball.position,
             planning_obstacles,
             attack_direction=attack_direction(team),
+            limits=limits,
         )
     )
     candidates = list(offered[:max_candidates])
@@ -1735,7 +1745,7 @@ def plan_verified_team_flick(
         if not accept(outcome):
             continue
         planned.append(
-            (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
+            (_rank_key(plan, outcome, visited_ball_positions, limits), plan, outcome)
         )
         if outcome.goal:
             break
@@ -1763,7 +1773,11 @@ def plan_verified_team_flick(
             if not accept(outcome):
                 continue
             planned.append(
-                (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
+                (
+                    _rank_key(plan, outcome, visited_ball_positions, limits),
+                    plan,
+                    outcome,
+                )
             )
 
     chance_shot: _ChanceShot | None = None
@@ -1839,6 +1853,7 @@ def plan_verified_team_flick(
         visited_ball_positions,
         checker,
         accept=accept,
+        limits=limits,
     )
     extra = sampled[2] if sampled is not None else 0
     sampled_level = sampled[3] if sampled is not None else LEVEL_DEAD_END + 1
@@ -1853,6 +1868,7 @@ def plan_verified_team_flick(
             checker,
             strengths=LONG_SAMPLE_STRENGTHS,
             accept=accept,
+            limits=limits,
         )
         if long_sampled is not None:
             extra += long_sampled[2]
@@ -1868,7 +1884,7 @@ def plan_verified_team_flick(
         LONG_PASSES_ON_LAST_TOUCH
         and kick_off_piece_id is None
         and not sampled[1].goal
-        and sampled[1].ball_travel_mm > CONTROLLED_TRAVEL_MM
+        and sampled[1].ball_travel_mm > limits.controlled_mm
     ):
         before = checker.simulated
         long_pass, long_tried = _best_long_pass(
@@ -1879,6 +1895,7 @@ def plan_verified_team_flick(
             visited_ball_positions,
             checker,
             accept,
+            limits,
         )
         tried += long_tried + checker.simulated - before
         if (
@@ -1901,6 +1918,7 @@ def _best_long_pass(
     visited_ball_positions: Sequence[Vector2],
     checker: "_ShotChecker",
     accept: Callable[[FlickOutcome], bool],
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> "tuple[_Ranked | None, int]":
     """Choose the best aimed long pass by a piece on its last touch (Q95 D).
 
@@ -1919,6 +1937,7 @@ def _best_long_pass(
             attack (the loop guard).
         checker: The decision's checker.
         accept: The decision's test for a usable outcome.
+        limits: How far the team likes to play the ball.
 
     Returns:
         tuple: The best usable pass with its rank key and outcome, or
@@ -1940,7 +1959,7 @@ def _best_long_pass(
         if not accept(outcome):
             continue
         entries.append(
-            (_rank_key(plan, outcome, visited_ball_positions), plan, outcome)
+            (_rank_key(plan, outcome, visited_ball_positions, limits), plan, outcome)
         )
     return _select(entries, checker, DEAD_END_CATEGORY), tried
 
@@ -2433,6 +2452,7 @@ def _sampled_rank_key(
     plan: FlickPlan,
     outcome: FlickOutcome,
     visited_ball_positions: Sequence[Vector2] = (),
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> _RankKey | None:
     """Rank an exploratory flick, or return ``None`` if it is not worthwhile.
 
@@ -2444,13 +2464,13 @@ def _sampled_rank_key(
     possession-first order as ``_rank_key`` (near a teammate, not exposed,
     supported, controlled, more open goal inside the shooting area (Q109 B,
     when on), more progress toward the goal mouth up to
-    ``MAX_ADVANCE_MM``, lower strength). A flick that returns the
+    ``limits.advance_mm``, lower strength). A flick that returns the
     ball to a position where it has already stopped ranks next to last, and a
     dead end (see ``FlickOutcome.dead_end``) ranks last.
     """
     near_teammate = (
         outcome.teammate_gap_mm is not None
-        and outcome.teammate_gap_mm <= SAFE_REACH_MM
+        and outcome.teammate_gap_mm <= limits.safe_reach_mm
     )
     if outcome.goal:
         tier = 0
@@ -2470,9 +2490,9 @@ def _sampled_rank_key(
         0 if near_teammate else 1,
         1 if outcome.exposed else 0,
         _support_rank(outcome),
-        _control_rank(plan, outcome),
+        _control_rank(plan, outcome, limits),
         _angle_rank(outcome),
-        -progress_steps(outcome.ball_progress_mm),
+        -progress_steps(outcome.ball_progress_mm, limits.advance_mm),
         plan.strength,
         outcome.ball_travel_mm,
     )
@@ -2513,6 +2533,7 @@ def _best_sampled_flick(
     *,
     strengths: Sequence[float] | None = None,
     accept: Callable[[FlickOutcome], bool] | None = None,
+    limits: FlickLimits = BALANCED_LIMITS,
 ) -> tuple[FlickPlan, FlickOutcome, int, int] | None:
     """Simulate exploratory flicks and return the best.
 
@@ -2532,6 +2553,7 @@ def _best_sampled_flick(
         accept: Decides whether a simulated flick may be used. By default
             it must keep possession and leave a next contact; the kick-off
             adds its own condition.
+        limits: How far the team likes to play the ball.
 
     Returns:
         tuple | None: The plan, its outcome, the number of flicks simulated
@@ -2582,7 +2604,7 @@ def _best_sampled_flick(
         )
         if not usable:
             continue
-        key = _sampled_rank_key(plan, outcome, visited_ball_positions)
+        key = _sampled_rank_key(plan, outcome, visited_ball_positions, limits)
         if key is None:
             continue
         entries.append((key, plan, outcome))

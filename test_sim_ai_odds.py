@@ -2,12 +2,12 @@
 
 import unittest
 from random import Random
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import sim_ai_chances
 import sim_ai_odds
 import sim_traits
-from sim_ai_odds import flick_odds, plan_odds_flick, plan_rushed_flick
+from sim_ai_odds import _value, flick_odds, plan_odds_flick, plan_rushed_flick
 from sim_ai_verify import plan_verified_team_flick
 from sim_physics import AWAY, HOME
 from sim_traits import TeamRatings
@@ -80,6 +80,14 @@ class PlayTheOddsTests(unittest.TestCase):
                 rng = Random(5)
                 self.assertLess(flick_odds(world, chosen.plan, touches, rng, 60), 0.5)
                 self.assertGreater(flick_odds(world, better.plan, touches, rng, 60), 0.8)
+
+    def test_ground_counts_up_to_the_teams_own_limit(self) -> None:
+        """Q148: 200 mm is worth more to a bold team, and only 60 of it to a cautious one."""
+        far = MagicMock(ball_progress_mm=200.0)
+        for risk, value in ((0, 1.18), (50, 1.3), (100, 1.6)):
+            with self.subTest(risk=risk):
+                limits = TeamRatings(risk=risk).flick_limits
+                self.assertAlmostEqual(_value(1.0, far, limits), value)
 
     def test_same_board_same_choice(self) -> None:
         """The choice repeats exactly, so seeded matches do too."""

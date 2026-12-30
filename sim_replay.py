@@ -357,8 +357,8 @@ class MatchRecording:
                 1.0 if controller.attacking_team == HOME else 0.0,
                 float(touches),
                 match.goal_banner_alpha,
-                stats.possession_seconds[HOME],
-                stats.possession_seconds[AWAY],
+                stats.shown_seconds[HOME],
+                stats.shown_seconds[AWAY],
             )
         )
 
@@ -436,9 +436,10 @@ class MatchRecording:
         active = self.bodies[active_index].body_id if active_index >= 0 else None
         goal_count = int(meta[_GOALS])
         changes = bisect_right([since for since, _ in self._counts], index)
+        # Possession is recorded as shown, once a minute.
         stats = MatchStats(
             dict(self._counts[changes - 1][1]),
-            {HOME: meta[_HOME_POSSESSION], AWAY: meta[_AWAY_POSSESSION]},
+            shown_seconds={HOME: meta[_HOME_POSSESSION], AWAY: meta[_AWAY_POSSESSION]},
         )
         attacking = HOME if meta[_HOME_ATTACKING] > 0.5 else AWAY
         touch_counts = {active: int(meta[_TOUCHES])} if active is not None else {}

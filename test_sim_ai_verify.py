@@ -31,6 +31,7 @@ from sim_ai_verify import (
     simulate_flick,
     simulate_plan,
 )
+from sim_traits import TeamRatings
 from sim_physics import (
     AWAY,
     BALL_FRICTION_MM_S2,
@@ -783,6 +784,31 @@ class BalancedAdvanceTests(unittest.TestCase):
         )
 
         self.assertLess(limit, further)
+
+    def test_a_bold_team_ranks_ground_above_support(self) -> None:
+        """Q148: a long flick away from support wins for a bold team, and only for it."""
+        near = replace(_ADVANCE, strength=0.2), _outcome(
+            Vector2(0.53, 0.5), progress_mm=30.0
+        )
+        far = replace(_ADVANCE, strength=0.5), _outcome(
+            Vector2(0.65, 0.5), progress_mm=180.0, teammate_gap_mm=220.0
+        )
+        for risk, bold in ((0, False), (50, False), (100, True)):
+            limits = TeamRatings(risk=risk).flick_limits
+            for rank in (_rank_key, _sampled_rank_key):
+                with self.subTest(risk=risk, rank=rank.__name__):
+                    self.assertEqual(
+                        rank(*far, (), limits) < rank(*near, (), limits), bold
+                    )
+
+    def test_a_cautious_team_calls_a_shorter_flick_overhit(self) -> None:
+        """Q148: a ball running 170 mm is controlled, unless the team is cautious."""
+        ran = replace(_outcome(Vector2(0.6, 0.5)), ball_travel_mm=170.0)
+        overhit = [
+            _rank_key(_ADVANCE, ran, (), TeamRatings(risk=risk).flick_limits)[5]
+            for risk in (0, 50, 100)
+        ]
+        self.assertEqual(overhit, [1, 0, 0])
 
     def test_possession_safety_beats_progress(self) -> None:
         """A short advance near a teammate beats a long one that is not."""

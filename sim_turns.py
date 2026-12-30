@@ -74,7 +74,7 @@ from sim_ai_defence import (
     plan_stuck_attacker_move,
 )
 from sim_ai_flick import distance_between_mm, flick_toward_target
-from sim_ai_chances import firmest_goal, plan_chance_flick
+from sim_ai_chances import firmest_goal, plan_chance_flick, plan_daring_shot
 from sim_ai_danger import plan_danger_block
 from sim_ai_odds import plan_odds_flick, plan_rushed_flick
 from sim_ai_play_out import (
@@ -84,6 +84,8 @@ from sim_ai_play_out import (
 )
 from sim_ai_recovery import plan_approach_move, plan_get_back, plan_make_way
 from sim_ai_verify import (
+    ANTICIPATE_DEFENDER_ON_FINAL_TOUCH,
+    ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE,
     CONTACT_TOLERANCE_MM,
     ball_wholly_in_opponent_half,
     pass_was_received,
@@ -303,7 +305,8 @@ def _decide_attack(
             ball is played instead of an exploratory or last-resort flick
             (Q99, Q101). With no field flick at all, the play-out keeps its
             own order (the keeper's knock first).
-        ratings: The attacking team's ratings.
+        ratings: The attacking team's ratings, and its Risk style, which sets how
+            far it likes to play the ball.
 
     Returns:
         _AttackDecision: The flick, its source, and the stuck move if planned.
@@ -312,6 +315,7 @@ def _decide_attack(
     world = world.clone()
     world.goalkeeper_reactions = {}
     if verify_flicks:
+        foresees = _foresees_reply(world, team, ratings)
         verified = plan_verified_team_flick(
             world,
             team,
@@ -319,18 +323,28 @@ def _decide_attack(
             obstacles,
             visited_ball_positions=ball_stops,
             kick_off_piece_id=kick_off_piece_id,
+            limits=ratings.flick_limits,
+            anticipate_defender=ANTICIPATE_DEFENDER_ON_FINAL_TOUCH and foresees,
+            anticipate_single_route=ANTICIPATE_DEFENDER_ON_SINGLE_ROUTE and foresees,
         )
         if verified is not None and kick_off_piece_id is None:
             # Phase 5: near goal, a flick that sets up a better next shot; otherwise
             # one that is more likely to work with real flick error, or, from a player
             # with a weak judgement, now and then any flick that looks playable (Q143).
+            # A bold team may shoot first, though the goalkeeper might save it (Q148).
             situation = (world, team, touch_counts, obstacles, ball_stops, verified)
-            verified = (
-                plan_chance_flick(*situation, ratings)
-                or plan_rushed_flick(*situation, ratings)
-                or plan_odds_flick(*situation, ratings)
-                or verified
-            )
+            shot = plan_daring_shot(*situation, ratings)
+            setup = plan_chance_flick(*situation, ratings)
+            if shot is not None:
+                # A bold team shoots now, unless waiting a turn gives a better chance.
+                verified = setup if setup and setup.chance > shot.chance else shot
+            else:
+                verified = (
+                    setup
+                    or plan_rushed_flick(*situation, ratings)
+                    or plan_odds_flick(*situation, ratings)
+                    or verified
+                )
         if verified is None and last_resort:
             verified = plan_last_resort_flick(
                 world,
@@ -383,6 +397,27 @@ def _decide_attack(
         return _AttackDecision(plan, source)
     move = _plan_stuck_move(world, team)
     return _AttackDecision(plan, source, move, stuck_planned=True)
+
+
+def _foresees_reply(world: PhysicsWorld, team: str, ratings: TeamRatings) -> bool:
+    """Return whether a team asks if the defender's reply could cut it off (Q148).
+
+    Every team does, except that a bold one often forgets. Seeded from the board, so
+    matches still repeat exactly.
+
+    Args:
+        world: The settled board.
+        team: The attacking team.
+        ratings: Its ratings and style.
+
+    Returns:
+        bool: ``True`` unless it forgets this time.
+    """
+    if ratings.reply_forgetting <= 0.0:
+        return True
+    ball = world.ball.position
+    draw = Random(f"forget-reply:{team}:{ball.x!r}:{ball.y!r}").random()
+    return draw >= ratings.reply_forgetting
 
 
 def _plan_stuck_move(world: PhysicsWorld, team: str) -> BlockPlan | None:

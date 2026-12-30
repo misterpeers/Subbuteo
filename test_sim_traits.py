@@ -11,6 +11,7 @@ import sim_ai_odds
 import sim_physics
 import sim_traits
 import sim_turns
+from sim_ai_brain import BALANCED_LIMITS, FlickLimits
 from sim_match import Match, build_match_world, play_match
 from sim_match_harness import MatchSettings, build_match, format_summary, run_matches
 from sim_physics import AWAY, HOME, MAX_DRAG_MM, Vector2, goalkeeper_body
@@ -32,19 +33,22 @@ class TeamRatingsTests(unittest.TestCase):
         self.assertEqual(AVERAGE_TEAM.chance_spotting, 0.5)
         self.assertEqual(AVERAGE_TEAM.odds_judging, 0.5)
         self.assertEqual(AVERAGE_TEAM.danger_reading, 0.5)
+        self.assertIs(AVERAGE_TEAM.flick_limits, BALANCED_LIMITS)
+        self.assertEqual(AVERAGE_TEAM.shot_daring, 0.0)
         self.assertEqual(
             AVERAGE_TEAM.goalkeeper_reaction_s, sim_physics.GOALKEEPER_REACTION_S
         )
 
     def test_the_ends_of_the_scale(self) -> None:
-        """0 and 100 give the figures agreed as a first guess."""
+        """0 and 100 give the figures the ratings were balanced at (Q147)."""
         worst, best = TeamRatings.level(0), TeamRatings.level(100)
-        for team, share, reaction, error in ((worst, 0.0, 0.35, 1.15), (best, 1.0, 0.20, 0.85)):
+        for team, share, danger, reaction, error in (
+            (worst, 0.0, 0.3, 0.35, 1.15),
+            (best, 1.0, 0.85, 0.20, 0.85),
+        ):
             with self.subTest(rating=team.accuracy):
-                self.assertEqual(
-                    (team.chance_spotting, team.odds_judging, team.danger_reading),
-                    (share,) * 3,
-                )
+                self.assertEqual((team.chance_spotting, team.odds_judging), (share, share))
+                self.assertAlmostEqual(team.danger_reading, danger)
                 self.assertAlmostEqual(team.goalkeeper_reaction_s, reaction)
                 varied = team.flick_variation()
                 self.assertAlmostEqual(
@@ -58,8 +62,8 @@ class TeamRatingsTests(unittest.TestCase):
                 )
 
     def test_only_a_weak_defence_misses_its_block(self) -> None:
-        """Q138: a tenth of them at 0, falling evenly to none at 50 and above."""
-        for rating, share in ((0, 0.1), (10, 0.08), (25, 0.05), (50, 0.0), (100, 0.0)):
+        """Q138: one in twenty at 0, falling evenly to none at 50 and above."""
+        for rating, share in ((0, 0.05), (10, 0.04), (25, 0.025), (50, 0.0), (100, 0.0)):
             with self.subTest(rating=rating):
                 self.assertAlmostEqual(TeamRatings(defence=rating).block_missing, share)
 
@@ -91,6 +95,44 @@ class TeamRatingsTests(unittest.TestCase):
                 worse.flick_variation().aim_limit_deg,
             )
 
+    def test_risk_runs_from_cautious_to_bold(self) -> None:
+        """Q148: each limit moves evenly, and only a bold team risks a save."""
+        for risk, limits, daring in (
+            (0, FlickLimits(60.0, 60.0, 120.0), 0.0),
+            (25, FlickLimits(80.0, 80.0, 160.0), 0.0),
+            (75, FlickLimits(150.0, 175.0, 250.0), 0.5),
+            (100, FlickLimits(200.0, 250.0, 300.0), 1.0),
+        ):
+            with self.subTest(risk=risk):
+                team = TeamRatings(risk=risk)
+                self.assertEqual(team.flick_limits, limits)
+                self.assertEqual(team.shot_daring, daring)
+                self.assertAlmostEqual(team.reply_forgetting, 0.3 * daring)
+
+    def test_only_a_cautious_team_thinks_twice(self) -> None:
+        """Q148: it weighs up half the flicks it would have let pass, on top of its judgement."""
+        for judgement, risk, weighs in (
+            (50, 0, 0.75), (50, 25, 0.625), (50, 50, 0.5), (50, 100, 0.5),
+            (0, 0, 0.5), (100, 0, 1.0),
+        ):
+            with self.subTest(judgement=judgement, risk=risk):
+                team = TeamRatings(judgement=judgement, risk=risk)
+                self.assertAlmostEqual(team.odds_judging, weighs)
+
+    def test_risk_is_a_style_not_a_rating(self) -> None:
+        """It leaves the overall rating alone, and has its own place in words."""
+        bold = TeamRatings(attack=80, risk=100)
+        self.assertEqual(bold.overall, TeamRatings(attack=80).overall)
+        self.assertNotIn("risk", dict(bold.items()))
+        self.assertEqual(bold.styles(), [("risk", 100)])
+        self.assertEqual(TeamRatings.level(80).risk, 50.0)
+        self.assertEqual(bold.describe(), "attack 80, risk 100")
+        self.assertEqual(TeamRatings(risk=0).describe(), "50, risk 0")
+        self.assertEqual(parse_ratings("risk=100"), TeamRatings(risk=100))
+        self.assertEqual(parse_ratings("80,risk=20").describe(), "80, risk 20")
+        with self.assertRaises(ValueError):
+            TeamRatings(risk=101)
+
     def test_overall_and_words(self) -> None:
         """The overall rating is the average, and only unusual ratings are named."""
         self.assertEqual(TeamRatings.level(80).overall, 80.0)
@@ -120,12 +162,38 @@ class TeamRatingsTests(unittest.TestCase):
                 TeamRatings(attack=rating)
 
 
-HOME_TEAM = TeamRatings(accuracy=90, attack=81, judgement=72, defence=63, goalkeeping=54)
-AWAY_TEAM = TeamRatings(accuracy=10, attack=21, judgement=32, defence=43, goalkeeping=4)
+HOME_TEAM = TeamRatings(90, 81, judgement=72, defence=63, goalkeeping=54, risk=95)
+AWAY_TEAM = TeamRatings(10, 21, judgement=32, defence=43, goalkeeping=4, risk=5)
 
 
 class EachTeamsOwnRatingsTests(unittest.TestCase):
     """In a match, each team's decisions, flicks and goalkeeper use its own ratings."""
+
+    def test_a_bold_team_forgets_the_defenders_reply(self) -> None:
+        """Q148: at 100 nearly a third of the time, at 75 half as often, otherwise never."""
+        world = build_match_world()
+        for risk, share in ((0, 1.0), (50, 1.0), (75, 0.85), (100, 0.7)):
+            foreseen = []
+            for step in range(200):
+                world.ball.position = Vector2(0.3 + step / 1000, 0.5)
+                foreseen.append(
+                    sim_turns._foresees_reply(world, HOME, TeamRatings(risk=risk))
+                )
+            with self.subTest(risk=risk):
+                self.assertAlmostEqual(sum(foreseen) / 200, share, delta=0.12)
+        with (
+            patch.object(sim_turns, "plan_verified_team_flick", return_value=None) as plan,
+            patch.object(sim_traits, "REPLY_FORGOTTEN_AT_BOLD", 1.0),
+        ):
+            for risk, asked in ((50, True), (100, False)):
+                sim_turns._decide_attack(
+                    world, HOME, {}, [], [], None, True, False, False, TeamRatings(risk=risk)
+                )
+                self.assertEqual(plan.call_args.kwargs["anticipate_defender"], asked)
+                self.assertEqual(plan.call_args.kwargs["anticipate_single_route"], asked)
+                self.assertEqual(
+                    plan.call_args.kwargs["limits"], TeamRatings(risk=risk).flick_limits
+                )
 
     def test_both_planners_get_the_right_teams_ratings(self) -> None:
         """The attack is planned with the attacker's, the block with the defender's."""

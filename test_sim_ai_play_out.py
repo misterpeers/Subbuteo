@@ -30,6 +30,7 @@ from sim_ai_play_out import (  # noqa: E402
     play_out_due,
     simulate_play_out,
 )
+from sim_ai_flick import distance_between_mm  # noqa: E402
 from sim_match import Match, MatchEvent, build_match_world  # noqa: E402
 from sim_physics import (  # noqa: E402
     AWAY,
@@ -45,6 +46,7 @@ from sim_physics import (  # noqa: E402
     dummy_goalkeeper_id,
 )
 from sim_turns import _decide_attack, TurnController, TurnEvent  # noqa: E402
+from test_sim_ai_chances import _board  # noqa: E402
 
 
 def mm(x_mm: float, y_mm: float) -> Vector2:
@@ -426,6 +428,49 @@ class BehindKeeperTests(unittest.TestCase):
         y_mm = dummy.position.y * PITCH_WIDTH_MM
         self.assertGreaterEqual(y_mm, 400.0 - 120.0 + PIECE_RADIUS_MM - 1e-6)
         self.assertGreater(dummy.position.x * PITCH_LENGTH_MM, PITCH_LENGTH_MM)
+
+
+class PinnedBallTests(unittest.TestCase):
+    """A ball pinned between a post and the goalkeeper (seed 29, 2026-12-30)."""
+
+    def setUp(self) -> None:
+        """Set up the board where Away's dummy played the same flick for ever."""
+        self.world = _board(
+            (1191.3, 454.617),
+            {
+                "home-1": (1138.151, 459.989),
+                "home-2": (519.646, 414.971),
+                "home-3": (1106.669, 750.197),
+                "home-4": (295.714, 472.119),
+                "away-1": (249.347, 521.933),
+                "away-2": (316.104, 458.37),
+                "away-3": (555.352, 231.54),
+                "away-4": (1109.951, 454.736),
+            },
+            (400.0, 438.242),
+        )
+        self.world.possession = AWAY
+
+    def test_a_flick_that_goes_nowhere_is_not_a_play_out(self) -> None:
+        """Every flick that "keeps" the ball leaves it there, so one that loses it is played."""
+        ball = self.world.ball.position
+        with patch("sim_ai_play_out.PINNED_MM", 0.0):
+            plan = plan_goalkeeper_play_out(self.world, AWAY)
+        outcome = simulate_play_out(self.world, plan)
+        self.assertTrue(outcome.keeps_possession)
+        self.assertLess(distance_between_mm(ball, outcome.ball_position), 0.1)
+
+    def test_the_ball_changes_hands(self) -> None:
+        """So the match goes on: whatever Away play, they do not keep a ball that stays."""
+        stops = [self.world.ball.position]
+        decision = _decide_attack(
+            self.world, AWAY, {}, [], stops, None, True, True, True
+        )
+        self.assertIsNone(decision.plan)
+        if decision.play_out is not None:
+            outcome = simulate_play_out(self.world, decision.play_out)
+            self.assertTrue(outcome.legal)
+            self.assertFalse(outcome.keeps_possession)
 
 
 class MatchViewTests(unittest.TestCase):

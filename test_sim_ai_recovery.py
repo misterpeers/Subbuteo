@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import sim_ai_danger
+import sim_ai_defence
 import sim_ai_recovery
 from sim_ai_brain import block_flick_cap
 from sim_ai_defence import (
@@ -77,6 +78,22 @@ BOXED_IN = (
         "away-4": (71.049, 541.304),
     },
     (429.877, 400.0),
+)
+
+# A loose ball in a corner, more than a full flick from everyone (Q144).
+LOOSE = (
+    (34.0, 723.0),
+    {
+        "home-1": (1010.0, 650.0),
+        "home-2": (1130.0, 640.0),
+        "home-3": (1150.0, 200.0),
+        "home-4": (1140.0, 420.0),
+        "away-1": (675.0, 700.0),
+        "away-2": (1000.0, 200.0),
+        "away-3": (1100.0, 500.0),
+        "away-4": (1120.0, 300.0),
+    },
+    (400.0, 400.0),
 )
 
 # Full matches, seeds 10 (07:55) and 8 (10:19): the last replies but one before goals
@@ -240,6 +257,20 @@ class ApproachMoveTests(unittest.TestCase):
         self.assertGreaterEqual(_gap_mm(world, move.piece_id), gap + MIN_CLOSING_GAIN_MM)
         # Away, which had no way in, can now play it.
         self.assertIsNotNone(self._decide(world, AWAY).plan)
+
+    def test_each_team_sends_its_nearest_piece_to_a_loose_ball(self) -> None:
+        """Nobody blocks a way to the ball that no opponent is near enough to use."""
+        for team, nearest in ((AWAY, "away-1"), (HOME, "home-1")):
+            with self.subTest(team=team):
+                world, opponent = _board(*LOOSE), opposing_team(team)
+                with patch.object(sim_ai_defence, "STUCK_BLOCKS_IN_REACH_ONLY", False):
+                    self.assertIsNotNone(plan_stuck_attacker_move(world, team, opponent))
+                move = self._decide(world, team).stuck_move
+                self.assertEqual(move.piece_id, nearest)
+                gap = _gap_mm(world, nearest)
+                self.assertTrue(play_block_flick(world, move, opponent))
+                self.assertLess(_gap_mm(world, nearest), gap - 200.0)
+        self.assertLessEqual(self._turns_until_played(_board(*LOOSE)), 2)
 
     def test_only_pieces_beside_the_ball_make_way(self) -> None:
         """A team with nobody near the ball has no such move."""

@@ -1,19 +1,93 @@
 # USER NOTES
 I like the 'things to check' section, it gives me a list of elements to check rather than relying on my blind checking. 
 
-# VISUAL INSPECTION NOTES
-> Match 1 - Seed 69940. Overall 70 each, attack has 100 for attack and accuracy and away has 100 for defense and goalkeeper. All others at 50. The unstoppable force meets the unmoveable object. I expect a draw. First home attack around 00:15 is a save. Another chance at 01:25 fizzles out due to good defensive positioning. Continues for a further minute before away regains possession. At 03:15 away has a 2 on 1 advantage on goal, a better placed pass may have sent their teammate through on goal, but ultimately they go the other way and then eventually make a missed flick returning possession to the home team. Another home attack around 04:20 fizzles out around 04:30. At around 04:45 home has what looks to be a clear shot on goal but the player uses a different piece with a worse angle on goal. Poessesion eventually returns to away at 05:50, good defensive work by the away team, home couldn't find an angle (need to investigate that phase I mentioned earlier). 06:22 away has another 2 on 1 advantage, A good pass sets a player up but they use all of their flicks before they reach the scoring line, harder more precise flicks might have helped them get there sooner. Away then misses their flick at 06:41 and possession returns to home. Home also commits a missed flick, possession returns to away within the scoring line but they can't find an angle. Home back in possession, in attack between 07:00 and 08:00 but away has a piece back defending well despite being 2 against 1. 09:06 away get the ball back. Interestingly the ball almost trickles in from a home shot, I can't rewind to see if it was taken outside the scoring line, but it stops just beside the keeper. Around 12:20 home is on the attack again, 4 home pieces beyond the scoring line, away has 3. A shot but it looks to hit the post. Out of interest, what happens to possession when hitting the post? 12:29 dummy keeper flicks it back into the danger area, however away can clear to safety and a potential break is on...oh they miss their next flick. Similar scenario around 13:46, away makes small flicks where longer flicks might create a better counter attack (appreciate playing styles will fix). 14:00 another away break is on, clear on goal. Away scores! Match reaches half time where I stopped watching. I'd be interested to know the full time result. I've saved a copy of the half time stats for you in the screenshots folder, see 20261229_MatchStats. Overall a tense match that looked like a top of the table clash between a great attacking team versus a great defensive team, overall a great defensive trumped a great attack. 
+# VISUAL INSPECTION NOTES 
 
 
 # GENERAL QUERIES
-> What is the 'SCENARIO_TEMPLATE' file in the working folder?
-> I'm not sure I like how the possession statistic updates constantly, its a bit distracting. What about at minute interals?
-> In addition to traits I'm thinking of adding 'context based' tactics, such as when being behind and late in the match a team may begin to take more risks to find goals. Whereas a team winning late in the game might begin to park the bus. 
-> As noted throughout my comments below its hard without bias to blindly spot team differences as I know the inputs, but from watching the examples I bet I could spot them if I didn't know the scores as the traits are beginning to look noticable from plays. 
-> On the setup screen it would be good to have 'Random' buttons for home/away that sets random based traits skills so I can test random matches without having to think about which traits to tweak. 
-> I have a question about headless runs, say I ran a match headlessly, its presumably possibly from the fact I can watch them now, that I could could run a random match headlessly and then watch it back in the viewer later?
+> I've built simulators before and one thing that always jumps out is team ratings etc. I sometimes find that teams of lower rating struggle to score/defend so they ultimately look poor. However, say I have a league structure that has 4 leagues, the bottom league is where the poor teams go, but they should still be able to have 'good' matches against each other. So I'm wondering if when it comes to leagues should team ratings be harmonised against fellow league teams, so whilst at a global level a team rated 40 is poor, at their individual league level they could still be a decent team when compared to felloe teams. Does that make sense? Obviously in a simple exhibition match this is less of a concern as the gulf in quality is representative. Please advise if all of this isn't a concern for this project as you have already considered it. I thought it worth mentioning.
+> In the match view, as we have match statistics, it would be useful to list a player's skills/traits as a reminder. 
+> I think we should revisit the pauses between flicks. In home at 20, away at 90, seed 11 the home's second goal looked stoppable by the away team if they used the closer defender. I understand this is down to how the defense plays (even a good defense can pick the wrong player) but I think we can make this look less obvious by having the attacker play quicker. I believe there is no specific rule around waiting, so in theory we could introduce quicker flicks to add an element of realness. In this example I wonder if we made it look like the attacker flicks quicker it could hide the fact the defender picked wrong and make it look less obvious. Just a thought, let me know your thoughts and how this could be implemented. It could be linked to a trait, or risk or other context/time driven style. You may have already factored this in and i also appreciate timings are already factored into decision making but I thought worth mentioning. I wouldn't want to ruin what we currently have so its something I'd want your opinion on or for it to be measured. Likewise the home's 4th goal seemed odd in that the away defender doesn't look to try to move back to defend, why is this? All of this could be moot once we have 11 players per team. 
 
 # THINGS TO CHECK
+Added 2026-12-30. Put an `x` in a box when it looks right, or write what you saw under **Notes** (the seed and a rough time are
+enough). Start with `python demo_match.py` and maximise the window. Keep the LINE DEFENCE formation, and leave every bar at 50 unless
+it says otherwise. The times are for the code as it is now.
+
+To replay a seed, choose the half length, type the seed and press REPLAY. NEXT EVENT and SPEED help you reach the later moments.
+
+## 1. A blind test of the ratings
+You said you'd bet you could spot the better team without knowing the ratings.
+
+- [x] Choose 15 MIN, press HIDE RATINGS, press RANDOM for both teams, then START. The bars show question marks.
+- [x] Before full time, write down which team you think is better, and at what. The ratings are named at full time, or when you press
+      SHOW RATINGS on the setup screen.
+- [x] Try it a few times. How often were you right?
+
+**Notes: 1st match tested, I've saved a screenshot of the final score. See 20261230_MatchStats_1 in folder. From watching the match it was clear both teams were lower rated as they weren't very effective and had a lot of screppy plays. Interesting they were cautious in style. That was clear too. **
+
+## 2. The screen
+- [x] **Possession** shows a dash until 01:00, then changes once a minute. Is that less distracting?
+- [x] **Attacks stopped** is gone from the side panels and the half-time and full-time tables.
+- [x] **BACK 10S** in the replay viewer (or the LEFT ARROW key). Try it on 2 MIN, seed 5: go back over the goals at 00:21, 00:54 and 01:24.
+- [x] **NEXT FLICK** is gone from the replay viewer. The RIGHT ARROW key still does it.
+- [x] **The coin toss:** press START a few times. The kick-off changes between teams, and the message line says who has it.
+
+**Notes: Coin toss works. BACK10S works well too, very useful. All other checks completed.**
+
+## 3. A loose ball is fetched
+A team that can't play the ball now sends its nearest piece after it, unless an opponent is close enough to need blocking.
+
+- [x] 2 MIN, seed 6 at 00:59. The ball runs loose near the bottom of the pitch, and Away send a piece about halfway to it. Home play it at 01:02.
+      Does it look sensible?
+
+**Notes: Yes, it looks fine. If you hadn't told me it was a loose ball I wouldn't have noticed.**
+
+## 4. The balanced ratings
+Defence was worth about twice as much as the others, so it has been toned down. Choose 15 MIN.
+
+- [ ] **A strong Defence:** Away's DEFENCE at 100, seed 14. Away win 4-1, although Home have 10 shots to 6.
+- [ ] **A weak Defence:** Away's DEFENCE at 0, seed 13. Home win 6-1, with 14 shots to 6.
+- [ ] You can still see which team defends better. If it's now too hard, say so.
+- [ ] **A strong Accuracy** (you didn't watch these last time): Home's ACCURACY at 100, seed 9. Home win 6-3, with 10 shots to 7.
+- [ ] **A weak Accuracy:** Away's ACCURACY at 0, seed 18. Home win 6-3. Away miss the ball 6 times, and Home never do.
+- [ ] The gap between a strong and a weak Accuracy is still small. Can you see it? If not, say so, and I can look at widening it.
+
+**Notes:**
+
+## 5. Better teams and upsets
+Set OVERALL, which moves all five bars together. Choose 15 MIN.
+
+- [x] **A real upset:** Home at 20, Away at 80, seed 11. Home win 4-2, although Away have 15 shots to 7. The 20 won only this one of 32, and
+      drew one. Does it look like luck on the day?
+- [x] **A favourite held:** Away at 100, seed 8. It ends 7-7, with the equaliser at 29:28.
+- [x] **A slightly better team:** Home at 60, seed 23. Home lose 8-7. They draw level three times but never lead, so a small edge
+      is no guarantee.
+
+**Notes: Home at 20, away at 80, seed 11. An interesting match, the first half was frustrating from the away's perspective, they couldn't find a move. Both keepers make great saves in the 9th minute. Then both score in the 14th. Very interesting to see play out. I wouldn't be able to tell away is an 80, they seem to be having an off day. I've added additional comments under 'GENERAL QUERIES' above but overall it was a interesting match, the higher rated away definitely had a off day combined with good inspired plays by the home team. Away at 100 'favourite held' I wasn't sure what value to set home so I assumed 20 but the score was 8-0 so it must be a different seed setting. However, having watched the match it was clear the away was far superior. A slighty better team, I've set home to 60 and away at 100, seed 23. Home's second goal is worth a review, initial shot stops on the line, then a goal line scramble results in the goal, where really you'd expect the dummy keeper to come into play and clear it but it flicks it against the rod keeper resulting in it staying where it is. The game finished 6-3 to away so I'm not sure I set it correctly. But it was clear home looked a marked improvment over a 10 rating.**
+
+## 6. The Risk style
+New. Each team has a RISK bar on the setup screen, from 0 (cautious) through 50 (as before) to 100 (bold). It changes how a team plays, not how good
+it is, so it doesn't count towards OVERALL. Choose 15 MIN.
+
+- [ ] **Bold against cautious:** Home's RISK at 100, Away's at 0, seed 7. It ends 6-6. Home make 153 flicks to Away's 339, and have the ball for
+      only a third of the match. Compare two goals: Home's at 05:29 comes from a break of three flicks, and Away's at 17:39 takes 18.
+- [ ] **Bold on its own:** Home's RISK at 100, seed 4. Home win 7-6. Watch the breaks that end in goals at 01:36 and 16:37. The
+      second starts deep in their own half and takes six flicks.
+- [ ] **Cautious on its own:** Home's RISK at 0, seed 9. Home win 2-1 with 294 flicks to 205.
+- [ ] Could you tell bold, cautious and balanced apart without seeing the bar?
+- [ ] **The RISK bar** fills from the middle, because neither end is better. RANDOM sets it too, and HIDE RATINGS hides it. During a match, the upper frame
+      says BOLD or CAUTIOUS after a team's rating.
+
+**Notes:**
+
+## What to ignore for now
+- Balanced and cautious teams still waste some breaks on short flicks. You chose that only bold teams should break faster.
+
+# FINISHED: THE 2026-12-29 LIST
+All answered on 2026-12-30. I've left it here because it has your notes in it. The matches have changed since, so its times
+may be out. Tell me if you'd like it cleared.
+
 Added 2026-12-29 at your request. Put an `x` in a box when it looks right, or write what you saw under
 **Notes** (the seed and a rough time are enough). Start with `python demo_match.py` and maximise the window.
 Keep the LINE DEFENCE formation, and leave every bar at 50 unless it says otherwise. The times are for the code

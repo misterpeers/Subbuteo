@@ -47,7 +47,9 @@ from sim_ai_verify import (
     SHOT_STRENGTH_FACTORS,
     FlickOutcome,
     VerifiedFlick,
+    _in_shooting_area,
     _is_repeat,
+    _plan_chance_shot,
     _run_flick,
     _with_strong_shots,
     goal_speed,
@@ -80,6 +82,8 @@ FIRM_GOALS = True
 CHANCE_REACH_MM = 480.0
 # The least chance of scoring next turn worth changing the choice for.
 CHANCE_LEAST = 0.25
+# The least chance of scoring for which a bold team takes a shot that may be saved.
+DARING_SHOT_LEAST = 0.25
 # Tries of the next shot when every flick is first compared.
 CHANCE_SHOT_TRIES = 8
 # How many flicks are tried again with flick error, how often, and how many shots each.
@@ -383,6 +387,65 @@ def firmest_goal(
         if outcome.goal and outcome.goal_speed_mm_s > best.outcome.goal_speed_mm_s:
             best = replace(chosen, plan=plan, outcome=outcome, source=source, chance=None)
     return None if best is chosen else best
+
+
+def plan_daring_shot(
+    world: PhysicsWorld,
+    team: str,
+    touch_counts: dict[str, int],
+    obstacles: list[Obstacle] | None,
+    visited_ball_positions: Sequence[Vector2],
+    chosen: VerifiedFlick,
+    ratings: TeamRatings = AVERAGE_TEAM,
+) -> VerifiedFlick | None:
+    """Return a shot that may be saved, from a team bold enough to try it (Q148).
+
+    A balanced team shoots only when it expects to score. A bold one also takes a shot
+    that scores often enough with real flick error, against an average goalkeeper.
+
+    Args:
+        world: The settled board; it is not modified.
+        team: The attacking team.
+        touch_counts: Consecutive touches already used by each piece.
+        obstacles: Areas the planner should avoid.
+        visited_ball_positions: Not used; the planners all take the same arguments.
+        chosen: The verifier's flick.
+        ratings: The attacking team's ratings and style.
+
+    Returns:
+        VerifiedFlick | None: The shot, with how often it scores as its ``chance``; or
+            ``None`` if the chosen flick scores, the ball is outside the shooting area,
+            the team does not dare this time (its Risk style), or no shot scores at
+            least ``DARING_SHOT_LEAST`` of the time.
+    """
+    if (
+        chosen.outcome.goal
+        or ratings.shot_daring <= 0.0
+        or not _in_shooting_area(world.ball.position, team)
+    ):
+        return None
+    ball = world.ball.position
+    # Seeded from the board, as below, so matches still repeat exactly.
+    if Random(f"dare-shot:{team}:{ball.x!r}:{ball.y!r}").random() >= ratings.shot_daring:
+        return None
+    shots = [plan for plan in chosen.planned if plan.action == "shot"]
+    shot, tried = _plan_chance_shot(
+        world,
+        team,
+        touch_counts,
+        obstacles,
+        _with_strong_shots(shots),
+        ratings.flick_variation(),
+    )
+    if shot is None or shot.chance < DARING_SHOT_LEAST:
+        return None
+    return VerifiedFlick(
+        shot.plan,
+        shot.outcome,
+        chosen.candidates_tried + tried,
+        chance=shot.chance,
+        planned=chosen.planned,
+    )
 
 
 def plan_chance_flick(

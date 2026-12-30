@@ -675,7 +675,7 @@ def main(argv: list[str] | None = None) -> None:
             type=parse_ratings,
             default=AVERAGE_TEAM,
             metavar="RATINGS",
-            help=f"The {team} team's ratings, 0 to 100: 80, or attack=80,defence=30.",
+            help=f"The {team} team's ratings and style, 0 to 100: 80, or attack=80,risk=100.",
         )
     arguments = parser.parse_args(argv)
     if arguments.half_minutes <= 0.0:

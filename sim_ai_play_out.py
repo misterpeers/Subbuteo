@@ -27,6 +27,8 @@ if the ball is touched, the moving keeper or dummy touches nothing but the
 ball, no foul is ruled and the ball does not go into the team's own goal.
 Legal candidates are ranked: the team keeps the ball with a clear next
 contact, then the ball ends outside the goal area, then nearer a teammate.
+A play-out that keeps the ball without moving it is never chosen: with the ball
+pinned between a post and the goalkeeper, the same one would be played for ever.
 """
 
 from dataclasses import dataclass
@@ -35,7 +37,7 @@ from typing import Literal
 
 from sim_ai_brain import same_travel_strength
 from sim_ai_defence import GOALKEEPER_RANGE_MM, goalkeeper_of
-from sim_ai_flick import flick_toward_target
+from sim_ai_flick import distance_between_mm, flick_toward_target
 from sim_ai_verify import has_next_contact
 from sim_fouls import FoulTracker
 from sim_physics import (
@@ -64,6 +66,8 @@ DUMMY_STRENGTHS = (0.3, 0.5, 0.7, 1.0)
 DUMMY_GAP_MM = 2.0
 DUMMY_AIM_DISTANCE_MM = 100.0
 MAX_PLAY_OUT_SIMULATIONS = 40
+# A play-out that moves the ball less than this has not moved it.
+PINNED_MM = 1.0
 # Q99, Q101: with the ball at rest behind the team's own keeper, the dummy
 # may play it out in place of an exploratory or last-resort field flick.
 DUMMY_PLAY_OUT_BEHIND_KEEPER = True
@@ -451,6 +455,24 @@ def dummy_plans(world: PhysicsWorld, team: str) -> list[PlayOutPlan]:
     return plans
 
 
+def _goes_nowhere(world: PhysicsWorld, outcome: PlayOutOutcome) -> bool:
+    """Return whether a play-out keeps the ball only because it cannot move.
+
+    The same board would then come up again, and the same play-out with it.
+
+    Args:
+        world: The board before the play-out.
+        outcome: The simulated play-out.
+
+    Returns:
+        bool: ``True`` if the team keeps the ball and it moved less than ``PINNED_MM``.
+    """
+    return (
+        outcome.keeps_possession
+        and distance_between_mm(outcome.ball_position, world.ball.position) < PINNED_MM
+    )
+
+
 def plan_goalkeeper_play_out(
     world: PhysicsWorld,
     team: str,
@@ -490,7 +512,7 @@ def plan_goalkeeper_play_out(
             break
         budget -= 1
         outcome = simulate_play_out(world, plan)
-        if not outcome.legal:
+        if not outcome.legal or _goes_nowhere(world, outcome):
             continue
         if outcome.ball_out_of_area and outcome.keeps_possession:
             return plan
@@ -504,7 +526,7 @@ def plan_goalkeeper_play_out(
             break
         budget -= 1
         outcome = simulate_play_out(world, plan)
-        if outcome.legal:
+        if outcome.legal and not _goes_nowhere(world, outcome):
             dummies.append((outcome, plan))
     keeping = [item for item in dummies if item[0].keeps_possession]
     if keeping:
@@ -542,7 +564,11 @@ def plan_dummy_play_out(
     keeping: list[tuple[PlayOutOutcome, PlayOutPlan]] = []
     for plan in dummy_plans(world, team)[:max_simulations]:
         outcome = simulate_play_out(world, plan)
-        if outcome.keeps_possession and outcome.next_contact:
+        if (
+            outcome.keeps_possession
+            and outcome.next_contact
+            and not _goes_nowhere(world, outcome)
+        ):
             keeping.append((outcome, plan))
     return _best(keeping) if keeping else None
 

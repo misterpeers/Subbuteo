@@ -68,7 +68,7 @@ class CountingTests(unittest.TestCase):
             lost(AWAY, "stuck"),
             flick(HOME, "home-3"),
         )
-        self.assertEqual(teams[HOME], TeamStats(flicks=4, passes=1, missed_flicks=1, attacks_stopped=1))
+        self.assertEqual(teams[HOME], TeamStats(flicks=4, passes=1, missed_flicks=1))
         self.assertEqual(teams[AWAY], TeamStats(flicks=1))
 
     def test_a_kick_off_starts_a_new_attack(self) -> None:
@@ -95,7 +95,7 @@ class CountingTests(unittest.TestCase):
             flick(HOME, "home-1", "shot"),
         )
         self.assertEqual(teams[HOME].shots, 5)
-        self.assertEqual(teams[AWAY], TeamStats(saves=2, attacks_stopped=2))
+        self.assertEqual(teams[AWAY], TeamStats(saves=2))
 
     def test_an_own_goal_is_nobodys_shot(self) -> None:
         """Away score from Home's flick: no shot for either team."""
@@ -109,7 +109,7 @@ class CountingTests(unittest.TestCase):
             *(lost(AWAY, reason) for reason in sorted(FOUL_REASONS)),
         )
         self.assertEqual(teams[HOME], TeamStats())
-        self.assertEqual(teams[AWAY], TeamStats(blocks=1, attacks_stopped=1, fouls=3))
+        self.assertEqual(teams[AWAY], TeamStats(blocks=1, fouls=3))
 
     def test_possession_shares_add_up_to_100(self) -> None:
         """Shares are whole per cent; before play starts there is none to show."""
@@ -118,7 +118,20 @@ class CountingTests(unittest.TestCase):
         self.assertEqual(stats.rows()[0], ("Possession", "-", "-"))
         stats.add_possession(HOME, 2.0)
         stats.add_possession(AWAY, 1.0)
+        stats.show_possession(60.0)
         self.assertEqual(stats.rows()[0], ("Possession", "67%", "33%"))
+
+    def test_possession_on_show_changes_once_a_minute(self) -> None:
+        """It waits for the next whole minute, or for the end of a half."""
+        stats = MatchStats()
+        shown = []
+        for clock in (30.0, 59.9, 60.0, 119.0, 121.0, 125.0):
+            stats.add_possession(HOME if clock < 60.0 else AWAY, 10.0)
+            stats.show_possession(clock)
+            shown.append(stats.possession(HOME))
+        self.assertEqual(shown, [None, None, 67, 67, 40, 40])
+        stats.show_possession(126.0, now=True)
+        self.assertEqual(stats.possession(HOME), 33)
 
 
 class WholeMatchTests(unittest.TestCase):
@@ -143,16 +156,18 @@ class WholeMatchTests(unittest.TestCase):
                 counts.shots, goals[team] + match.stats.teams[opponent].saves
             )
             self.assertGreater(counts.passes, 0)
-            stopped = sum(
+            blocked = sum(
                 t.kind == "possession_lost"
                 and t.team == opponent
-                and t.reason in ("save", "opponent_contact", "stuck")
+                and t.reason == "opponent_contact"
                 for t in turns
             )
-            self.assertEqual(counts.attacks_stopped, stopped)
+            self.assertEqual(counts.blocks, blocked)
         in_play = sum(match.stats.possession_seconds.values())
         self.assertGreater(in_play, 45.0)
         self.assertLess(in_play, 90.0)  # The pause after a goal is left out.
+        # The halves are not whole minutes, but the final figure is up to date.
+        self.assertEqual(match.stats.shown_seconds, match.stats.possession_seconds)
 
     def test_replay_frames_carry_the_figures_of_their_moment(self) -> None:
         """Each frame shows what the match showed then, and earlier ones do not change."""

@@ -1,10 +1,12 @@
 """Tests for creating chances near goal (phase 5, ``sim_ai_chances``)."""
 
 import unittest
+from dataclasses import replace
 from random import Random
 from unittest.mock import patch
 
 import sim_ai_chances
+import test_sim_ai_verify
 from sim_ai_brain import (
     CircleObstacle,
     FlickPlan,
@@ -17,6 +19,7 @@ from sim_ai_chances import (
     firmest_goal,
     next_shot_chance,
     plan_chance_flick,
+    plan_daring_shot,
 )
 from sim_ai_verify import (
     VerifiedFlick,
@@ -347,6 +350,57 @@ class TeamShotsTests(unittest.TestCase):
                 )
             found += len(expected)
         self.assertGreater(found, 20)
+
+
+class DaringShotTests(unittest.TestCase):
+    """A bold team shoots though the goalkeeper may save it (Q148)."""
+
+    def setUp(self) -> None:
+        """Set up a board whose best shot scores about three times in eight."""
+        self.world = test_sim_ai_verify.ChanceShotTests._likely_save_board()
+        self.chosen = plan_verified_team_flick(self.world, HOME, {})
+
+    def _shot(self, risk: float, chosen: VerifiedFlick | None = None):
+        """Return the shot a team with this Risk style dares to take, if any."""
+        return plan_daring_shot(
+            self.world, HOME, {}, None, (), chosen or self.chosen, TeamRatings(risk=risk)
+        )
+
+    def test_only_a_bold_team_dares(self) -> None:
+        """The balanced choice is a safe move; a bold team shoots at fair odds."""
+        self.assertNotEqual(self.chosen.plan.action, "shot")
+        self.assertIsNone(self._shot(0))
+        self.assertIsNone(self._shot(50))
+        shot = self._shot(100)
+        self.assertEqual((shot.plan.action, shot.source), ("shot", "planned"))
+        self.assertGreaterEqual(shot.chance, sim_ai_chances.DARING_SHOT_LEAST)
+        self.assertFalse(shot.outcome.goal)
+        self.assertEqual(shot, self._shot(100))
+
+    def test_long_odds_are_left_alone(self) -> None:
+        """A shot that hardly ever scores is not worth the ball, however bold."""
+        with patch.object(sim_ai_chances, "DARING_SHOT_LEAST", 0.9):
+            self.assertIsNone(self._shot(100))
+
+    def test_never_in_place_of_a_goal_or_from_outside(self) -> None:
+        """A flick that scores is kept, and the ball must be in the shooting area."""
+        scoring = replace(self.chosen, outcome=replace(self.chosen.outcome, goal=True))
+        self.assertIsNone(self._shot(100, scoring))
+        self.world.ball.position = Vector2(0.7, 0.5)
+        self.assertIsNone(self._shot(100))
+
+    def test_the_match_decision_uses_it(self) -> None:
+        """A bold team shoots, unless setting up a shot gives a better chance."""
+        board = (self.world, HOME, {}, [], [], None, True, False, True)
+        bold = TeamRatings(attack=0, judgement=0, risk=100)
+        self.assertEqual(_decide_attack(*board, bold).plan, self._shot(100).plan)
+        for chance, taken in ((0.01, True), (0.99, False)):
+            setup = replace(self.chosen, chance=chance)
+            with patch("sim_turns.plan_chance_flick", return_value=setup):
+                plan = _decide_attack(*board, bold).plan
+            with self.subTest(chance=chance):
+                self.assertEqual(plan == self._shot(100).plan, taken)
+                self.assertEqual(plan == setup.plan, not taken)
 
 
 if __name__ == "__main__":

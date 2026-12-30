@@ -38,7 +38,8 @@ it to block the shot line when no free piece can. Shot-line moves near goal
 get ``SHOT_LINE_CAP_BONUS`` on top of the usual cap (Q82).
 
 A stuck attacker's move (``plan_stuck_attacker_move``) uses steps 1 to 3
-only.
+only, and with ``STUCK_BLOCKS_IN_REACH_ONLY`` (Q144) blocks only the ways to the
+ball that an opponent is near enough to use.
 """
 
 from dataclasses import dataclass, replace
@@ -52,6 +53,8 @@ from sim_physics import (
     GOAL_WIDTH_MM,
     GOALKEEPER_LINE_OFFSET_MM,
     GOALKEEPER_RANGE_MM,
+    MAX_FLICK_SPEED_MM_S,
+    PIECE_FRICTION_MM_S2,
     PIECE_RADIUS_MM,
     PITCH_LENGTH_MM,
     PITCH_WIDTH_MM,
@@ -127,6 +130,13 @@ SHOT_SPOTS_NEAR_BALL_FIRST = False
 # first, there were more stuck attacks, missed flicks and close-in goals: a piece
 # from further off that ends right by the ball is worth having.
 NEARER_BLOCK_BEYOND_MM: float | None = 300.0
+# Q144: a stuck team blocks an opponent's way to the ball only if a full flick could
+# take that opponent there. When the ball ran loose far from everyone, both teams used to
+# shuffle pieces across routes nobody could use, for up to half a minute, before one
+# went to fetch it. With no such route to block, a piece goes for the ball instead
+# (``sim_ai_recovery.plan_approach_move``).
+STUCK_BLOCKS_IN_REACH_ONLY = True
+FLICK_REACH_MM = MAX_FLICK_SPEED_MM_S**2 / (2.0 * PIECE_FRICTION_MM_S2)
 
 RouteKind = Literal["shot", "pass"]
 
@@ -965,7 +975,8 @@ def plan_stuck_attacker_move(
 
     The attacker cannot legally touch the ball, so it moves one piece across
     the route of the opponent's nearest piece to the ball, under the same
-    cap and legality rules as a block-flick. Possession then changes.
+    cap and legality rules as a block-flick. Possession then changes. Opponents
+    too far from the ball to play it are ignored (``STUCK_BLOCKS_IN_REACH_ONLY``).
 
     Args:
         world: The settled world; it is not modified.
@@ -973,14 +984,18 @@ def plan_stuck_attacker_move(
         opponent_team: The team about to take possession.
 
     Returns:
-        BlockPlan | None: The move, or ``None`` if no legal move exists.
+        BlockPlan | None: The move, or ``None`` if there is no route worth blocking
+            or no legal block.
     """
-    return plan_block_flick(
-        world,
-        attacking_team,
-        approach_routes(world, opponent_team),
-        opponent_team,
-    )
+    routes = approach_routes(world, opponent_team)
+    if STUCK_BLOCKS_IN_REACH_ONLY:
+        reach = FLICK_REACH_MM + PIECE_RADIUS_MM + BALL_RADIUS_MM
+        routes = [
+            route
+            for route in routes
+            if distance_between_mm(route.start, route.end) <= reach
+        ]
+    return plan_block_flick(world, attacking_team, routes, opponent_team)
 
 
 def play_block_flick(

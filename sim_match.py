@@ -850,6 +850,8 @@ class Match:
         if playing:
             self.stats.add_possession(team, self.match_clock_seconds - clock_before)
         self.stats.observe(events)
+        half_over = any(e.kind in ("time_up", "half_time", "full_time") for e in events)
+        self.stats.show_possession(self.match_clock_seconds, now=half_over)
         return events
 
     def _advance(

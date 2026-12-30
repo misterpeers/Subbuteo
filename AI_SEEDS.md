@@ -47,7 +47,7 @@ listed here.
 | Where | What the seed gives | Can you watch it exactly? |
 |---|---|---|
 | **Match harness** (`sim_match_harness.py`) | A whole match: coin toss and every flick error | **Yes**, in the replay viewer. These are the seeds listed below. |
-| **Normal match view** (START on the setup screen) | The flick errors of the match you are watching; shown at the bottom right as "Seed 48213" | No: its clock is real time, so the AI's thinking time changes when things happen, and the match drifts away from any replay |
+| **Normal match view** (START on the setup screen) | The coin toss and the flick errors of the match you are watching; shown at the bottom right as "Seed 48213" | No: its clock is real time, so the AI's thinking time changes when things happen, and the match drifts away from any replay |
 | **Scenario harness** (`sim_scenarios.py`) | A random starting position for one attack (pieces and ball placed at random) | No: it is a single attack, not a match. Watch similar situations in the AI tester (`demo_ai_flick.py`) |
 
 ## How to replay a match seed
@@ -58,8 +58,8 @@ listed here.
 - **From the command line:** `python demo_match.py --replay 18`.
 
 In the replay, NEXT EVENT jumps to just before the play that leads to the
-next goal, save, foul or change of possession. NEXT FLICK stops before the
-next flick. SPEED goes from 0.5x to 4x.
+next goal, save, foul or change of possession. BACK 10S (or LEFT ARROW) goes ten
+seconds back. SPEED goes from 0.5x to 4x.
 
 If a report names other settings (for example 1-minute halves, the 2-2 or
 teams with other ratings), choose the same ones before pressing REPLAY, or
@@ -87,16 +87,15 @@ event.
 
 ## Match harness seeds 0 to 19
 
-**Code state:** 2026-12-29. Near goal, a defender no longer fetches a piece from far away for
-no purpose while a nearer one could block a pass (Q139); only seeds 1, 7 and 8 changed. The team ratings finished later that day change nothing here, because both teams
-are average. Half the time, the attacker looks for flicks that set up a shot (Q129)
+**Code state:** 2026-12-30. A stuck team no longer blocks an opponent too far away to play the ball; it brings a
+piece towards the ball instead (Q144). Only seeds 0, 2, 6, 16, 17 and 18 changed, and no score did. Both teams are average. Half the time, the attacker looks for flicks that set up a shot (Q129)
 and avoids flicks that seldom work (Q130), and the defender looks for the block that leaves
 the worst shot (Q131). The ball slows at 450 mm/s², the goalposts are round, pieces weigh
 2.1 g and the ball 1.5 g, and the goalkeeper reacts to shots in 0.25 seconds. The archived
 original plays different matches; its own list is in `archive/original/AI_SEEDS.md`.
 **Settings:** the harness defaults: 5-a-side, line defence, goalkeepers, coin
 toss on, flick accuracy on, 2-minute halves.
-**Totals:** 18 goals in 20 matches (no own goals), 14 saves, 11 dummy
+**Totals:** 18 goals in 20 matches (no own goals), 13 saves, 9 dummy
 goalkeeper flicks and 2 illegal block-flicks.
 
 | Seed | Score (Home-Away) | Kicks off | Goals | Saves | Also |
@@ -107,7 +106,7 @@ goalkeeper flicks and 2 illegal block-flicks.
 | 3 | 1-0 | Away | 03:51 Home |  | 02:22 illegal block-flick by Home, undone; 4 attacks blocked |
 | 4 | 0-1 | Home | 02:43 Away | 01:08 Away keeper | Foul by Away 03:55 |
 | 5 | 3-2 | Home | 00:21 Home, 00:54 Away, 01:24 Home, 02:54 Home, 03:22 Away |  | Foul by Away 02:15 |
-| 6 | 1-0 | Away | 02:29 Home | 00:46 Away keeper | Away dummy flick 01:34; 4 stuck attacks |
+| 6 | 1-0 | Away | 01:24 Home | 00:46 Away keeper | Foul by Home 02:14; 2 stuck attacks |
 | 7 | 0-0 | Home |  |  | Away dummy flick 01:04; 6 attacks blocked |
 | 8 | 0-0 | Home |  |  | 5 attacks blocked |
 | 9 | 1-0 | Home | 00:25 Home | 03:40 Away keeper | 2 stuck attacks |
@@ -117,9 +116,9 @@ goalkeeper flicks and 2 illegal block-flicks.
 | 13 | 1-0 | Home | 00:55 Home | 02:33 Home keeper | Home dummy flick 02:36 |
 | 14 | 2-2 | Home | 00:39 Home, 02:25 Away, 02:53 Home, 03:40 Away |  |  |
 | 15 | 0-0 | Home |  | 02:47 Home keeper | Home dummy flick 02:55; foul by Away 03:09; 4 attacks blocked; 2 stuck attacks |
-| 16 | 0-0 | Home |  | 03:22 Home keeper, 03:30 Home keeper, 03:35 Home keeper, 03:40 Home keeper | 5 stuck attacks |
-| 17 | 0-0 | Away |  | 02:42 Away keeper | Away dummy flicks 02:45 and 03:47; foul by Away 00:59; 2 stuck attacks |
-| 18 | 0-0 | Away |  | 02:36 Away keeper | Away dummy flicks 02:39, 02:42 and 03:26; foul by Home 00:25; 3 missed flicks; 4 stuck attacks |
+| 16 | 0-0 | Home |  | 03:22 Home keeper, 03:30 Home keeper, 03:35 Home keeper, 03:40 Home keeper | Home dummy flick 03:56; 5 stuck attacks |
+| 17 | 0-0 | Away |  |  | Foul by Away 01:25; 3 missed flicks |
+| 18 | 0-0 | Away |  | 02:36 Away keeper | Away dummy flicks 02:39, 02:42 and 03:26; foul by Home 00:25; 3 missed flicks; 3 stuck attacks |
 | 19 | 1-0 | Home | 00:25 Home | 01:44 Away keeper |  |
 
 ### Good seeds to start with
@@ -128,13 +127,14 @@ goalkeeper flicks and 2 illegal block-flicks.
 |---|---|
 | Goals | 5 (3-2: 00:21, 00:54, 01:24, 02:54 and 03:22), 14 (2-2: 00:39, 02:25, 02:53 and 03:40), 10 (01:00 and 01:53) |
 | Saves | 16 (four, from 03:22 to 03:40) |
-| The goalkeeper playing the ball out | 18 (02:39, 02:42 and 03:26), 17 (02:45 and 03:47), 6 (01:34) |
+| The goalkeeper playing the ball out | 18 (02:39, 02:42 and 03:26), 7 (01:04), 12 (01:21) |
 | Defenders blocking | 7 (six attacks), 8 (five), 3, 10 and 15 (four each) |
 | Fouls | 5 (02:15), 10 (02:39), 11 (02:08) |
 | An illegal block-flick | 3 (02:22), 11 (03:31) |
 | A nearer piece blocking a pass, instead of one being fetched from far away | 7 (03:11) |
 | A defender choosing the smarter block | 4 (01:35), 2 (03:51), 13 (00:42): after the usual block the attack would have scored about nine times in ten; after this one, never in the AI's tries |
-| A stuck team bringing a piece round to reach the ball | 12 (00:11, 01:17 and 02:49), 6 (00:21 and 03:32), 18 (01:36 and 03:23) |
+| A stuck team bringing a piece round to reach the ball | 12 (00:11, 01:17 and 02:49), 6 (00:21), 18 (01:36 and 03:23) |
+| A stuck team bringing a piece up, instead of blocking someone too far away to matter | 6 (00:59), 17 (00:49) |
 
 ## Keeping this file up to date
 

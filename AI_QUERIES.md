@@ -167,10 +167,14 @@ you. The last column says what is waiting on each one.
 | Q141 | Should the statistics count defensive flicks? (your note) | Answered: B, an Attacks stopped row; built 2026-12-29 | Nothing |
 | Q142 | Attack measured: keep it as it is? | Answered: A, kept 2026-12-29 | Nothing |
 | Q143 | Judgement measured: should a weak one play worse? | Answered: A, a weak one sometimes rushes; built 2026-12-29 | Nothing |
-| Q144 | A loose ball nobody goes to fetch | Open | Nothing urgent |
-| T1 to T14, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
+| Q144 | A loose ball nobody goes to fetch | Answered: A, each team's nearest piece goes; built 2026-12-30 | Nothing |
+| Q145 | Rewinding a match (your note) | Answered: A, BACK 10S in the replay viewer; built 2026-12-30 | Nothing |
+| Q146 | Should START toss a coin for the kick-off? (your question) | Answered: A; built 2026-12-30 | Nothing |
+| Q147 | Balancing: how strong should the ratings be, now whole teams are measured? | Answered: A, with about 95% of the points for a 100 | Traits, step 4 |
+| Q148 | The Risk style: should every team break faster, or only bold ones? | Answered: A, only bold teams; built 2026-12-30 | Nothing |
+| T1 to T15, G1 to G4 | Player traits log | Settled by Q136; kept for the details | Traits |
 
-Open: Q144 (2026-12-29), and Q70, for later league work.
+Open: Q70, for later league work.
 
 ## Questions
 
@@ -6653,6 +6657,10 @@ Suggested default: **B**. It gives the defending team something that moves, and 
 
 **Your response (given in the session on 2026-12-29):** Yes, add the row.
 
+**Your response (given in the session on 2026-12-30):** Yes, remove Attacks Stopped.
+
+> **AI note (2026-12-30):** Removed. The side panels now need 192 pixels clear each side of the board, not 218.
+
 > **AI note (2026-12-29):** Built (B), between Blocks and Fouls. The side panels now need 218 pixels clear each side of
 > the board, not 182, so that the longer label fits. The rules and `MODULES.md` are updated.
 
@@ -6750,7 +6758,126 @@ It is rare: 5 of 768 full matches had more than three stuck attacks in a row, an
 
 Suggested default: **A**.
 
-**Your response: TBD**
+**Your response (given in `USER_NOTES.md`, read 2026-12-30):** Yes, each team's closest players should aim to
+retrieve it.
+
+> **AI note (2026-12-30):** Recorded: A. Built as `STUCK_BLOCKS_IN_REACH_ONLY` in `sim_ai_defence.py`. Tried on both known
+> loose balls, with the fix switched on at that moment: each team's nearest piece set off at once, and the ball was played after
+> about 6 seconds instead of 32 and 27. Over 32 full matches, goals went from 8.3 to 8.0, stuck attacks from 10.7 to 10.5 and
+> missed flicks from 6.4 to 7.4 a match, all within chance (the misses only just). It also changes ordinary stuck moments: a team
+> no longer blocks an opponent too far away to play the ball, and brings a piece up instead.
+
+### Q145 — Rewinding a match (your note, 2026-12-30)
+
+You couldn't go back to check whether a shot was taken from outside the shooting line. The replay viewer can only go forwards or back to
+the start, though it records every moment.
+
+- **A. A BACK button in the replay viewer,** going back 10 seconds at a time (LEFT ARROW does the same). A match started with
+  START still can't be rewound. Typing any seed and pressing REPLAY instead gives a match that can be, and that plays the same every time.
+- **B. As A, and record live matches too,** so that BACK works while you watch. More work, because the match has to carry on from
+  where it was when you return to it.
+- **C. Leave it.**
+
+Suggested default: **A**.
+
+> **AI note (2026-12-30, corrected):** this first said that replaying a live match's seed comes out very close. That is only so if the
+> coin toss gives Home the kick-off. START always has Home kick off, but REPLAY tosses a coin, and for seed 69940 it gives Away the
+> kick-off, so REPLAY shows a different match.
+
+**Your response (given in the session on 2026-12-30):** Can you add that rewind button. Remove the Next Flick button, as I rarely use it.
+
+> **AI note (2026-12-30):** Built (A): BACK 10S, or LEFT ARROW. It takes NEXT FLICK's place in the row. RIGHT ARROW still plays to the next flick.
+
+### Q146 — Should START toss a coin for the kick-off? (your question, 2026-12-30)
+
+In Q48 you kept the match you start yourself simple: Home always kicks off, attacking left to right. REPLAY and the match harness
+toss a coin for the kick-off and the ends.
+
+- **A. Toss a coin for START too.** The seed decides it, and the message line says who kicks off. The same seed then starts the same way in
+  START, REPLAY and the harness, and neither team always kicks off first. The match can still drift from its replay, because a
+  live match runs on real time. UNSEEDED keeps Home kicking off.
+- **B. As A, and START also uses REPLAY's fixed time for each decision.** Any match you watch could then be replayed exactly. It
+  would change your decision that the clock counts real thinking time (Q18).
+- **C. Leave it.**
+
+Suggested default: **A**.
+
+**Your response (given in the session on 2026-12-30):** Yes, add the coin toss.
+
+> **AI note (2026-12-30):** Built (A). START, RESTART and REMATCH now toss. UNSEEDED still has Home kicking off.
+
+### Q147 — How strong should the ratings be? (whole teams measured, 2026-12-30)
+
+Teams with the same rating in everything, against an average team, over 32 full matches each. Your target is from Q137.
+
+| Rated | Won / drew / lost | Share of points | Your target | Average margin |
+|---|---|---|---|---|
+| 100 | 32 / 0 / 0 | 100% | 85% | +4.3 (give or take 0.3) |
+| 75 | 19 / 4 / 9 | 66% | 70% | +1.3 (0.35) |
+| 0 | 0 / 0 / 32 | 0% | 15% | -5.0 (0.3) |
+
+The 75 is already where you wanted it. Only the two ends are too strong: the last 25 points up to 100 add more than twice as much as the
+first 25. Separately, some ratings count for more than others: Defence is worth about twice as much as Judgement or Goalkeeping.
+
+- **A. Keep the overall strength, and only even out the five ratings,** so that each is worth about the same. A 100 would still always beat a
+  50, but the differences you can see now stay as clear.
+- **B. Tame the ends as well,** so that a 100 takes about 85% of the points and a 0 about 15%. A single rating at 0 or 100 would then have about half its
+  effect, so it would be harder to see.
+
+- **C. Make the whole scale gentler,** the "Close" column of Q137: about 60% of the points for a 75 and 70% for a 100. Added after your question
+  below. Single ratings would then be very hard to see.
+
+Suggested default: **A**. The part of the scale most teams would use already gives the results you asked for.
+
+> **AI note (2026-12-30, on your question whether a 75 should thrash a 50):** the 8-0 (seed 7, Away at 75) was the most one-sided of the 32. The middle
+> result was a win by one goal, and 19 of the 32 finished level or within two. But a 75 did win by five or more in 4 of them and lose by five once,
+> against 1 in 64 between equal teams. With both teams at 50, seed 7 ends 4-4. A 75 is halfway from average to perfect, so it is meant to be clearly
+> better, not slightly. That would be about 60, which has not been measured.
+
+**Your response so far (given in the session on 2026-12-30):** A better player should win in most cases but not all, and upsets are part of the
+entertainment. They come down to luck on the day, as opposed to skill. Leaning towards A.
+
+> **AI note (2026-12-30):** Not final yet: 60 against 50 is still being measured. Two points to settle with you. The 70% for a 100 was option C, not B
+> (B is 85%). And as measured, A leaves no upsets at the very top: the 100 won all 32. Suggested: **A, with the 100 brought down just enough to
+> take about 95% of the points,** leaving the 75 as it is.
+
+**Your response (given in the session on 2026-12-30):** Yes, go ahead and aim for 95% for a 100.
+
+> **AI note (2026-12-30):** 60 against 50, over 64 full matches with the ratings as they were: won 30, drew 11, lost 23, which is 55% of the points (your target was
+> 57%). It won by five or more twice, and lost by five once. So a 60 is slightly better and a 75 clearly better.
+
+**Your response (given in the session on 2026-12-30):** I wouldn't class a 50 beating a 60 as an upset. In a league they'd likely be in the same division. An upset
+is something like a 20 beating an 80.
+
+> **AI note (2026-12-30):** Recorded. 80 against 20 is added to the final check, to see how often that happens.
+
+### Q148 — The Risk style: should every team break faster, or only bold ones? (2026-12-30)
+
+The plan for Risk is at the end of [TRAITS_PLAN.md](TRAITS_PLAN.md). One point is yours to decide.
+
+The two-against-one breaks you saw wasted were played by teams that would count as balanced. They break slowly because the AI likes the ball to
+stop within 100 mm of one of its own pieces, even when a longer flick would also keep it.
+
+- **A. Only bold teams break faster.** A balanced team plays exactly as today, so the balancing just finished still holds. You would go on
+  seeing slow breaks from balanced and cautious teams.
+- **B. Every team plays longer on a break,** and a bold team does so everywhere. Fewer wasted breaks, but average play changes: probably more goals
+  (already about 8 a match), and the ratings would need checking again: about 40 minutes of computer time for whole teams, and over three hours to redo every rating.
+
+Suggested default: **A**. If slow breaks still bother you once you have watched bold against balanced, B can follow.
+
+**Your response (given in the session on 2026-12-30):** Yes, build the Risk style, only bold teams break faster.
+
+> **AI note (2026-12-30):** Built (A): a RISK bar from 0 (cautious) through 50 (as before) to 100 (bold). Balanced teams play exactly the same
+> matches as before. Against a balanced team, over 64 full matches each, give or take about 0.3 goals:
+>
+> | | Won / drew / lost | Points | Average margin |
+> |---|---|---|---|
+> | Bold (100) | 24 / 16 / 24 | 50% | 0.0 |
+> | Cautious (0) | 29 / 12 / 23 | 55% | +0.1 |
+>
+> One change from the plan. Playing the ball further made a bold team better (+0.7 goals a match), and playing it shorter made a cautious one
+> worse (-0.5). Shooting at worse odds could not even that out, because few such shots come up. So each now pays or gains in its thinking: a bold team
+> forgets, nearly a third of the time, to ask whether the defender's reply could cut it off, and a cautious one thinks twice about more of its flicks.
 
 ## Player traits (later stage)
 
@@ -7012,5 +7139,15 @@ the code. "Equal players today" says what both AI players do until then.
 - Each piece already carries its own weight in the engine. The AI's planning would need
   to use the weight of the team it plays for.
 - Equal players today: 2.1 g for both teams in the offshoot (Q125).
+
+**Keep / change / remove: TBD**
+
+### T15 — Context: the score and the clock (your idea, 2026-12-30)
+
+- A team that is behind late in the match takes more risks to find a goal. A team that is ahead late on might park the bus.
+- It would move the **styles** (T2 risk, T9 passing), not the ratings, so it needs those built first (step 5 of
+  `TRAITS_PLAN.md`). It is different from composure (T8), which makes a player's flicks worse under pressure.
+- To settle: how late is late, how many goals behind or ahead, and whether every player does it or only a clever one.
+- Equal players today: the score and the clock change nothing.
 
 **Keep / change / remove: TBD**
